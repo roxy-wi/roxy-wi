@@ -875,12 +875,22 @@ class NginxProxyPassRequest(BaseModel):
     security: Optional[NginxProxyPassSecurity]
 
 
-class ToolInstallRequest(BaseModel):
-    """Installation choices; host identity and credentials stay in Server/Cred."""
+ToolEngine = Literal['native', 'docker', 'podman']
+
+
+class ToolActionRequest(BaseModel):
+    """Require the selected host (null for local) and the observed runtime."""
 
     model_config = ConfigDict(extra='forbid')
     component: Literal['checker', 'metrics', 'portscanner', 'socket', 'keep_alive']
-    engine: Literal['native', 'docker', 'podman'] = 'native'
+    engine: ToolEngine
+    server_id: int | None = Field(strict=True, gt=0)
+
+
+class ToolInstallRequest(ToolActionRequest):
+    """Installation choices; host identity and credentials stay in Server/Cred."""
+
+    engine: ToolEngine = 'native'
     version: str = Field(default='', max_length=64)
     server_id: int | None = Field(default=None, strict=True, gt=0)
     database_url: str = Field(default='', max_length=2048)

@@ -312,6 +312,71 @@ def test_package_update_error_reaches_client(product_client, product, monkeypatc
     assert response.json['error'] == 'Error: Unable to find a match: roxy-wi-prometheus-exporter'
 
 
+@pytest.mark.parametrize('component,action,server_id,engine', [
+    ('metrics', 'start', 11, 'podman'), ('checker', 'stop', 22, 'docker'),
+    ('portscanner', 'restart', None, 'native'), ('socket', 'restart', 11, 'docker'),
+])
+def test_worker_action_runs_once_on_the_selected_host(product_client, pipeline, monkeypatch,
+                                                      component, action, server_id, engine):
+    monkeypatch.setattr(tools.RabbitConnectionSettings, 'load', lambda: pytest.fail('unexpected MQ lookup'))
+    url = f'/admin/tools/action/roxy-wi-{component}/{action}'
+    body = dict(engine=engine, server_id=server_id)
+    response = product_client.post(url, json=body)
+    assert response.status_code == 202, response.text
+    task = InstallationTasks.get_by_id(response.json['tasks_ids'][0])
+    assert task.server_ids == ([server_id] if server_id else [])
+    assert product_client.post(url, json=body).status_code == 409
+    assert install(product_client, json=dict(component=component)).status_code == 409
+    assert not pipeline.calls
+    assert pipeline.run(task.id) == 'completed'
+    assert not claim_operation(task.operation_id, task.id)[0]
+    assert pipeline.calls == [(server_id, action, dict(component=component, engine=engine, stage=action))]
+    assert status(product_client, task.id)['status'] == 'completed'
+
+
+@pytest.mark.parametrize('body', [
+    {}, {'engine': 'native'}, {'server_id': 11}, {'server_id': '11', 'engine': 'native'},
+    {'server_id': 999, 'engine': 'native'}, {'server_id': None, 'engine': 'other'},
+    {'server_id': 11, 'engine': 'docker', 'image': 'other'},
+])
+def test_worker_action_requires_an_explicit_valid_target(product_client, pipeline, body):
+    response = product_client.post('/admin/tools/action/roxy-wi-checker/stop', json=body)
+    assert response.status_code == 400
+    assert not InstallationTasks.select().exists()
+
+
+def test_worker_action_checks_target_and_ssh_trust(product_client, pipeline, monkeypatch):
+    url = '/admin/tools/action/roxy-wi-checker/start'
+    target = dict(engine='native', server_id=11)
+    monkeypatch.setattr(tools, 'return_ssh_keys_path', lambda _: {})
+    assert product_client.post(url, json=target).json['error_code'] == 'ssh_unconfirmed'
+    Server.update(type_ip=1).where(Server.server_id == 11).execute()
+    assert product_client.post(url, json=target).json['error_code'] == 'server_unavailable'
+    monkeypatch.setattr(tools, 'supports_local_tool_install', lambda: False)
+    target['server_id'] = None
+    assert product_client.post(url, json=target).json['error_code'] == 'local_systemd_required'
+    assert not InstallationTasks.select().exists()
+
+
+def test_worker_action_failure_reaches_status_and_releases_lock(product_client, pipeline, monkeypatch):
+    def fail(*_):
+        raise RuntimeError('roxywi_error:runtime_changed')
+    monkeypatch.setattr(installation, 'run_ansible', fail)
+    url = '/admin/tools/action/roxy-wi-socket/restart'
+    target = dict(server_id=11, engine='docker')
+    task_id = product_client.post(url, json=target).json['tasks_ids'][0]
+    assert pipeline.run(task_id) == 'failed'
+    assert status(product_client, task_id)['error_code'] == 'runtime_changed'
+    assert product_client.post(url, json=target).status_code == 202
+
+
+def test_group_admin_cannot_stop_a_worker(product_client, pipeline, product):
+    UserGroups.update(user_role_id=2).where(UserGroups.user_id == product.admin.user_id).execute()
+    response = product_client.post('/admin/tools/action/roxy-wi-socket/stop', json=dict(server_id=11, engine='native'))
+    assert response.status_code == 403
+    assert not InstallationTasks.select().exists()
+
+
 def test_overview_does_not_request_removed_stylesheet(product_client, product):
     response = product_client.get('/overview')
     assert response.status_code == 200

@@ -23,7 +23,7 @@ from app.modules.tools.diagnostics import WORKER_SERVICES, service_diagnostics
 import app.modules.server.ssh as ssh_mod
 from app.views.admin.views import SettingsView
 from app.modules.roxywi.exception import RoxywiPermissionError, RoxywiValidationError, RoxywiConflictError
-from app.modules.roxywi.class_models import ToolInstallRequest
+from app.modules.roxywi.class_models import ToolActionRequest, ToolInstallRequest
 from app.modules.subscription.access import (
     MANAGED_SERVICES,
     MANAGED_SERVICE_TOOLS,
@@ -135,14 +135,7 @@ def update_tools(service):
 
     component = service.removeprefix('roxy-wi-')
     if tools_common.tool_category(service) == 'distributed' or service == 'roxy-wi-keep_alive':
-        try:
-            body = _tool_install_request(component)
-            task_id = tools_common.install_tool(body)
-            return jsonify(status='accepted', tasks_ids=[task_id]), 202
-        except RoxywiConflictError as error:
-            return jsonify(error_code=error.public_message), 409
-        except RoxywiValidationError as error:
-            return jsonify(error_code=error.public_message), 400
+        return _queue_tool_operation(component, 'install')
 
     try:
         return tools_common.update_roxy_wi(service)
@@ -152,7 +145,19 @@ def update_tools(service):
         return jsonify(error=safe_error_message(e)), 500
 
 
-def _tool_install_request(component=None):
+def _queue_tool_operation(component, stage):
+    try:
+        model = ToolInstallRequest if stage == 'install' else ToolActionRequest
+        body = _tool_install_request(component, model)
+        task_id = tools_common.queue_tool_operation(body, stage)
+        return jsonify(status='accepted', tasks_ids=[task_id]), 202
+    except RoxywiConflictError as error:
+        return jsonify(error_code=error.public_message), 409
+    except RoxywiValidationError as error:
+        return jsonify(error_code=error.public_message), 400
+
+
+def _tool_install_request(component=None, model=ToolInstallRequest):
     """Validate installation options without exposing submitted credentials."""
     try:
         data = request.get_json() if request.data else {}
@@ -160,7 +165,7 @@ def _tool_install_request(component=None):
             if not isinstance(data, dict) or data.get('component', component) != component:
                 raise RoxywiValidationError('invalid_configuration')
             data = {**data, 'component': component}
-        return ToolInstallRequest.model_validate(data)
+        return model.model_validate(data)
     except (ValidationError, BadRequest, UnsupportedMediaType):
         raise RoxywiValidationError('invalid_configuration') from None
 
@@ -169,32 +174,33 @@ def _tool_install_request(component=None):
 @get_user_params()
 def check_tool_installation():
     roxywi_auth.page_for_admin()
-    require_feature(MANAGED_SERVICES)
     try:
         body = _tool_install_request()
+        # Stopping an existing worker remains available after plan expiry.
+        if request.args.get('action') != 'stop' or body.component == 'keep_alive':
+            require_feature(MANAGED_SERVICES)
         return jsonify(tools_common.inspect_tool(body))
     except (RoxywiValidationError, RuntimeError) as error:
         return jsonify(error_code=tools_common.tool_install_error(error)), 400
 
 
 @bp.post('/tools/action/<service>/<any(start, stop, restart):action>')
+@get_user_params()
 def action_tools(service, action):
     roxywi_auth.page_for_admin()
 
     tools = roxy_sql.get_all_tools()
     if service not in tools:
         return 'error: Unknown Roxy-WI service', 404
-    if tools_common.tool_category(service) == 'distributed':
-        return (
-            'warning: Distributed worker lifecycle is managed on the worker host or by its orchestrator. '
-            'Roxy-WI controls worker assignments through RabbitMQ.'
-        )
     if service == 'roxy-wi-web':
         return 'warning: Manage the Roxy-WI web process through systemd, Compose or Kubernetes.'
 
     access_error = _managed_service_access_error(service, action)
     if access_error is not None:
         return access_error
+
+    if tools_common.tool_category(service) == 'distributed':
+        return _queue_tool_operation(service.removeprefix('roxy-wi-'), action)
 
     result = roxy.action_service(action, service)
     if result.startswith('error:'):

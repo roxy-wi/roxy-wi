@@ -3,8 +3,8 @@
 <div id="tool-install-dialog" hidden title="{{ ti.title }}">
     <form id="tool-install-form" class="rw-form" autocomplete="off">
         <input type="hidden" name="component">
-        <p><label for="tool-install-target">{{ ti.target }}</label><select id="tool-install-target" name="server_id"></select></p>
-        <p><label for="tool-install-engine">{{ ti.engine }}</label><select id="tool-install-engine" name="engine">
+        <p><label for="tool-install-target">{{ lang.words.server|title }}</label><select id="tool-install-target" name="server_id"></select></p>
+        <p id="tool-install-engine-options"><label for="tool-install-engine">{{ ti.engine }}</label><select id="tool-install-engine" name="engine">
             <option value="native">{{ ti.native }}</option><option value="docker">Docker</option><option value="podman">Podman</option>
         </select></p>
         <div id="tool-install-container-options" hidden>
@@ -26,4 +26,4 @@
 </div>
 <script type="application/json" id="tool-install-messages">{{ ti|tojson }}</script>
 <script type="application/json" id="tool-install-options">{{ tool_install_options|tojson }}</script>
-<script src="{{ url_for('static', filename='js/admin/tool-install.js', v='10.1-6') }}" defer></script>
+<script src="{{ url_for('static', filename='js/admin/tool-install.js', v='10.1-7') }}" defer></script>

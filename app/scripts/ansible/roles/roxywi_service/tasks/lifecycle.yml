@@ -1,0 +1,51 @@
+---
+- name: Detect the installed worker immediately before the action
+  ansible.builtin.script: &inspect_worker
+    cmd: "{{ (playbook_dir ~ '/../../tool_status.py') | quote }} {{ roxywi_install.component }}"
+    executable: python3
+  register: roxywi_probe
+  changed_when: false
+  failed_when: false
+  until: "'command_failed' not in (roxywi_probe.stdout | default('')) or roxywi_probe.rc == 0"
+  retries: 2
+  delay: 1
+
+- name: Read worker state
+  ansible.builtin.set_fact:
+    roxywi_worker: "{{ roxywi_probe.stdout | from_json }}"
+
+- name: Require an installed worker
+  ansible.builtin.assert:
+    that: roxywi_probe.rc == 0 and roxywi_worker.installed | default(false)
+    fail_msg: "roxywi_error:{{ roxywi_worker.error_code | default('not_installed') }}"
+
+- name: Require the runtime confirmed by the operator
+  ansible.builtin.assert:
+    that: roxywi_worker.engine == roxywi_service_engine
+    fail_msg: 'roxywi_error:runtime_changed'
+
+- name: Control the native service or the Podman Quadlet through systemd
+  ansible.builtin.systemd_service:
+    name: "{{ roxywi_container_unit if roxywi_worker.quadlet | default(false) else roxywi_service_unit }}.service"
+    state: "{{ {'start': 'started', 'stop': 'stopped', 'restart': 'restarted'}[roxywi_install.stage] }}"
+  # The module returns systemctl show properties, including the unit environment.
+  no_log: true
+  when: roxywi_worker.engine == 'native' or roxywi_worker.quadlet | default(false)
+
+- name: Control the existing standalone container
+  ansible.builtin.command:
+    argv: ["{{ roxywi_worker.engine }}", "{{ roxywi_install.stage }}", "{{ roxywi_service_unit }}"]
+  when:
+    - roxywi_worker.engine in ['docker', 'podman'] and not roxywi_worker.quadlet | default(false)
+    - roxywi_install.stage == 'restart' or (roxywi_install.stage == 'start') != (roxywi_worker.state == 'active')
+
+- name: Verify the resulting state on this host
+  ansible.builtin.script: *inspect_worker
+  register: roxywi_after
+  changed_when: false
+  until: >-
+    roxywi_after.rc == 0 and (roxywi_after.stdout | from_json).installed and
+    (roxywi_after.stdout | from_json).engine == roxywi_service_engine and
+    (roxywi_after.stdout | from_json).state == ('inactive' if roxywi_install.stage == 'stop' else 'active')
+  retries: 3
+  delay: 1

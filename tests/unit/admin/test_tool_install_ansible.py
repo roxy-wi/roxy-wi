@@ -103,7 +103,7 @@ def test_quadlet_options_enable_boot_and_keep_each_section_in_one_fragment():
 
 
 @pytest.mark.parametrize('engine,stage,expected', [
-    ('native', 'install', []), ('docker', 'check', []),
+    ('native', 'install', []), ('docker', 'check', []), ('docker', 'stop', []), ('podman', 'restart', []),
     ('docker', 'install', [('community.docker:>=4.0.0,<5.0.0', 'community.general:>=9.0.0,<12.0.0')]),
     ('podman', 'install', [('containers.podman:>=1.21.2,<2.0.0',)]),
 ])

@@ -129,41 +129,31 @@ def test_feature_policy_registry_cannot_be_mutated_at_runtime():
 
 
 @pytest.mark.security
-def test_distributed_worker_lifecycle_is_not_managed_by_the_roxy_wi_host(
-    app, client, monkeypatch
-):
-    from app.routes.admin import routes as admin_routes
-
+def test_distributed_worker_can_only_be_stopped_after_expiry(app, client, monkeypatch):
+    from app.routes.admin import routes
     monkeypatch.setattr(
         subscription_access.roxywi_common,
         'return_user_subscription',
         lambda: {'user_status': 1, 'user_plan': 'Trial'},
     )
-    monkeypatch.setattr(admin_routes.roxywi_auth, 'page_for_admin', lambda **_kwargs: None)
-    actions = []
-    monkeypatch.setattr(
-        admin_routes.roxy,
-        'action_service',
-        lambda action, service: actions.append((action, service)) or 'ok',
-    )
+    monkeypatch.setattr(routes.roxywi_common, 'get_users_params', lambda **_: {'role': 1, 'group_id': 1})
+    monkeypatch.setattr(routes.roxywi_auth, 'page_for_admin', lambda: None)
+    monkeypatch.setattr(routes.tools_common, 'inspect_tool', lambda body: dict(installed=True))
+    queued = []
+    monkeypatch.setattr(routes.tools_common, 'queue_tool_operation',
+                        lambda body, stage: queued.append((body.server_id, stage)) or 1)
     with app.app_context():
         token = create_access_token('1', additional_claims={'group': '1'})
     headers = {'Authorization': f'Bearer {token}', 'Accept': 'application/json'}
-
-    start_response = client.post(
-        '/admin/tools/action/roxy-wi-checker/start',
-        headers=headers,
-    )
-    stop_response = client.post(
-        '/admin/tools/action/roxy-wi-checker/stop',
-        headers=headers,
-    )
-
-    assert start_response.status_code == 200
-    assert 'worker host or by its orchestrator' in start_response.get_data(as_text=True)
-    assert stop_response.status_code == 200
-    assert 'worker host or by its orchestrator' in stop_response.get_data(as_text=True)
-    assert actions == []
+    base = '/admin/tools/action/roxy-wi-checker/'
+    target = dict(server_id=11, engine='native')
+    for action in ('start', 'restart'):
+        assert client.post(base + action, headers=headers, json=target).status_code == 403
+    check = '/admin/tools/install/check'
+    assert client.post(check, headers=headers, json=dict(component='checker', **target)).status_code == 403
+    assert client.post(check + '?action=stop', headers=headers, json=dict(component='checker', **target)).status_code == 200
+    assert client.post(base + 'stop', headers=headers, json=target).status_code == 202
+    assert queued == [(11, 'stop')]
 
 
 @pytest.mark.security

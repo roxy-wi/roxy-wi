@@ -166,3 +166,39 @@ def test_server_selector_waits_for_inspection_without_losing_target(service_page
     expect(page.locator('#tool-install-target-button')).to_have_attribute('aria-disabled', 'false')
     expect(page.locator('#tool-install-target')).to_have_value('11')
     expect(page.locator('#tool-install-engine')).to_have_value('docker')
+
+
+@pytest.mark.parametrize('component,action,engine,state', [
+    ('checker', 'stop', 'docker', 'active'),
+    ('metrics', 'start', 'podman', 'inactive'),
+    ('socket', 'restart', 'native', 'active'),
+])
+def test_worker_action_confirms_the_selected_server(service_page, product_url, pipeline, component, action, engine, state):
+    page = service_page
+    def check(route):
+        remote = route.request.post_data_json['server_id'] == 11
+        route.fulfill(json=dict(installed=remote, engine=engine, version='', state=state))
+    page.route('**/admin/tools/install/check*', check)
+    page.goto(product_url + '/admin#tools')
+    expect(page.locator('[data-tool-action]')).to_have_count(12)
+    row = page.locator('#roxy-wi-' + component)
+    row.locator('.admin-actions-toggle').click()
+    row.locator(f'[data-tool-action="{action}"]').click()
+    dialog = page.locator('.tool-install-dialog')
+    confirm = dialog.locator('.ui-dialog-buttonpane button').first
+    expect(confirm).to_be_disabled()
+    expect(page.locator('#tool-install-current')).to_contain_text('Not installed')
+    expect(page.locator('#tool-install-engine-button')).to_be_hidden()
+    expect(page.locator('#tool-install-worker-options')).to_be_hidden()
+    page.locator('#tool-install-target-button').click()
+    page.get_by_role('option', name='Product HAProxy', exact=False).click()
+    expect(confirm).to_be_enabled()
+    expect(page.locator('#tool-install-current')).to_contain_text(engine)
+    with page.expect_response(f'**/admin/tools/action/roxy-wi-{component}/{action}') as response:
+        confirm.click()
+    assert response.value.status == 202
+    assert response.value.request.post_data_json == {'server_id': 11, 'engine': engine}
+    expect(confirm).to_be_disabled()
+    assert pipeline.run(response.value.json()['tasks_ids'][0]) == 'completed'
+    expect(page.locator('#tool-install-check-result')).to_have_text('Completed')
+    expect(page.locator('.toast-success')).to_contain_text('roxy-wi-' + component)

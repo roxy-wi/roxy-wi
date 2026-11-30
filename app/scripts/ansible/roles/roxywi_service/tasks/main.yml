@@ -3,29 +3,15 @@
   ansible.builtin.assert:
     that:
       - roxywi_install.component in roxywi_service_versions
-      - roxywi_install.stage in ['check', 'install']
+      - roxywi_install.stage in ['check', 'install', 'start', 'stop', 'restart']
       - roxywi_service_engine in ['native', 'docker', 'podman']
       - roxywi_install.component != 'keep_alive' or roxywi_service_engine == 'native'
+      - roxywi_install.component != 'keep_alive' or roxywi_install.stage in ['check', 'install']
     fail_msg: 'roxywi_error:invalid_configuration'
-
-- name: Read the host platform
-  ansible.builtin.setup:
-    gather_subset:
-      - '!all'
-  no_log: true
-
-- name: Require systemd and a supported package manager
-  ansible.builtin.assert:
-    that: ansible_facts.service_mgr == 'systemd'
-    fail_msg: 'roxywi_error:systemd_required'
-
-- name: Require a Debian or Red Hat package platform
-  ansible.builtin.assert:
-    that: ansible_facts.pkg_mgr in ['apt', 'dnf', 'dnf5', 'yum']
-    fail_msg: 'roxywi_error:unsupported_os'
 
 - name: Inspect the selected server before changing it
   ansible.builtin.include_tasks: inspect.yml
+  when: roxywi_install.stage in ['check', 'install']
 
 - name: Require shared storage before adding another worker host
   ansible.builtin.assert:
@@ -40,3 +26,7 @@
 - name: Install, update or reconfigure the service
   ansible.builtin.include_tasks: install.yml
   when: roxywi_install.stage == 'install'
+
+- name: Control the existing worker on this host
+  ansible.builtin.include_tasks: lifecycle.yml
+  when: roxywi_install.stage in ['start', 'stop', 'restart']

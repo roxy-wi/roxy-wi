@@ -114,6 +114,9 @@ or read the full [quick-start guide](https://roxy-wi.org/description/operations#
 In **Administration → Tools**, each optional service's menu provides **Install / update**.
 Checker, Metrics, Portscanner and Socket support packages, Docker and Podman on an
 existing server or the native Roxy-WI host. Keep Alive supports a local package only.
+To start, stop or restart a worker, open its actions menu in **Administration → Tools**,
+select the server, check the detected runtime and confirm the action. Podman Quadlets
+are controlled through their systemd unit, including after their container has stopped.
 Installation uses the Operations queue and Ansible; service health continues to use
 the existing heartbeat diagnostics. RabbitMQ settings come from Administration and
 must be reachable from the selected server.

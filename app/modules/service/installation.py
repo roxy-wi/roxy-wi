@@ -911,13 +911,13 @@ def _prepare_service_collections(inv: dict, ansible_role: str) -> None:
 		return
 	for host in inv['server']['hosts'].values():
 		request = host.get('roxywi_install', {})
-		if request.get('stage') == 'check':
+		if request.get('stage') != 'install':
 			continue
 		collection = {'docker': 'community.docker:>=4.0.0,<5.0.0',
 			'podman': 'containers.podman:>=1.21.2,<2.0.0'}.get(request.get('engine'))
 		if collection:
 			collections = (collection,)
-			if request.get('engine') == 'docker' and request.get('stage') == 'install':
+			if request.get('engine') == 'docker':
 				collections += ('community.general:>=9.0.0,<12.0.0',)  # Core 2.16-compatible repository role.
 			_install_ansible_collections(collections)
 

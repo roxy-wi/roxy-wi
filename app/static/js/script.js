@@ -1361,8 +1361,8 @@ function checkInstallationTask() {
 		clearInterval(checkInstallationTaskInterval);
 	}
 }
-function runInstallationTaskCheck(tasks_ids) {
-	toastr.info('Installation started. You can continue to use the system while it is installing');
+function runInstallationTaskCheck(tasks_ids, startedMessage = 'Installation started. You can continue to use the system while it is installing') {
+	toastr.info(startedMessage);
 	tasks_ids.forEach(item => {
 		addItemToSessionStorageInstallTask(item);
 	});
@@ -1374,15 +1374,17 @@ function checkInstallationStatus(taskId) {
 	$.ajax({
 		url: "/install/task-status/" + taskId,
 		success: function (data) {
+			const tool = data.service_name && data.service_name.startsWith('roxy-wi-');
+			const messages = document.getElementById('tool-install-messages');
+			const labels = tool && messages ? JSON.parse(messages.textContent) : {};
+			const serviceName = escapeHtml(String(data.service_name || 'service'));
 			if (data.status === 'completed') {
-				toastr.success('Installation completed for ' + data.service_name);
+				toastr.success((tool ? (labels.completed || 'Completed') + ' · ' : 'Installation completed for ') + serviceName);
 				removeItemFromSessionStorage(taskId);
 			} else if (data.status === 'failed') {
-				const serviceName = escapeHtml(String(data.service_name || 'service'));
-				const messages = document.getElementById('tool-install-messages');
-				const translated = messages && data.error_code ? JSON.parse(messages.textContent)[data.error_code] : null;
+				const translated = data.error_code && labels[data.error_code];
 				const operationError = escapeHtml(String(translated || data.error || 'Unknown operations worker error'));
-				toastr.error('Cannot install ' + serviceName + '. Error: ' + operationError);
+				toastr.error((tool ? (labels.failed || 'Failed') + ' · ' : 'Cannot install ') + serviceName + ': ' + operationError);
 				removeItemFromSessionStorage(taskId);
 			}
 			if (['completed', 'failed'].includes(data.status)) {

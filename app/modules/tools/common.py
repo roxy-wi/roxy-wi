@@ -271,7 +271,8 @@ def get_cur_tool_version(tool_name: str) -> str:
 TOOL_ANSIBLE_ROLE = 'roxywi_service'
 TOOL_ANSIBLE_ERROR_CODES = (
     'systemd_required', 'unsupported_os', 'keep_alive_local', 'rabbit_unreachable',
-    'package_version', 'invalid_configuration', 'engine_conflict', 'podman_version',
+    'package_version', 'invalid_configuration', 'engine_conflict', 'podman_version', 'not_installed',
+    'runtime_changed',
 )
 
 
@@ -301,7 +302,7 @@ def installation_servers():
         Server.server_id.not_in(HaClusterVirt.select(HaClusterVirt.virt_id)) & Server.ip.not_in(vips))
 
 
-def tool_inventory(body, *, inspect_only=False):
+def tool_inventory(body, *, stage='install'):
     """Build Ansible variables from an existing host and saved application settings."""
     server = None
     if body.component == 'keep_alive' and (body.server_id is not None or body.engine != 'native'):
@@ -316,10 +317,12 @@ def tool_inventory(body, *, inspect_only=False):
         roxywi_common.require_active_group_access(server.group_id)
         if not return_ssh_keys_path(server.ip).get('host_key'):
             raise RoxywiValidationError('ssh_unconfirmed')
-    payload = dict(component=body.component, engine=body.engine,
-                   stage='check' if inspect_only else 'install', detect_runtime=inspect_only,
-                   application_path=GetConfigVar().get_config_var('main', 'fullpath', '/var/www/haproxy-wi'))
-    if not inspect_only and body.component != 'keep_alive':
+    payload = dict(component=body.component, engine=body.engine, stage=stage)
+    if body.component == 'keep_alive':
+        payload['application_path'] = GetConfigVar().get_config_var('main', 'fullpath', '/var/www/haproxy-wi')
+    if stage == 'check':
+        payload['detect_runtime'] = True
+    if stage == 'install' and body.component != 'keep_alive':
         if body.engine != 'native':
             versions = tool_container_versions().get(body.component, [])
             if not versions:
@@ -373,7 +376,7 @@ def tool_install_error(error):
 
 def inspect_tool(body):
     """Use one bounded read through the existing SSH connection for UI status."""
-    _, addresses = tool_inventory(body, inspect_only=True)
+    _, addresses = tool_inventory(body, stage='check')
     script = Path(current_app.root_path) / 'scripts' / 'tool_status.py'
     try:
         if addresses:
@@ -400,8 +403,8 @@ def inspect_tool(body):
         raise RoxywiValidationError('command_failed') from error
 
 
-def install_tool(body):
-    """Queue one Ansible operation, preventing concurrent updates of a service."""
+def queue_tool_operation(body, stage):
+    """Serialize installation and lifecycle actions for the same service."""
     database = InstallationTasks._meta.database
     service = 'roxy-wi-' + body.component
     with database.atomic(*(('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ())):
@@ -412,6 +415,6 @@ def install_tool(body):
             (InstallationTasks.service_name == service) &
             InstallationTasks.status.in_(('created', 'published', 'running'))).exists():
             raise RoxywiConflictError('busy')
-        inventory, addresses = tool_inventory(body)
+        inventory, addresses = tool_inventory(body, stage=stage)
         return installation.run_ansible_thread(
             inventory, addresses, TOOL_ANSIBLE_ROLE, service, run_locally=not addresses)

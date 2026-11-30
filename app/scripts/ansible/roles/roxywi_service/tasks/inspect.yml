@@ -1,4 +1,20 @@
 ---
+- name: Read the host platform
+  ansible.builtin.setup:
+    gather_subset:
+      - '!all'
+  no_log: true
+
+- name: Require systemd and a supported package manager
+  ansible.builtin.assert:
+    that: ansible_facts.service_mgr == 'systemd'
+    fail_msg: 'roxywi_error:systemd_required'
+
+- name: Require a Debian or Red Hat package platform
+  ansible.builtin.assert:
+    that: ansible_facts.pkg_mgr in ['apt', 'dnf', 'dnf5', 'yum']
+    fail_msg: 'roxywi_error:unsupported_os'
+
 - name: Read installed packages
   ansible.builtin.package_facts:
     manager: auto

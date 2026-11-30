@@ -70,7 +70,13 @@
             <span class="fas fa-download" aria-hidden="true"></span> {{ lang.tool_install.install }}
         </button>
         {% endif %}
-        {% if metadata.get('can_lifecycle') and is_installed %}
+        {% if metadata.category == 'distributed' %}
+        {% for action, icon in [('start', 'play'), ('restart', 'redo'), ('stop', 'stop')] %}
+        <button type="button" class="admin-action-item{% if action == 'stop' %} admin-action-item-danger{% endif %}" data-tool-action="{{ action }}" data-component="{{ service.0|replace('roxy-wi-', '') }}">
+            <span class="fas fa-{{ icon }}" aria-hidden="true"></span> {{ lang.words[action]|title }}
+        </button>
+        {% endfor %}
+        {% elif metadata.get('can_lifecycle') and is_installed %}
 		<button type="button" id="start-{{ service.0 }}" class="admin-action-item" {% if service.1 in ('active', 'RUNNING', 'degraded') %}disabled{% else %}onclick="{{onclick_start_action}}"{% endif %}>
 			<span class="fas fa-play" aria-hidden="true"></span> {{lang.words.start|title()}}
 		</button>

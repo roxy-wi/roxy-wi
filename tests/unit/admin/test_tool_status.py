@@ -7,9 +7,10 @@ from app.scripts import tool_status
 
 
 @pytest.fixture
-def host(monkeypatch):
+def host(monkeypatch, tmp_path):
     calls = []
     responses = {}
+    monkeypatch.setattr(tool_status, 'QUADLET_DIR', tmp_path)
     monkeypatch.setattr(tool_status.shutil, 'which', lambda command: command if command in responses else None)
     def run(arguments, **kwargs):
         calls.append(arguments)
@@ -74,4 +75,22 @@ def test_package_database_error_is_not_absence(host):
     responses, _ = host
     responses['rpm'] = (1, '', 'rpmdb open failed')
     with pytest.raises(RuntimeError, match='command_failed'):
+        tool_status.inspect_service('checker')
+
+
+def test_stopped_quadlet_can_be_started_after_its_container_is_removed(host, tmp_path):
+    (tmp_path / 'roxywi-checker-container.container').touch()
+    responses, _ = host
+    responses.update(podman=(1, '', 'no container with name checker'), systemctl=(4, 'inactive', ''))
+    assert tool_status.inspect_service('checker') == dict(
+        engine='podman', installed=True, version='', state='inactive', quadlet=True)
+    responses['docker'] = (0, '{"image":"checker","running":true}', '')
+    with pytest.raises(RuntimeError, match='engine_conflict'):
+        tool_status.inspect_service('checker')
+
+
+def test_running_native_service_and_container_are_ambiguous(host):
+    responses, _ = host
+    responses.update(docker=(0, '{"image":"checker","running":true}', ''), systemctl=(0, 'active', ''))
+    with pytest.raises(RuntimeError, match='engine_conflict'):
         tool_status.inspect_service('checker')
