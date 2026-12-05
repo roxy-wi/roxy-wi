@@ -1,3 +1,23 @@
+{% set runtime_console = {
+    "run": "Executar",
+    "raw": "Resposta original",
+    "field": "Campo",
+    "value": "Valor",
+    "rows": "Exibindo {shown} de {total} linhas. A resposta original contém todas as linhas.",
+    "running": "Executando comando…",
+    "completed": "Comando concluído sem saída.",
+    "access": "Acesso negado. Verifique a sessão e as permissões no servidor.",
+    "request_failed": "Não foi possível obter a resposta. Verifique a conexão e o estado do servidor antes de repetir o comando.",
+    "hints_failed": "Sugestões indisponíveis.",
+    "invalid_command": "Insira um único comando da Runtime API do HAProxy em uma linha.",
+    "rejected": "O HAProxy rejeitou o comando.",
+    "denied": "O socket de Runtime não permite este comando.",
+    "timeout": "O tempo de resposta do HAProxy se esgotou.",
+    "unavailable": "Socket de Runtime inacessível. Verifique o HAProxy, o acesso SSH e a configuração do socket.",
+    "too_large": "Resposta muito grande. Limite o comando a um objeto.",
+    "unknown_result": "Resultado desconhecido. Verifique o estado do servidor antes de repetir o comando.",
+    "invalid_response": "Resposta do HAProxy não reconhecida."
+} %}
 {% set lang_short = 'pt-br' %}
 {% set service_map = {
     "title": "Mapa de serviços",
@@ -555,7 +575,6 @@
         "haproxy_stats_page": "Estatística dos URIs para pagina HAProxy",
         "haproxy_dir": "Caminho para arquivos de configuração de NGINX",
         "haproxy_config_path": "Caminho para o arquivo principal de configuração de HAProxy",
-        "server_state_file": "Caminho para o arquivo do estado de HAProxy",
         "haproxy_sock": "Caminho para o arquivo de soquetes de HAProxy",
         "haproxy_sock_port": "porta de soquetes de HAProxy",
         "haproxy_container_name": "Nome do container Docker de HAProxy",

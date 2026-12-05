@@ -58,7 +58,7 @@ def test_stats_registered_targets_do_not_follow_redirects(app, actor, monkeypatc
     monkeypatch.setattr(managed_runtime, 'managed_server', common.require_server_access)
     monkeypatch.setattr(managed_runtime.service_sql, 'select_service_setting', lambda *a: '0')
     actor[0]['role'] = role
-    monkeypatch.setattr(haproxy.sql, 'get_setting', lambda name, **k: '8080' if name.endswith('_port') else 'test')
+    monkeypatch.setattr(proxy_stats.sql, 'get_setting', lambda name, **k: '8080' if name.endswith('_port') else 'test')
     monkeypatch.setattr(common, 'get_user_lang_for_flask', lambda: {})
     def http(url, **kwargs):
         calls.append((url, kwargs))

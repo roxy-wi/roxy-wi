@@ -1,0 +1,20 @@
+#runtime-console { min-width: 0; padding: 0 var(--indent) var(--indent); }
+#runtimeapiform { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(12rem, 42rem) max-content;
+    justify-content: start; align-items: end; gap: 12px; margin: 0 0 12px; }
+#runtimeapiform .rw-form-field { grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0; padding: 0; }
+#runtimeapiform .ui-selectmenu-button { box-sizing: border-box; width: 100%; }
+#runtimeapiform :is(#runtime-command, .ui-selectmenu-button, button) { min-height: 30px; margin: 0; }
+#runtime-run { justify-self: start; }
+@media (max-width: 640px) {
+    #runtimeapiform { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
+}
+#runtime-command { box-sizing: border-box; width: 100%; font-family: monospace; }
+#runtime-console .ui-autocomplete { max-width: min(45rem, calc(100vw - 2rem)); max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+#runtime-table { overflow: auto; max-height: 55vh; }
+#runtime-table table { border-collapse: collapse; width: max-content; min-width: 50%; }
+#runtime-table th, #runtime-table td { text-align: left; padding: .3rem .65rem; border-bottom: 1px solid var(--rw-border); }
+#runtime-table thead { position: sticky; top: 0; background: var(--rw-surface); }
+#runtime-details summary { cursor: pointer; margin-top: .75rem; }
+#ajaxruntime { max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#runtime-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+#runtime-console [hidden] { display: none; }

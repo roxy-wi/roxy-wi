@@ -20,9 +20,6 @@ def generate_exporter_inv(server_ip: str, ver: str, exporter: str, options=None)
         inv['server']['hosts'][server_ip]['STATS_PASS'] = sql.get_setting(f'{exporter}_stats_password')
         inv['server']['hosts'][server_ip]['STAT_PAGE'] = sql.get_setting(f'{exporter}_stats_page')
 
-    if exporter == 'haproxy':
-        inv['server']['hosts'][server_ip]['STAT_FILE'] = sql.get_setting('server_state_file')
-
     return inv, server_ips
 
 

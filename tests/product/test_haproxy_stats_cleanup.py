@@ -1,3 +1,4 @@
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -22,6 +23,21 @@ def test_prometheus_settings_remain_for_existing_and_new_groups(product):
     add_setting_for_new_group(2)
     assert Setting.select().where(Setting.param.in_(PARAMS), Setting.group_id == 2).count() == 4
     assert Setting.get(Setting.param == 'haproxy_stats_password', Setting.group_id == 2).value != 'custom-password'
+    assert not Setting.select().where(Setting.param == 'server_state_file').exists()
+
+
+def test_upgrade_removes_only_the_roxywi_state_file_setting(product):
+    migration = import_module('app.modules.db.migrations.20261205000000_remove_haproxy_state_file_setting')
+    for group in (1, 2):
+        Setting.create(param='server_state_file', section='haproxy', group_id=group,
+                       value='/custom/proxy.state', desc='Legacy HAProxy state file')
+    socket = Setting.get(Setting.param == 'haproxy_sock', Setting.group_id == 1).value
+    migration.up()
+    migration.up()
+    assert not Setting.select().where(Setting.param == 'server_state_file').exists()
+    assert Setting.get(Setting.param == 'haproxy_sock', Setting.group_id == 1).value == socket
+    migration.down()
+    assert Setting.get(Setting.param == 'server_state_file', Setting.group_id == 2).value == '/etc/haproxy/haproxy.state'
 
 
 def test_settings_ui_and_runtime_actions_after_cleanup(product_client, product, monkeypatch):
@@ -29,17 +45,18 @@ def test_settings_ui_and_runtime_actions_after_cleanup(product_client, product, 
     assert response.status_code == 200
     assert all(param.encode() in response.data for param in PARAMS)
     assert b'haproxy_sock_port' in response.data
+    assert b'server_state_file' not in response.data
     assert b'nginx_stats_password' in response.data
     calls = []
     monkeypatch.setattr('app.modules.service.haproxy.runtime_command', lambda *args: calls.append(args) or 'ok')
     response = product_client.post(f'/runtimeapi/action/{product.server.ip}',
                                    data=dict(servaction='show', servbackend='info', save='0'))
     assert response.status_code == 200 and response.data == b'ok'
-    assert calls == [(product.server.ip, 'show', 'info', '0')]
+    assert calls == [(product.server.ip, 'show', 'info')]
 
 
 def test_haproxy_installation_keeps_prometheus_endpoint_and_runtime(monkeypatch):
-    settings = dict(haproxy_sock_port='1999', server_state_file='/etc/haproxy/state',
+    settings = dict(haproxy_sock_port='1999',
                     haproxy_dir='/etc/haproxy', haproxy_container_name='haproxy', haproxy_stats_port='8085',
                     haproxy_stats_user='exporter', haproxy_stats_password='custom-password')
     monkeypatch.setattr(installation.sql, 'get_setting', settings.__getitem__)
@@ -50,6 +67,8 @@ def test_haproxy_installation_keeps_prometheus_endpoint_and_runtime(monkeypatch)
     environment = Environment(loader=FileSystemLoader(ANSIBLE), undefined=StrictUndefined)
     config = environment.get_template('haproxy/templates/haproxy.cfg.j2').render(**inv['server']['hosts'][hosts[0]])
     assert 'stats socket *:1999 level admin' in config
+    assert 'server-state-file' not in config and 'STAT_FILE' not in inv['server']['hosts'][hosts[0]]
+    assert 'haproxy.state' not in (ANSIBLE / 'haproxy/tasks/installation.yml').read_text(encoding='utf-8')
     assert 'listen stats' in config
     assert 'bind *:8085' in config
     assert 'stats auth exporter:custom-password' in config
@@ -67,7 +86,6 @@ def test_haproxy_installation_keeps_prometheus_endpoint_and_runtime(monkeypatch)
 def test_exporters_keep_configured_http_settings(monkeypatch, service):
     settings = {f'{service}_stats_{name}': value for name, value in (
         ('port', '8085'), ('user', 'user'), ('password', 'secret'), ('page', 'status'))}
-    settings['server_state_file'] = '/etc/haproxy/state'
     monkeypatch.setattr(exporter_installation.sql, 'get_setting', settings.__getitem__)
     inv, _ = exporter_installation.generate_exporter_inv('192.0.2.10', '0.10.0', service)
     host = inv['server']['hosts']['192.0.2.10']

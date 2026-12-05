@@ -1,3 +1,23 @@
+{% set runtime_console = {
+    "run": "Run",
+    "raw": "Raw response",
+    "field": "Field",
+    "value": "Value",
+    "rows": "Showing {shown} of {total} rows. The raw response contains all rows.",
+    "running": "Running command…",
+    "completed": "Command completed with no output.",
+    "access": "Access denied. Check your session and server permissions.",
+    "request_failed": "Could not retrieve the response. Check the connection and the server state before repeating a command.",
+    "hints_failed": "Suggestions are unavailable.",
+    "invalid_command": "Enter one HAProxy Runtime API command on a single line.",
+    "rejected": "HAProxy rejected the command.",
+    "denied": "The Runtime socket does not grant permission for this command.",
+    "timeout": "HAProxy did not respond in time.",
+    "unavailable": "Cannot reach the Runtime socket. Check HAProxy, SSH access and the configured socket.",
+    "too_large": "The response is too large. Narrow the command to one object.",
+    "unknown_result": "The command result is unknown. Check the server state before repeating it.",
+    "invalid_response": "HAProxy returned an unrecognized response."
+} %}
 {% set lang_short = 'en' %}
 {% set service_map = {
     "title": "Service map",
@@ -604,7 +624,6 @@
         "haproxy_stats_page": "URI Stats for web page HAProxy",
         "haproxy_dir": "Path to the HAProxy directory with config files",
         "haproxy_config_path": "Path to the main HAProxy configuration file",
-        "server_state_file": "Path to the HAProxy state file",
         "haproxy_sock": "Path to the HAProxy socket file",
         "haproxy_sock_port": "HAProxy sock port",
         "haproxy_container_name": "Docker container name for HAProxy service",

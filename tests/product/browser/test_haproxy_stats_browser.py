@@ -500,23 +500,104 @@ def test_menu_uses_shared_styles_and_fits_mobile_in_both_themes(logged_in, produ
             page.keyboard.press('Escape')
 
 
+@pytest.mark.parametrize('width', [2300, 390])
+def test_console_spacing(logged_in, product_url, width):
+    page = logged_in
+    page.set_viewport_size({'width': width, 'height': 850})
+    page.goto(product_url + '/runtimeapi')
+    expect(page.locator('#runtime-save')).to_have_count(0)
+    label, box, panel, button = page.evaluate("""() => ['label[for="runtime-command"] > span',
+        '#runtime-command', '#runtime-console', '#runtime-run'].map(selector =>
+            document.querySelector(selector).getBoundingClientRect().toJSON())""")
+    assert abs(label['x'] - box['x']) < 2 and label['bottom'] <= box['y']
+    assert box['x'] >= panel['x'] + 10
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    if width == 2300:
+        assert box['width'] < 800 and 4 <= button['x'] - box['right'] <= 20
+
+
 def test_runtime_console_still_executes_commands_after_forms_move_to_stats(logged_in, product_url, product, monkeypatch):
     commands = []
     output = 'Runtime command completed\n<img src=x onerror="window.injected=1"> & done\n'
-    monkeypatch.setattr('app.modules.service.haproxy.runtime_command',
-                        lambda *args: commands.append(args) or output)
+    def send(console, command):
+        if command == 'help':
+            return 'set server <backend>/<server> : change a server'
+        commands.append((console.node.ip, command))
+        return output
+    monkeypatch.setattr('app.modules.service.runtime_console.Console.send', send)
     page = logged_in
     page.goto(product_url + '/runtimeapi')
     expect(page.get_by_text('Server state, weight and Maxconn are now managed', exact=False)).to_have_count(0)
     page.locator('#serv').select_option(product.server.ip, force=True)
-    page.locator('#servaction').select_option('set', force=True)
-    page.locator('#servbackend').fill('server web/one state drain')
-    page.locator('#runtimeapiform').evaluate('form => $(form).trigger("submit")')
+    page.locator('#runtime-command').fill('set server web/one state drain')
+    page.locator('#runtime-run').click()
     expect(page.locator('#ajaxruntime')).to_contain_text('Runtime command completed')
     assert page.locator('#ajaxruntime').text_content() == output
     expect(page.locator('#ajaxruntime img')).to_have_count(0)
     assert not page.evaluate('window.injected')
-    assert commands[0][:3] == (product.server.ip, 'set', "'server web/one state drain'")
+    assert commands == [(product.server.ip, 'set server web/one state drain')]
+
+
+def test_console_keyboard_suggestions_results_and_target_switch(logged_in, product_url, product, monkeypatch):
+    from app.modules.service.runtime_console import ConsoleError
+
+    second = Server.create(server_id=33, ip='192.0.2.33', hostname='Second HAProxy',
+                           group_id='1', haproxy=1, cred_id=11)
+    calls = []
+
+    def send(console, command):
+        target = console.node.ip
+        backend = 'web' if target == product.server.ip else 'payments'
+        calls.append((target, command))
+        if command == 'help':
+            return 'show servers state [<backend>] : display states\nshow info : display info\n'
+        if command == 'show stat':
+            return stats_csv([dict(pxname=backend, svname='BACKEND', type=1)])
+        if command == f'show servers state {backend}':
+            return f'1\n# be_name srv_name srv_op_state\n{backend} api 2\n'
+        if command == 'show missing':
+            raise ConsoleError('rejected', 422, 'No such object.')
+        assert command == 'set server payments/api state ready'
+        return '\n'
+
+    monkeypatch.setattr('app.modules.service.runtime_console.Console.send', send)
+    page = logged_in
+    page.goto(product_url + '/runtimeapi')
+    field = page.locator('#runtime-command')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    option = page.locator('#runtime-console .ui-menu-item')
+    field.fill('show ser')
+    expect(page.locator('#runtime-run')).to_be_disabled()
+    page.locator('#serv-button').click()
+    page.get_by_role('option', name='Product HAProxy').click()
+    field.fill('show serve')
+    expect(option).to_have_text('show servers state [<backend>]')
+    field.press('ArrowDown')
+    field.press('Enter')
+    expect(field).to_have_value('show servers state ')
+    expect(option).to_have_text('web')
+    field.press('ArrowDown')
+    field.press('Enter')
+    expect(field).to_have_value('show servers state web')
+    field.press('Enter')
+    expect(page.locator('#runtime-table tbody tr')).to_have_text('webapiUP')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    page.locator('#runtime-details summary').click()
+    expect(page.locator('#ajaxruntime')).to_contain_text('web api 2')
+    page.locator('#serv').select_option(second.ip, force=True)
+    expect(page.locator('#runtime-table table')).to_have_count(0)
+    field.fill('show servers state ')
+    expect(option).to_have_text('payments')
+    field.fill('show missing')
+    page.locator('#runtime-run').click()
+    expect(page.locator('#runtime-error')).to_contain_text('HAProxy rejected the command.')
+    expect(page.locator('#runtime-error')).to_contain_text('No such object.')
+    field.fill('set server payments/api state ready')
+    page.locator('#runtime-run').click()
+    expect(page.locator('#runtime-status')).to_have_text('Command completed with no output.')
+    expect(page.locator('#runtime-error')).to_be_hidden()
+    assert calls.count((product.server.ip, 'show servers state web')) == 1
+    assert calls.count((second.ip, 'set server payments/api state ready')) == 1
 
 
 @pytest.mark.parametrize('scope,initial,value', [('server', '100', '150'), ('frontend', '2000', '1800'), ('global', '2000', '1900')])
@@ -592,16 +673,20 @@ def test_maxconn_ui_locales_and_mobile(logged_in, product_url, maxconn_host, tmp
 def test_runtime_maxconn_tab_and_handlers_removed(logged_in, product_url, product, monkeypatch):
     page = logged_in
     commands = []
-    monkeypatch.setattr('app.modules.service.haproxy.runtime_command', lambda *args: commands.append(args) or 'Maxconn applied')
+    def send(console, command):
+        if command == 'help':
+            return 'set maxconn global <value> : change maxconn'
+        commands.append((console.node.ip, command))
+        return 'Maxconn applied'
+    monkeypatch.setattr('app.modules.service.runtime_console.Console.send', send)
     page.goto(product_url + '/runtimeapi')
     expect(page.locator('a[href="#maxconn"]')).to_have_count(0)
     expect(page.locator('#maxconn')).to_have_count(0)
     page.locator('#serv').select_option(product.server.ip, force=True)
-    page.locator('#servaction').select_option('set', force=True)
-    page.locator('#servbackend').fill('maxconn global 1000')
-    page.locator('#runtimeapiform').evaluate('form => $(form).trigger("submit")')
+    page.locator('#runtime-command').fill('set maxconn global 1000')
+    page.locator('#runtime-run').click()
     expect(page.locator('#ajaxruntime')).to_contain_text('Maxconn applied')
-    assert commands[0][:3] == (product.server.ip, 'set', "'maxconn global 1000'")
+    assert commands == [(product.server.ip, 'set maxconn global 1000')]
 
 
 def test_global_maxconn_edit_section_shows_value_saved_from_stats(logged_in, product_url, product, maxconn_host):

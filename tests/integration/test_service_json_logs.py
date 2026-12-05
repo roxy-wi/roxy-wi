@@ -159,10 +159,10 @@ class ServiceJSONLogs(unittest.TestCase):
         with self.syslog() as log_port:
             http_port, tcp_port, stats_port = free_port(), free_port(), free_port()
             config = render('haproxy/templates/haproxy.cfg.j2', SOCK_PORT=free_port(),
-                            STAT_PORT=stats_port, STAT_FILE=str(self.root / 'state'),
+                            STAT_PORT=stats_port,
                             STATS_USER='test', STATS_PASS='test-only')
             # Isolate process resources; retain the actual defaults and log format.
-            config = re.sub(r'^\s+(?:chroot|pidfile|user|group|daemon|stats socket|server-state-file)\b.*\n', '', config, flags=re.M)
+            config = re.sub(r'^\s+(?:chroot|pidfile|user|group|daemon|stats socket)\b.*\n', '', config, flags=re.M)
             config = config.replace('127.0.0.1 len 8192', f'127.0.0.1:{log_port} len 8192')
             config = config.replace(f'bind *:{stats_port}', f'bind 127.0.0.1:{stats_port}')
             config += f'\nfrontend json_http\n    bind 127.0.0.1:{http_port}\n    http-request return status 200 content-type text/plain string ok\n'

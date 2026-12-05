@@ -6,7 +6,7 @@ from flask_pydantic import validate
 from pydantic import IPvAnyAddress
 
 from app.routes.runtime import bp
-from app.middleware import get_user_params, page_for_admin
+from app.middleware import check_services, get_user_params, page_for_admin
 import app.modules.common.common as common
 import app.modules.config.runtime as runtime
 import app.modules.db.server as server_sql
@@ -14,6 +14,7 @@ import app.modules.service.haproxy as service_haproxy
 import app.modules.roxywi.common as roxywi_common
 from app.modules.roxywi.class_models import DomainName, EscapedString
 from app.modules.roxywi.error_handler import safe_error_message
+from app.modules.service import runtime_console
 
 
 @bp.before_request
@@ -25,9 +26,10 @@ def before_request():
     roxywi_common.require_request_server_access()
 
 
-@bp.route('')
+@bp.route('', defaults={'service': 'haproxy'})
+@check_services
 @get_user_params()
-def runtimeapi():
+def runtimeapi(service):
     return render_template('runtimeapi.html', lang=g.user_params['lang'])
 
 
@@ -44,19 +46,45 @@ def show_backends(server_ip: Union[int, IPvAnyAddress, DomainName]):
         return 'error: ' + safe_error_message(e)
 
 
-@bp.route('/action/<server_ip>', methods=['POST'])
-@get_user_params()
+@bp.route('/action/<server_ip>', methods=['POST'], defaults={'service': 'haproxy'})
+@check_services
 @validate()
-def action(server_ip: Union[IPvAnyAddress, DomainName]):
-    enable = common.checkAjaxInput(request.form.get('servaction'))
-    backend = common.checkAjaxInput(request.form.get('servbackend'))
-    save = request.form.get('save')
+def action(server_ip: Union[IPvAnyAddress, DomainName], service: str):
+    if request.is_json:
+        body = request.get_json()
+        try:
+            if not isinstance(body, dict) or body.get('save', False) is not False:
+                raise runtime_console.ConsoleError('invalid_command', 400)
+            command = runtime_console.validate_command(body.get('command'))
+            output = runtime_console.Console(str(server_ip)).execute(command)
+            result = {'output': output, 'table': runtime_console.result_table(command, output)}
+            return result, 200, {'Cache-Control': 'no-store'}
+        except runtime_console.ConsoleError as exc:
+            return {'code': exc.code, 'detail': exc.detail}, exc.status
+
+    enable = request.form.get('servaction', '')
+    backend = request.form.get('servbackend', '')
+    common.checkAjaxInput(enable)
+    common.checkAjaxInput(backend)
+    if request.form.get('save') == 'on':
+        return roxywi_common.text_response('Saving backend server state is no longer supported.'), 400
 
     try:
-        output = service_haproxy.runtime_command(str(server_ip), enable, backend, save)
+        output = service_haproxy.runtime_command(str(server_ip), enable, backend)
     except Exception as e:
         output = 'error: ' + safe_error_message(e)
     return roxywi_common.text_response(output)
+
+
+@bp.get('/suggestions/<server_ip>', defaults={'service': 'haproxy'})
+@check_services
+@validate()
+def suggestions(server_ip: Union[IPvAnyAddress, DomainName], service: str):
+    try:
+        values = runtime_console.suggestions(runtime_console.Console(str(server_ip)), request.args.get('kind'))
+        return {'suggestions': values}, 200, {'Cache-Control': 'no-store'}
+    except runtime_console.ConsoleError as exc:
+        return {'code': exc.code, 'detail': exc.detail}, exc.status
 
 
 @bp.route('/list/<server_ip>')

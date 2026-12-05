@@ -1,14 +1,12 @@
 from pathlib import Path
-import shlex
 import socket
 from types import SimpleNamespace
 
 import pytest
-from flask import g
 
 from app.modules.config import runtime
 from app.modules.service import haproxy as haproxy_service
-from app.modules.service import haproxy_runtime
+from app.modules.service import haproxy_runtime, runtime_console
 
 
 class FakeRuntimeSocket:
@@ -107,40 +105,33 @@ def test_runtime_certificate_payload_cannot_introduce_another_command(monkeypatc
 
 @pytest.mark.security
 @pytest.mark.parametrize('action', ['show', 'set'])
-def test_unix_socket_runtime_command_quotes_user_input(app, monkeypatch, action):
+def test_unix_socket_runtime_command_sends_user_input_only_on_stdin(monkeypatch, action):
     commands = []
-    monkeypatch.setattr(haproxy_service.server_sql, 'get_server_by_ip', lambda _: SimpleNamespace(server_id=1))
+    node = SimpleNamespace(server_id=1, group_id=7, ip='192.0.2.20', haproxy=1)
+    monkeypatch.setattr(runtime_console.managed_runtime, 'managed_server', lambda _: node)
     from app.modules.db import service as service_sql
     monkeypatch.setattr(service_sql, 'select_service_setting', lambda *args: '0')
-    backend = "backend one'; touch /tmp/pwned"
+    backend = "map /lists/site.map user's key"
     output = '<img src=x onerror=alert(1)>\nsecond line\n'
-    monkeypatch.setattr(haproxy_service.roxywi_common, 'logging', lambda *args, **kwargs: None)
+    monkeypatch.setattr(runtime_console.roxywi_common, 'logging', lambda *args, **kwargs: None)
     settings = {
-        'server_state_file': '/var/lib/roxy wi/server.state',
         'haproxy_sock': '/run/haproxy admin.sock',
     }
     monkeypatch.setattr(
-        haproxy_service.sql,
+        runtime_console.sql,
         'get_setting',
         lambda setting, **kwargs: settings[setting],
     )
     monkeypatch.setattr(
-        haproxy_service.server_mod,
-        'ssh_command',
-        lambda server, command, **kwargs: commands.append((server, command, kwargs)) or output,
+        runtime_console.Remote, 'run',
+        lambda remote, argv, **kwargs: commands.append((remote.server, argv, kwargs['data'])) or output,
     )
 
-    with app.test_request_context('/runtimeapi/action/192.0.2.20'):
-        g.user_params = {'group_id': 7}
-        response = haproxy_service.runtime_command('192.0.2.20', action, backend, '')
+    response = haproxy_service.runtime_command(node.ip, action, backend)
 
     assert response == (output if action == 'show' else f'You set {backend} on HAProxy 192.0.2.20.\n{output}')
-    server, command, kwargs = commands[0]
-    send_command, socket_command = command.split(' | ', 1)
-    assert server == '192.0.2.20'
-    assert shlex.split(send_command) == ['printf', '%s\\n', f'{action} {backend}']
-    assert shlex.split(socket_command) == ['sudo', 'socat', 'stdio', '/run/haproxy admin.sock']
-    assert 'show_log' not in kwargs
+    assert commands == [(node, ['socat', 'stdio', '/run/haproxy admin.sock'],
+                         f'set severity-output number;{action} {backend}\n')]
 
 
 @pytest.fixture()

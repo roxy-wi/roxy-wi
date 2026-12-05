@@ -75,35 +75,3 @@ def statistics_response(address, service, port, path, user, password):
     response.status_code, response.encoding = 200, 'utf-8'
     response._content = text.encode()
     return response
-
-
-STATE_WRITER = '''import fcntl,json,os,pathlib,shutil,sys,tempfile
-data=json.load(sys.stdin)
-root=pathlib.Path(data['root']).resolve();path=pathlib.Path(data['path'])
-if not path.is_absolute() or path.is_symlink() or root not in path.resolve().parents:
-    raise ValueError('Server state must stay inside the managed HAProxy directory')
-if len(data['content'].encode())>1024*1024:raise ValueError('State response exceeded its limit')
-mounts=json.loads(module.subprocess.run(module.argv(data['runtime'],['inspect','--format','{{json .Mounts}}',data['name']]),check=True,capture_output=True,text=True,timeout=10).stdout)
-if not any(m.get('Type')=='bind' and m.get('RW') and pathlib.Path(m['Source']).resolve() in path.resolve().parents for m in mounts):
-    raise ValueError('Server state requires a writable persistent directory mount')
-with open('/var/lock/roxywi-haproxy-config.lock','a') as lock:
-    fcntl.flock(lock,fcntl.LOCK_EX)
-    if path.is_symlink() or root not in path.resolve().parents:raise ValueError('Server state path changed')
-    path.parent.mkdir(parents=True,exist_ok=True)
-    fd,tmp=tempfile.mkstemp(dir=path.parent)
-    try:
-        if path.exists():
-            shutil.copystat(path,tmp)
-            metadata=path.stat();os.chown(tmp,metadata.st_uid,metadata.st_gid)
-        with os.fdopen(fd,'w') as stream:
-            stream.write(data['content']);stream.flush();os.fsync(stream.fileno())
-        os.replace(tmp,path)
-    finally:
-        if os.path.exists(tmp):os.unlink(tmp)
-'''
-
-
-def save_server_state(server, root, path, content):
-    data = dict(root=root, path=path, content=content, name=container_settings.name(server.server_id, 'haproxy'),
-                runtime=container_settings.runtime(server.server_id, 'haproxy'))
-    Remote(server).run(['python3', '-c', containers.embedded() + STATE_WRITER], data=json.dumps(data), timeout=30)

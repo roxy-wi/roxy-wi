@@ -1,3 +1,23 @@
+{% set runtime_console = {
+    "run": "执行",
+    "raw": "原始响应",
+    "field": "字段",
+    "value": "值",
+    "rows": "显示 {total} 行中的 {shown} 行。原始响应包含所有行。",
+    "running": "正在执行命令…",
+    "completed": "命令已完成，无输出。",
+    "access": "访问被拒绝。请检查登录状态和服务器权限。",
+    "request_failed": "无法获取响应。再次执行命令前，请先检查连接和服务器状态。",
+    "hints_failed": "无法获取建议。",
+    "invalid_command": "请在一行内输入一条 HAProxy Runtime API 命令。",
+    "rejected": "HAProxy 拒绝了此命令。",
+    "denied": "Runtime 套接字的权限不足以执行此命令。",
+    "timeout": "等待 HAProxy 响应超时。",
+    "unavailable": "无法连接到 Runtime 套接字。请检查 HAProxy、SSH 访问和套接字配置。",
+    "too_large": "响应过大。请将命令限定为单个对象。",
+    "unknown_result": "命令结果未知。再次执行前请检查服务器状态。",
+    "invalid_response": "无法识别 HAProxy 的响应。"
+} %}
 {% set lang_short = 'zh' %}
 {% set service_map = {
     "title": "服务地图",
@@ -553,7 +573,6 @@
         "haproxy_stats_page": "HAProxy 统计页面 URI",
         "haproxy_dir": "包含配置文件的 HAProxy 目录路径",
         "haproxy_config_path": "HAProxy 主配置文件路径",
-        "server_state_file": "HAProxy 状态文件路径",
         "haproxy_sock": "HAProxy 套接字文件路径",
         "haproxy_sock_port": "HAProxy 套接字端口",
         "haproxy_container_name": "HAProxy 服务的 Docker 容器名称",

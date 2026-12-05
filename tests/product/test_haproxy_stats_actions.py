@@ -3,7 +3,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.modules.common.common import checkAjaxInput
 from app.modules.db.db_model import ActionHistory, Setting, User, UserGroups
 from app.modules.service.stats import haproxy_stats, haproxy_stats_actions
 from tests.fixtures.haproxy_stats import INFO, ROWS, stats_csv
@@ -153,7 +152,7 @@ def test_console_keeps_commands_when_their_form_moves_to_stats(product_client, p
     response = product_client.post(f'/runtimeapi/action/{product.server.ip}',
                                    data={'servaction': action, 'servbackend': arguments})
     assert response.status_code == 200
-    assert commands[0][1:3] == (action, checkAjaxInput(arguments))
+    assert commands[0][1:3] == (action, arguments)
 
 
 @pytest.mark.parametrize('action,arguments', [('show', 'info'), ('set', 'server web/one check-port 8080'),
@@ -164,4 +163,4 @@ def test_other_console_commands_remain(product_client, product, monkeypatch, act
     response = product_client.post(f'/runtimeapi/action/{product.server.ip}',
                                    data={'servaction': action, 'servbackend': arguments})
     assert response.status_code == 200
-    assert commands[0][1:3] == (action, checkAjaxInput(arguments))
+    assert commands[0][1:3] == (action, arguments)

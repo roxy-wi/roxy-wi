@@ -382,7 +382,6 @@ def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> o
 	master_ip = 0
 	hap_sock_p = str(sql.get_setting('haproxy_sock_port'))
 	stats_port = str(sql.get_setting('haproxy_stats_port'))
-	server_state_file = sql.get_setting('server_state_file')
 	stats_user = sql.get_setting('haproxy_stats_user')
 	stats_password = sql.get_setting('haproxy_stats_password')
 	haproxy_dir = sql.get_setting('haproxy_dir')
@@ -403,7 +402,6 @@ def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> o
 		inv['server']['hosts'][s.ip] = {
 			"SOCK_PORT": hap_sock_p,
 			"STAT_PORT": stats_port,
-			"STAT_FILE": server_state_file,
 			"STATS_USER": stats_user,
 			"CONT_NAME": container_name,
 			"HAP_DIR": haproxy_dir,

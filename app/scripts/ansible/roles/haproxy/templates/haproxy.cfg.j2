@@ -10,7 +10,6 @@ global
     stats socket /var/lib/haproxy/stats
     stats socket *:{{SOCK_PORT}} level admin
     stats socket /var/run/haproxy.sock mode 600 level admin
-    server-state-file {{STAT_FILE}}
 # END Roxy-WI MANAGED global do not edit it directly
 
 # BEGIN Roxy-WI MANAGED defaults do not edit it directly
