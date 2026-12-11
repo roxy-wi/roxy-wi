@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import subprocess
 from shlex import quote
 
@@ -516,7 +517,15 @@ def delete_server(server_id: int) -> None:
 		subprocess.run(['ssh-keygen', '-R', server.ip], check=False)
 
 
-def server_is_up(server_ip: str) -> str:
+def server_is_up(server_ip: str, ssh_port: int | None = None) -> str:
+	if ssh_port is not None:
+		try:
+			with socket.create_connection((server_ip, ssh_port), timeout=1):
+				return 'up'
+		except OSError:
+			return 'down'
+
+	# Virtual IPs do not have a managed SSH endpoint.
 	cmd = f'if ping -c 1 -W 1 {server_ip} >> /dev/null; then echo up; else echo down; fi'
 	server_status, stderr = subprocess_execute(cmd)
 	return server_status[0]
