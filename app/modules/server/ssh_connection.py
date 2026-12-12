@@ -71,13 +71,16 @@ class SshConnection:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.ssh.close()
 
-    def run_command(self, command, **kwargs):
+    def run_command(self, command, *, get_pty=False, **kwargs):
         if kwargs.get('timeout'):
             timeout = kwargs.get('timeout')
         else:
             timeout = 5
         try:
-            stdin, stdout, stderr = self.ssh.exec_command(command, get_pty=True, timeout=timeout)
+            stdin, stdout, stderr = self.ssh.exec_command(command, get_pty=get_pty, timeout=timeout)
+            if not get_pty:
+                # Preserve the combined output callers received with a PTY.
+                stdout.channel.set_combine_stderr(True)
         except Exception as e:
             raise paramiko.SSHException(str(e))
 
