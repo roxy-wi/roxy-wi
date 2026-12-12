@@ -16,8 +16,8 @@ def browser_context_args(browser_context_args):
 @pytest.fixture
 def product_url(app, product, monkeypatch):
     # Synthetic servers have no network listener. Keep real server-list routes,
-    # replacing only the external ICMP probe (which is Linux-specific).
-    monkeypatch.setattr(server_module, 'server_is_up', lambda _ip: 'down')
+    # replacing only the network reachability probe.
+    monkeypatch.setattr(server_module, 'server_is_up', lambda _ip, _ssh_port: 'down')
     # Real HTTPS is necessary because the normal login redirects to HTTPS.
     server = make_server('127.0.0.1', 0, app, threaded=True, ssl_context='adhoc')
     thread = threading.Thread(target=server.serve_forever, daemon=True)
