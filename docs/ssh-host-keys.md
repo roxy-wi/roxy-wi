@@ -38,6 +38,13 @@ Independent filesystem-backup destinations must have their own trusted entry in
 the application's SSH `known_hosts` file; a source server's approval does not
 trust a different backup host.
 
+## Non-interactive commands
+
+Roxy-WI and its remote Ansible installer do not request an SSH pseudo-terminal
+for automated commands. A managed SSH account can therefore deny PTY allocation
+and still run remote commands. The account must be able to run any `sudo`
+commands required by the installation non-interactively.
+
 ## HTTP API
 
 `POST /api/server` and endpoint-changing `PUT /api/server/ID` return HTTP 409 with
