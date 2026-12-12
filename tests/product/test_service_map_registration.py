@@ -52,7 +52,7 @@ def test_cached_map_row_is_rechecked_before_decrypting_its_report(product_client
     ident = discover(product_client)
     stale = OperationalAssessment.get_by_id(ident)
     replace_server(True)
-    monkeypatch.setattr(service_map, 'latest', lambda _group: [stale])
+    monkeypatch.setattr(service_map, 'latest', lambda _group, _service: [stale])
     def forbidden_decrypt(_payload):
         raise AssertionError('Previous registration must not be decrypted for the replacement')
     monkeypatch.setattr(service_map, 'unseal', forbidden_decrypt)

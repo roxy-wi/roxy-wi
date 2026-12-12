@@ -81,11 +81,10 @@ def test_status_opens_localized_diagnostics_and_refreshes(logged_in, product_url
     expect(page.locator('#roxy-wi-metrics .admin-actions-toggle')).to_be_focused()
 
 
-def test_overview_status_opens_instance_history(logged_in, product_url, diagnostic_worker):
+def test_overview_status_opens_instance_history(logged_in, product_url, diagnostic_worker, host_metrics):
     page = logged_in
     # Only unrelated external requests are stubbed; status and diagnostics use real routes.
     page.route('**/overview/server/**', lambda route: route.fulfill(body=''))
-    page.route('**/metrics/*', lambda route: route.fulfill(status=503, json={'error': 'Synthetic host metrics unavailable'}))
     now = utc_now()
     WorkerState.create(worker_id='metrics-old', service='metrics', hostname='worker-ui', instance_id='metrics-one', status='running',
                        last_heartbeat=now - timedelta(days=2), expires_at=now - timedelta(days=2))
@@ -113,10 +112,9 @@ def test_overview_status_opens_instance_history(logged_in, product_url, diagnost
 
 @pytest.mark.parametrize('source', ['/admin#tools', '/overview'])
 def test_expired_session_returns_to_status_after_login(
-        logged_in, product_url, diagnostic_worker, app, product, source):
+        logged_in, product_url, diagnostic_worker, host_metrics, app, product, source):
     page = logged_in
     page.route('**/overview/server/**', lambda route: route.fulfill(body=''))
-    page.route('**/metrics/*', lambda route: route.fulfill(status=503, json={'error': 'Synthetic host metrics unavailable'}))
     page.goto(product_url + source)
     trigger = status_action(page, source)
     expect(trigger).to_be_visible()
@@ -166,10 +164,9 @@ def test_web_shows_live_processes_separately_from_history(logged_in, product_url
 
 
 @pytest.mark.parametrize('source', ['/admin#tools', '/overview'])
-def test_diagnostic_server_settings_navigate_to_exact_server(logged_in, product_url, diagnostic_worker, source):
+def test_diagnostic_server_settings_navigate_to_exact_server(logged_in, product_url, diagnostic_worker, host_metrics, source):
     page = logged_in
     page.route('**/overview/server/**', lambda route: route.fulfill(body=''))
-    page.route('**/metrics/*', lambda route: route.fulfill(status=503, json={'error': 'Synthetic host metrics unavailable'}))
     page.goto(product_url + source)
     trigger = status_action(page, source)
     trigger.click()

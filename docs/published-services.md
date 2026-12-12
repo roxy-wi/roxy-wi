@@ -1,11 +1,11 @@
 # Service map
 
-Open **Services → Service map**. Select a registered HAProxy, NGINX or
-Apache proxy and **Discover proxy configuration**. The durable Operations job
+Under **Services**, open **Service map** in the **HAProxy**, **NGINX** or
+**Apache** submenu. Choose a registered server and click **Discover proxy configuration**. The durable Operations job
 reads its configuration and interface addresses; discovery sends no application
 traffic and changes no remote files. Repeat for each proxy you want on the map.
 
-The group-wide table links **domain → VIP/listener → proxy → candidate backends**.
+The table links **domain → VIP/listener → proxy → candidate backends** for the selected proxy service in the active group.
 Wildcard listeners are not VIPs: host interface addresses and registered
 Keepalived VIPs are separately labelled. Literal Host ACLs/server names are
 discovered; dynamic rules, regexes, maps and conditional routes are not evaluated
@@ -47,15 +47,16 @@ the publication metadata. Reports are encrypted with the normal credential key.
 
 ## API and limits
 
-- `GET /insights/api/services?impact_node=ID`: latest successful snapshot per
-  proxy/service visible to the caller, with confirmation and potential impact.
+- `GET /insights/api/services` returns the latest successful snapshot for each
+  visible proxy and service, with confirmation and potential impact. Use the optional
+  `service` and `impact_node` query parameters to filter by proxy service and node.
 - `POST /insights/api/services/discover`: `{service, server_id}`, returns
   assessment/task IDs; poll `GET /insights/api/assessments/ID`.
 - `POST /insights/api/services/confirm`: `{assessment_id, frontend_id, domain,
   note}`; superseded or identity-changed snapshots are rejected.
 - `DELETE /insights/api/services/confirm/ID`: retract a visible confirmation.
 
-At most 256 proxy bindings are returned per group, 128 frontends per binding,
+At most 256 proxy bindings are returned per map query, 128 frontends per binding,
 64 backend candidates per frontend and 1024 confirmations per snapshot.
 Oversized inventories fail explicitly instead of silently claiming completeness.
 There is no automatic application configuration mutation from this feature.

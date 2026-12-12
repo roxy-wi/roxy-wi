@@ -57,9 +57,15 @@ def available_services() -> list[str]:
             if str(service_sql.select_service_id_by_slug(name)) in allowed]
 
 
-@bp.get('/services')
-def service_map_page():
-    return render_template('published_services.html',lang=g.user_params['lang'])
+@bp.get('/services', defaults={'service': None})
+@bp.get('/services/<any(haproxy,nginx,apache):service>')
+def service_map_page(service):
+    services = available_services()
+    if not services or (service is not None and service not in services):
+        abort(403)
+    if service is None:
+        return redirect(url_for('insights.service_map_page', service=services[0]))
+    return render_template('published_services.html', lang=g.user_params['lang'], service=service)
 
 
 @bp.get('/acl-feeds')
@@ -158,7 +164,11 @@ def acl_version_content(feed_id,version_id):
 @bp.get('/api/services')
 @api
 def service_map_view():
-    return jsonify(service_map.view(g.user_params['group_id'],g.user_params['user_id'],request.args.get('impact_node',type=int)))
+    service = request.args.get('service')
+    if service is not None and service not in available_services():
+        raise RoxywiPermissionError('Proxy inspection permission denied')
+    return jsonify(service_map.view(g.user_params['group_id'], g.user_params['user_id'],
+                                    request.args.get('impact_node', type=int), service=service))
 
 
 @bp.post('/api/services/discover')

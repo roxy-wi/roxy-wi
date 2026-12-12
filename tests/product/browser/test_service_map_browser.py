@@ -10,17 +10,54 @@ from tests.product.test_proxy_diagnostics import diagnostic_host
 pytestmark=[pytest.mark.browser,pytest.mark.skipif(os.environ.get('ROXYWI_TEST_BROWSER')!='1',reason='Requires Chromium')]
 
 
-@pytest.mark.parametrize('locale,title', [('en', 'Service map'), ('ru', 'Карта сервисов')])
-def test_map_is_first_in_services_and_has_localized_title(logged_in, product_url, locale, title):
+@pytest.mark.parametrize('service,locale,title', [
+    ('HAProxy', 'en', 'Service map'), ('NGINX', 'ru', 'Карта сервисов'), ('Apache', 'en', 'Service map'),
+])
+def test_map_opens_from_each_service_menu(logged_in, product_url, service, locale, title):
     page = logged_in
     page.context.add_cookies([{'name': 'lang', 'value': locale, 'url': product_url}])
     page.goto(product_url + '/insights/services')
-    expect(page).to_have_title(title)
-    expect(page.locator('h2 .rw-workspace-title')).to_have_text(title)
-    services = page.locator('[data-nav-group="services"] > .nav-group-items')
-    expect(services.locator(':scope > li').first.get_by_role('link')).to_have_text(title)
-    expect(services.locator(':scope > li').first.get_by_role('link')).to_have_class(re.compile('menu-active'))
-    expect(page.locator('[data-nav-group="operations"] a[href="/insights/services"]')).to_have_count(0)
+    expect(page).to_have_url(product_url + '/insights/services/haproxy')
+    submenu = page.locator(f'.nav-service[data-nav-search="{service.lower()}"]')
+    if service != 'HAProxy':
+        submenu.locator('.nav-submenu-toggle').click()
+    link = submenu.get_by_role('link', name=title, exact=True)
+    link.click()
+    expect(page).to_have_url(product_url + '/insights/services/' + service.lower())
+    expect(link).to_have_attribute('aria-current', 'page')
+    expect(page).to_have_title(f'{title} · {service}')
+    expect(page.locator('h2 .rw-workspace-title')).to_have_text(f'{title} · {service}')
+    expect(page.locator('#map-service')).to_have_count(0)
+    expect(page.locator('#app-navigation a[href="/insights/services"]')).to_have_count(0)
+
+
+def test_nginx_map_discovers_and_refreshes_only_nginx(logged_in, product_url, product_client, diagnostic_host):
+    from app.modules.db.db_model import Server
+    from tests.product.test_service_map import discover
+
+    discover(product_client, 'haproxy')
+    Server.create(server_id=44, hostname='HAProxy only', ip='192.0.2.44', group_id='1', cred_id=11, haproxy=1)
+    page = logged_in
+    page.goto(product_url + '/insights/services/nginx')
+    expect(page.locator('.rw-table-empty')).to_be_visible()
+    expect(page.locator('#map-server option')).to_have_count(2)
+    page.locator('#map-server-button').click()
+    page.get_by_role('option', name='Product HAProxy (192.0.2.11)', exact=True).click()
+    with page.expect_response('**/services/discover') as queued:
+        page.get_by_role('button', name='Discover proxy configuration').click()
+    assert queued.value.status == 202
+    assert queued.value.request.post_data_json == {'service': 'nginx', 'server_id': 11}
+    assert proxy_assessments.execute(InstallationTasks.get_by_id(queued.value.json()['task_id'])) == 'completed'
+    rows = page.locator('#map-rows tr')
+    expect(rows).to_have_count(1)
+    expect(rows.first.locator('td').nth(2)).to_contain_text('Product HAProxy · nginx', timeout=10000)
+    page.locator('#map-impact-button').click()
+    page.get_by_role('option', name='HAProxy only (#44)', exact=True).click()
+    expect(page.locator('.rw-table-empty')).to_be_visible()
+    page.locator('#map-impact-button').click()
+    page.get_by_role('option', name='All discovered services', exact=True).click()
+    expect(rows.first.locator('td').nth(2)).to_contain_text('Product HAProxy · nginx')
+    expect(rows).to_have_count(1)
 
 
 def test_actions_heading_does_not_reorder_rows(logged_in, product_url, product_client, product, diagnostic_host):
@@ -126,7 +163,7 @@ def test_empty_map_error_and_refresh_use_shared_feedback_without_losing_data(log
     discover(product_client)
     page.get_by_role('button', name='Refresh map', exact=True).click()
     expect(page.locator('#map-rows')).to_contain_text('example.test')
-    endpoint = product_url + '/insights/api/services'
+    endpoint = product_url + '/insights/api/services?service=haproxy'
     page.route(endpoint, lambda route: route.fulfill(status=502, json={'error':'Discovery backend unavailable'}))
     page.get_by_role('button', name='Refresh map', exact=True).click()
     expect(page.locator('#map-message')).to_have_class(re.compile('rw-error-state'))

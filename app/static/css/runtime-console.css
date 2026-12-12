@@ -1,14 +1,11 @@
 #runtime-console { min-width: 0; padding: 0 var(--indent) var(--indent); }
-#runtimeapiform { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(12rem, 42rem) max-content;
-    justify-content: start; align-items: end; gap: 12px; margin: 0 0 12px; }
-#runtimeapiform .rw-form-field { grid-template-columns: minmax(0, 1fr); gap: 5px; margin: 0; padding: 0; }
-#runtimeapiform .ui-selectmenu-button { box-sizing: border-box; width: 100%; }
-#runtimeapiform :is(#runtime-command, .ui-selectmenu-button, button) { min-height: 30px; margin: 0; }
-#runtime-run { justify-self: start; }
-@media (max-width: 640px) {
-    #runtimeapiform { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
+#runtimeapiform .rw-form-field { margin: 0; }
+/* Match the standard jQuery UI server select in the service toolbar. */
+#runtime-command, #runtime-run { box-sizing: border-box; width: 14em; max-width: 100%; font-size: inherit; }
+#runtime-command { font-family: monospace; color: inherit; }
+@media (max-width: 720px) {
+    #runtimeapiform { flex-direction: column; align-items: flex-start; }
 }
-#runtime-command { box-sizing: border-box; width: 100%; font-family: monospace; }
 #runtime-console .ui-autocomplete { max-width: min(45rem, calc(100vw - 2rem)); max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
 #runtime-table { overflow: auto; max-height: 55vh; }
 #runtime-table table { border-collapse: collapse; width: max-content; min-width: 50%; }
@@ -16,5 +13,6 @@
 #runtime-table thead { position: sticky; top: 0; background: var(--rw-surface); }
 #runtime-details summary { cursor: pointer; margin-top: .75rem; }
 #ajaxruntime { max-height: 55vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-#runtime-error { white-space: pre-wrap; overflow-wrap: anywhere; }
+#runtime-error { margin: var(--indent) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#runtime-console .rw-page-help { margin: var(--indent) 0 0; background-color: var(--rw-surface-muted); }
 #runtime-console [hidden] { display: none; }

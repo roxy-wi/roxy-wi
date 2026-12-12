@@ -34,13 +34,16 @@ def discover(server, service, heartbeat=lambda: None):
         observed_at=utc_iso(utc_now()), summary='Configuration-derived publication paths; conditional routes remain candidates.')
 
 
-def latest(group_id):
+def latest(group_id, service=None):
     # Bounds avoid silently truncating a group-wide view. A failed refresh retains
     # its preceding successful snapshot and is separately visible in pending/history.
     ids = OperationalAssessment.select(fn.MAX(OperationalAssessment.id)).join(Server, on=(
         (OperationalAssessment.server_registration_key == Server.registration_key) &
         (Server.group_id == str(group_id)))).where((OperationalAssessment.group_id == group_id) &
-        (OperationalAssessment.kind == 'service-map') & (OperationalAssessment.result != '')).group_by(OperationalAssessment.subject)
+        (OperationalAssessment.kind == 'service-map') & (OperationalAssessment.result != ''))
+    if service is not None:
+        ids = ids.where(OperationalAssessment.subject.startswith(f'{service}:'))
+    ids = ids.group_by(OperationalAssessment.subject)
     rows = list(OperationalAssessment.select().where(OperationalAssessment.id.in_(ids)).order_by(OperationalAssessment.id.desc()).limit(257))
     if len(rows) > 256: raise ValueError('Service map exceeds 256 proxy bindings; narrow the active group')
     return rows
@@ -53,9 +56,9 @@ def confirm(body, group_id, user_id):
         if not isinstance(database, SqliteDatabase):
             OperationalAssessment.select().where(OperationalAssessment.id == row.id).for_update().get()
         if row.kind != 'service-map' or not row.result: raise ValueError('Select a completed discovery')
-        if row.id not in {item.id for item in latest(group_id)}:
-            raise RoxywiConflictError('Discovery was superseded; refresh the map before confirming')
         service, ident = row.subject.split(':')
+        if row.id not in {item.id for item in latest(group_id, service)}:
+            raise RoxywiConflictError('Discovery was superseded; refresh the map before confirming')
         server = assessments.authorize(int(ident), service, group_id, user_id, probe=True)
         report = unseal(row.result)
         if report['identity'] != assessments.identity(server, service):
@@ -98,17 +101,17 @@ def ha_dependencies(group_id, user_id, allowed):
     return result
 
 
-def view(group_id, user_id, impact_node=None):
+def view(group_id, user_id, impact_node=None, *, service=None):
     registry = {row.ip: row.server_id for row in Server.select().where(Server.group_id == str(group_id))}
     if impact_node is not None and impact_node not in registry.values(): raise ValueError('Select a registered node in this group')
     rows = []; omitted = 0; topology = None
-    for snapshot in latest(group_id):
-        service, ident = snapshot.subject.split(':')
+    for snapshot in latest(group_id, service):
+        snapshot_service, _ = snapshot.subject.split(':')
         try:
             server = assessments.bound_server(snapshot)
-            assessments.authorize(server.server_id, service, group_id, user_id)
+            assessments.authorize(server.server_id, snapshot_service, group_id, user_id)
         except Exception: omitted += 1; continue
-        report = unseal(snapshot.result); found = report['inventory']; identity_current = report['identity'] == assessments.identity(server, service)
+        report = unseal(snapshot.result); found = report['inventory']; identity_current = report['identity'] == assessments.identity(server, snapshot_service)
         if topology is None: topology = ha_dependencies(group_id, user_id, set(registry.values()))
         dependencies = topology.get(server.server_id, [])
         confirmations = list(PublishedServiceConfirmation.select().where((PublishedServiceConfirmation.group_id == group_id) &
@@ -130,7 +133,7 @@ def view(group_id, user_id, impact_node=None):
             for name in domains:
                 confirmation = confirmed.get(name)
                 rows.append(dict(assessment_id=snapshot.id, server_id=server.server_id, server=server.hostname, ip=server.ip,
-                    service=service, frontend_id=front['id'], frontend=front['name'], domain=name,
+                    service=snapshot_service, frontend_id=front['id'], frontend=front['name'], domain=name,
                     domain_origin='discovered' if name in front['domains'] else 'operator-supplied' if name else 'unknown',
                     relationship='confirmed' if confirmation else 'discovered',
                     confirmation=dict(id=confirmation.id, user_id=confirmation.user_id, at=utc_iso(confirmation.created_at), note=confirmation.note) if confirmation else None,

@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('published-services');
     if (!root) return;
+    const service = root.dataset.service;
     const el = id => document.getElementById('map-' + id);
     const text = JSON.parse(el('translations').textContent);
     const node = (tag, text) => {
@@ -14,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
         width: Math.min(640, window.innerWidth - 32), maxHeight: window.innerHeight - 32,
         classes: {'ui-dialog': 'rw-dialog-responsive'}
     });
-    let servers = [], selected, timer, generation = 0, discoveryPending = false;
+    let selected, timer, generation = 0, discoveryPending = false;
     function message(text, error = false, busy = false) {
         el('message').classList.toggle('rw-error-state', error);
         window.RoxywiUI.operationStatus(el('message'), null, text, busy);
@@ -108,7 +109,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const current = ++generation;
         root.setAttribute('aria-busy', 'true'); disabled(el('refresh'), true); message('Loading service map…', false, true);
         try {
-            const result = await api(el('impact').value ? '?impact_node=' + encodeURIComponent(el('impact').value) : '');
+            const query = new URLSearchParams({service});
+            if (el('impact').value) query.set('impact_node', el('impact').value);
+            const result = await api('?' + query);
             if (current !== generation) return;
             el('rows').replaceChildren(...result.data.map(render)); el('results').hidden = false;
             if (window.FontAwesome?.dom) window.FontAwesome.dom.i2svg({node: el('rows')});
@@ -131,15 +134,11 @@ document.addEventListener('DOMContentLoaded', () => {
             discoveryPending = false; discoveryButton(); message(error.responseJSON?.error || 'Discovery status failed', true);
         }
     }
-    function choose() {
-        select(el('server'), servers.filter(s => s.services.includes(el('service').value)).map(s => ({id: s.id, name: s.name + ' (' + s.ip + ')'})), 'Select proxy');
-        discoveryButton();
-    }
     el('form').addEventListener('submit', async event => {
         event.preventDefault(); if (!el('server').value || discoveryPending) return;
         clearTimeout(timer); discoveryPending = true; discoveryButton();
         try {
-            const result = await api('/discover', {service: el('service').value, server_id: Number(el('server').value)});
+            const result = await api('/discover', {service, server_id: Number(el('server').value)});
             message('Discovery queued in Operations.', false, true); poll(result.id);
         } catch (error) { discoveryPending = false; discoveryButton(); message(error.message, true); }
     });
@@ -155,11 +154,12 @@ document.addEventListener('DOMContentLoaded', () => {
     el('cancel').addEventListener('click', () => dialog.dialog('close'));
     el('refresh').addEventListener('click', refresh);
     jQuery(el('impact')).selectmenu({change: refresh}); el('impact').addEventListener('change', refresh);
-    jQuery(el('service')).selectmenu({change: choose}); el('service').addEventListener('change', choose);
     jQuery(el('server')).selectmenu({change: discoveryButton}); el('server').addEventListener('change', discoveryButton);
     discoveryButton();
     jQuery.ajax({url: root.dataset.choices, global: false}).then(data => {
-        servers = data.servers; select(el('service'), data.services.map(name => ({id: name, name}))); choose();
+        const servers = data.servers.filter(s => s.services.includes(service));
+        select(el('server'), servers.map(s => ({id: s.id, name: s.name + ' (' + s.ip + ')'})), 'Select proxy');
+        discoveryButton();
         select(el('impact'), data.nodes.map(s => ({id: s.id, name: s.name + ' (#' + s.id + ')'})), 'All discovered services'); refresh();
     }).catch(() => message('Could not load registered proxy choices', true));
     window.addEventListener('pagehide', () => { clearTimeout(timer); generation++; });

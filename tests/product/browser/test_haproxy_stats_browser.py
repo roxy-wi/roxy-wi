@@ -504,16 +504,60 @@ def test_menu_uses_shared_styles_and_fits_mobile_in_both_themes(logged_in, produ
 def test_console_spacing(logged_in, product_url, width):
     page = logged_in
     page.set_viewport_size({'width': width, 'height': 850})
+    page.goto(product_url + '/stats/haproxy/')
+    standard = page.locator('#hs-server-button')
+    expect(standard).to_be_visible()
+    standard_box = standard.bounding_box()
     page.goto(product_url + '/runtimeapi')
+    server = page.locator('#serv-button')
+    expect(server).to_be_visible()
     expect(page.locator('#runtime-save')).to_have_count(0)
-    label, box, panel, button = page.evaluate("""() => ['label[for="runtime-command"] > span',
-        '#runtime-command', '#runtime-console', '#runtime-run'].map(selector =>
-            document.querySelector(selector).getBoundingClientRect().toJSON())""")
-    assert abs(label['x'] - box['x']) < 2 and label['bottom'] <= box['y']
-    assert box['x'] >= panel['x'] + 10
+    expect(page.get_by_text('Command', exact=True)).to_have_count(0)
+    command = page.get_by_role('textbox', name='Command', exact=True)
+    button = page.get_by_role('button', name='Run', exact=True)
+    server_box = server.bounding_box()
+    assert server_box['width'] == pytest.approx(standard_box['width'], abs=1)
+    assert server_box['height'] == pytest.approx(standard_box['height'], abs=1)
+    for control in (command, button):
+        bounds = control.bounding_box()
+        assert bounds['width'] == pytest.approx(server_box['width'], abs=1)
+        if width == 390:
+            assert bounds['x'] == pytest.approx(server_box['x'], abs=1)
+        else:
+            assert bounds['y'] < server_box['y'] + server_box['height']
+            assert bounds['y'] + bounds['height'] > server_box['y']
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    if width == 2300:
-        assert box['width'] < 800 and 4 <= button['x'] - box['right'] <= 20
+
+
+@pytest.mark.parametrize('width,theme', [(1440, 'light'), (390, 'dark')])
+def test_console_rejected_command_leaves_help_below_error(logged_in, product_url, product, monkeypatch, width, theme):
+    from app.modules.service.runtime_console import ConsoleError
+
+    detail = "Unknown command 'show'.\nPossible matches: " + 'show servers state ' * 14
+
+    def send(console, command):
+        if command == 'help':
+            return 'show info : display info'
+        raise ConsoleError('rejected', 422, detail)
+
+    monkeypatch.setattr('app.modules.service.runtime_console.Console.send', send)
+    page = logged_in
+    page.set_viewport_size({'width': width, 'height': 850})
+    page.goto(product_url + '/runtimeapi')
+    if theme == 'dark':
+        page.add_style_tag(url=product_url + '/static/css/dark.css')
+        expect(page.locator('#runtime-command')).to_have_css('color', 'rgb(240, 240, 240)')
+    page.locator('#serv-button').click()
+    page.get_by_role('option', name=product.server.hostname).click()
+    page.locator('#runtime-command').fill('show')
+    page.locator('#runtime-run').click()
+    error = page.get_by_role('alert').filter(has_text="Unknown command 'show'")
+    expect(error).to_contain_text('Possible matches')
+    help_link = page.get_by_role('link', name='here', exact=True)
+    error_box = error.bounding_box()
+    help_box = help_link.locator('..').bounding_box()
+    assert help_box['y'] >= error_box['y'] + error_box['height'] + 8
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
 
 def test_runtime_console_still_executes_commands_after_forms_move_to_stats(logged_in, product_url, product, monkeypatch):

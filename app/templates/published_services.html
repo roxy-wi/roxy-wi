@@ -1,13 +1,13 @@
 {% extends 'base.html' %}
-{% block title %}{{ lang.service_map.title }}{% endblock %}
-{% block h2 %}<span class="rw-workspace-title">{{ lang.service_map.title }}</span>{% endblock %}
+{% block title %}{{ lang.service_map.title }} · {{ lang.words[service] }}{% endblock %}
+{% block h2 %}<span class="rw-workspace-title">{{ self.title() }}</span>{% endblock %}
 {% block content %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/table-6.3.9.css') }}">
 <link rel="stylesheet" href="{{ url_for('static',filename='css/pacemaker.css',v='10.0-1') }}">
-<main class="service-overview-page rw-operations-workspace" id="published-services" data-api="{{ url_for('insights.service_map_view') }}" data-choices="{{ url_for('insights.choices') }}" data-assessments="{{ url_for('insights.assessment',assessment_id=0) }}" data-write="{{ '1' if g.user_params['role']|int <=3 else '0' }}">
+<main class="service-overview-page rw-operations-workspace" id="published-services" data-service="{{ service }}"
+      data-api="{{ url_for('insights.service_map_view') }}" data-choices="{{ url_for('insights.choices') }}" data-assessments="{{ url_for('insights.assessment',assessment_id=0) }}" data-write="{{ '1' if g.user_params['role']|int <=3 else '0' }}">
     <p>Domain → VIP/listener → proxy → candidate backends. Configuration discovery and operator confirmation are separate evidence. HA dependencies show possible impact, not a guaranteed outage.</p>
     <form id="map-form" class="rw-panel"><div class="change-advanced-grid">
-        <div class="rw-form-field"><label for="map-service">Proxy service</label><select id="map-service" required></select></div>
         <div class="rw-form-field"><label for="map-server">Registered proxy</label><select id="map-server" required></select></div>
         <div class="rw-form-field"><label for="map-impact">Potential impact of node maintenance</label><select id="map-impact"><option value="">All discovered services</option></select></div>
     </div><div class="rw-table-toolbar service-page-toolbar">
@@ -38,5 +38,5 @@
         <p id="map-confirm-message" role="status"></p><div class="rw-table-toolbar"><button class="rw-button rw-button-primary" type="submit">Record confirmation</button><button class="rw-button rw-button-secondary" id="map-cancel" type="button">Cancel</button></div>
     </form></div>
 </main>
-<script src="{{ url_for('static',filename='js/published-services.js') }}" defer></script>
+<script src="{{ url_for('static',filename='js/published-services.js',v='10.1-1') }}" defer></script>
 {% endblock %}

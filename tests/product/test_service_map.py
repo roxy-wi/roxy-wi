@@ -1,13 +1,13 @@
 import json
 import pytest
-from app.modules.db.db_model import InstallationTasks, OperationalAssessment, UserGroups, Server, PacemakerCluster
+from app.modules.db.db_model import InstallationTasks, OperationalAssessment, User, UserGroups, Server, PacemakerCluster
 from app.modules.operations.queue import deserialize_operation_payload as unseal
 from app.modules.service import proxy_assessments as assessments
 from tests.product.test_proxy_diagnostics import diagnostic_host
 
 
-def discover(client):
-    response=client.post('/insights/api/services/discover',json=dict(service='haproxy',server_id=11))
+def discover(client, service='haproxy'):
+    response=client.post('/insights/api/services/discover',json=dict(service=service,server_id=11))
     assert response.status_code==202,response.text
     assert assessments.execute(InstallationTasks.get_by_id(response.json['task_id']))=='completed'
     return response.json['id']
@@ -15,6 +15,28 @@ def discover(client):
 
 def confirm(client,ident,**values):
     return client.post('/insights/api/services/confirm',json=dict(assessment_id=ident,frontend_id='frontend:public',domain='example.test',note='Confirmed against the application registry',**values))
+
+
+def test_map_scopes_snapshots_on_a_shared_server(product_client, diagnostic_host):
+    snapshots = {service: discover(product_client, service) for service in ('nginx', 'haproxy')}
+    endpoint = '/insights/api/services'
+    assert {row['assessment_id'] for row in product_client.get(endpoint).json['data']} == set(snapshots.values())
+    for service, ident in snapshots.items():
+        response = product_client.get(endpoint, query_string={'service': service, 'impact_node': 11})
+        assert response.status_code == 200
+        assert [(row['service'], row['assessment_id']) for row in response.json['data']] == [(service, ident)]
+    assert product_client.get(endpoint, query_string={'service': 'apache'}).json['data'] == []
+
+
+def test_legacy_map_redirect_and_service_access(product_client, product):
+    User.update(user_services='2').where(User.user_id == product.admin.user_id).execute()
+    assert product_client.get('/insights/services').location == '/insights/services/nginx'
+    assert product_client.get('/insights/services/nginx').status_code == 200
+    assert product_client.get('/insights/services/haproxy').status_code == 403
+    assert product_client.get('/insights/api/services?service=haproxy').status_code == 403
+    assert product_client.get('/insights/services/keepalived').status_code == 404
+    User.update(user_services='5').where(User.user_id == product.admin.user_id).execute()
+    assert product_client.get('/insights/services').status_code == 403
 
 
 def test_discovery_is_durable_encrypted_and_confirmation_is_separate(product_client,diagnostic_host):

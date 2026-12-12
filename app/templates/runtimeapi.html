@@ -4,7 +4,7 @@
 {% block content %}
 {% from 'include/input_macros.html' import select %}
 {% set labels = lang.runtime_console %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/runtime-console.css', v='10.1-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/runtime-console.css', v='10.1-4') }}">
 <section id="runtime-console" data-labels='{{ labels|tojson }}'
          data-fields='{{ {"be_name": lang.words.backend|title, "srv_name": lang.words.server|title,
              "srv_addr": lang.haproxy_stats.address, "srv_port": lang.words.port|title,
@@ -12,16 +12,14 @@
              "pxname": lang.words.proxy|title, "svname": lang.haproxy_stats.name, "status": lang.words.status|title,
              "addr": lang.haproxy_stats.address, "weight": lang.haproxy_stats.weight,
              "scur": lang.words.sessions|title, "qcur": lang.haproxy_stats.queue}|tojson }}'>
-    <form id="runtimeapiform">
+    <form id="runtimeapiform" class="rw-table-toolbar service-page-toolbar">
         <label class="rw-form-field" for="serv">
             <span>{{ lang.words.server|title }}</span>
             {{ select('serv', values=g.user_params['servers'], is_servers='true', required='required') }}
         </label>
-        <label class="rw-form-field runtime-input" for="runtime-command">
-            <span>{{ lang.words.command|title }}</span>
-            <input id="runtime-command" required maxlength="4096" autocomplete="off" spellcheck="false"
-                   placeholder="show servers state" aria-describedby="runtime-hint">
-        </label>
+        <input id="runtime-command" class="form-control" type="text" required maxlength="4096" autocomplete="off"
+               spellcheck="false" placeholder="show servers state" aria-label="{{ lang.words.command|title }}"
+               aria-describedby="runtime-hint">
         <button id="runtime-run" class="ui-button ui-widget ui-corner-all" type="submit" disabled>{{ labels.run }}</button>
     </form>
     <div id="runtime-hint" role="status"></div>
@@ -30,9 +28,9 @@
     <div id="runtime-table"></div>
     <details id="runtime-details" hidden><summary>{{ labels.raw }}</summary></details>
     <pre id="ajaxruntime" hidden></pre>
-    <p class="add-note addName alert-info">{{ lang.phrases.read_desc_runtime_api }}
+    <aside class="alert alert-info rw-page-help">{{ lang.phrases.read_desc_runtime_api }}
         <a href="https://roxy-wi.org/description/runtimeapi#commands" target="_blank" rel="noopener">{{ lang.words.here }}</a>
-    </p>
+    </aside>
 </section>
 <script src="{{ url_for('static', filename='js/runtimeapi.js', v='10.1-3') }}"></script>
 {% endblock %}

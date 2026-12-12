@@ -21,6 +21,8 @@ def render_navigation(app, role, services='1 2 3 4 5 6 7'):
             return '/udp'
         if endpoint == 'service.services':
             return f"/service/{values['service']}"
+        if endpoint == 'insights.service_map_page':
+            return f"/insights/services/{values['service']}"
         return '/' + endpoint.replace('.', '/')
 
     with app.test_request_context('/overview'):
@@ -89,7 +91,7 @@ def test_navigation_groups_existing_destinations_without_changing_access_guards(
     assert "g.user_params['role'] <= 3" in menu
     assert "g.user_params['role'] <= 2" in menu
     assert "g.user_params['role'] <= 1" in menu
-    for service_id in ('1', '2', '3', '4', '5', '6', '7'):
+    for service_id in ('3', '5', '6', '7'):
         assert f"'{service_id}' in g.user_params['user_services']" in menu
     assert '{% if oidc_available %}' in menu
 
@@ -151,11 +153,20 @@ def test_managed_acl_navigation_uses_exact_service_permissions(app, services, vi
     assert ('Managed ACL feeds' in render_navigation(app, role=4, services=services)) is visible
 
 
-def test_service_map_and_acl_links_preserve_the_services_group(app):
+@pytest.mark.parametrize('grants,visible', [
+    ('1 2 4', {'haproxy', 'nginx', 'apache'}), ('2', {'nginx'}), ('4', {'apache'}), ('11 7', set()),
+])
+def test_service_map_links_follow_proxy_service_grants(app, grants, visible):
+    menu = render_navigation(app, role=4, services=grants)
+    assert menu.count('href="/insights/services/') == len(visible)
+    for service in visible:
+        submenu = menu.split(f'data-nav-search="{service}"', 1)[1].split('</ul>', 1)[0]
+        assert f'href="/insights/services/{service}"' in submenu
+
+
+def test_acl_link_is_under_haproxy(app):
     menu=render_navigation(app,role=1,services='1 7')
     services=menu.split('data-nav-group="services"',1)[1].split('data-nav-group="monitoring"',1)[0]
-    assert menu.count('href="/insights/service_map_page"')==1
-    assert 'href="/insights/service_map_page"' in services
     assert 'href="/insights/acl_page"' in services
     haproxy = services.split('data-nav-search="haproxy"', 1)[1].split('</ul>', 1)[0]
     assert 'href="/insights/acl_page"' in haproxy
