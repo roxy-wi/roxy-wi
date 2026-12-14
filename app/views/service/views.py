@@ -100,7 +100,9 @@ class ServiceView(MethodView):
             sock_port = int(sql.get_setting('haproxy_sock_port'))
             cmd = f'echo "show info" |nc {server.ip} {sock_port} -w 1'
             try:
-                if service_sql.select_service_setting(server_id, service, 'dockerized') == '1':
+                from app.modules.service import native_runtime
+                if (native_runtime.sockets(server_id)
+                        or service_sql.select_service_setting(server_id, service, 'dockerized') == '1'):
                     from app.modules.service.managed_runtime import execute_runtime_command
                     output = execute_runtime_command(server.ip, sock_port, 'show info')
                 else:

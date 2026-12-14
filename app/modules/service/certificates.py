@@ -204,6 +204,10 @@ def deployment_settings(server, pem_name, *, verify_startup=True):
         'runtime_port': int(sql.get_setting('haproxy_sock_port', group_id=server.group_id)),
         'apply_mode': 'auto',
     }
+    from app.modules.service import native_runtime
+    paths = native_runtime.sockets(server.server_id)
+    if paths:
+        settings['runtime_socket'] = paths.admin
     from app.modules.service.common import get_correct_service_name
     settings['service_unit']=get_correct_service_name('haproxy',server.server_id)
     settings['root']=sql.get_setting('haproxy_dir',group_id=server.group_id)

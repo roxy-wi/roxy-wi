@@ -12,6 +12,36 @@
     </tr>
     {% endfor %}
 </table>
+{% if service == 'haproxy' and g.user_params['role']|int <= 2 %}
+<fieldset data-runtime-settings>
+    <legend>HAProxy Runtime API</legend>
+    <div class="change-advanced-grid">
+        <div class="rw-form-field">
+            <label for="haproxy-transport">Runtime API transport</label>
+            <select id="haproxy-transport" name="runtime_transport">
+                <option value="tcp">TCP (default)</option>
+                <option value="ssh" {{'selected' if settings.get('runtime_transport') == 'ssh' else ''}}>SSH (native HAProxy)</option>
+            </select>
+        </div>
+        <div class="rw-form-field">
+            <label for="haproxy-monitor">Monitoring SSH credential</label>
+            <select id="haproxy-monitor" name="runtime_read_cred">
+                <option value="">Server credential without sudo</option>
+                {% for id, name in settings.monitor_accounts %}
+                <option value="{{id}}" {{'selected' if settings.get('runtime_read_cred') == id else ''}}>{{name}}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% for key, label in [('runtime_read_socket', 'Read-only socket'), ('runtime_admin_socket', 'Admin socket')] %}
+        <div class="rw-form-field">
+            <label for="haproxy-{{key}}">{{label}}</label>
+            <input id="haproxy-{{key}}" name="{{key}}" class="form-control" value="{{settings[key]}}" maxlength="107">
+        </div>
+        {% endfor %}
+    </div>
+    <p class="rw-form-help">SSH uses the read-only socket for show info and show stat. Other operations use the server credential and admin socket. Configure both sockets on the host first. Check external Checker and Metrics jobs separately.</p>
+</fieldset>
+{% endif %}
 <fieldset {{'disabled' if g.user_params['role']|int > 2 else ''}}><legend>Container identity (server administrator)</legend>
 <div class="change-advanced-grid" data-container-settings>
     <div class="rw-form-field"><label for="{{service}}-container-engine">Container engine</label><select name="container_engine" id="{{service}}-container-engine"><option value="docker" {{'selected' if settings.get('container_engine') == 'docker' else ''}}>Docker</option><option value="podman" {{'selected' if settings.get('container_engine') == 'podman' else ''}}>Podman</option></select></div>

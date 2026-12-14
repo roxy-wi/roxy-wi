@@ -14,6 +14,7 @@ def execute_runtime_command(
     timeout: float = 5,
     response_limit: int = _MAX_RESPONSE_SIZE,
     payload=None,
+    unix_socket=None,
 ) -> str:
     """Send one command, optionally with a certificate's bounded PEM payload."""
     port = int(port)
@@ -36,8 +37,12 @@ def execute_runtime_command(
         wire = command + ' <<\n' + payload.rstrip('\n') + '\n\n'
 
     response = bytearray()
-    with socket.create_connection((server, port), timeout=timeout) as connection:
+    # Certificate and ACL helpers already execute on the host over SSH.
+    with (socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) if unix_socket is not None
+          else socket.create_connection((server, port), timeout=timeout)) as connection:
         connection.settimeout(timeout)
+        if unix_socket is not None:
+            connection.connect(unix_socket)
         connection.sendall(wire.encode('utf-8'))
         connection.shutdown(socket.SHUT_WR)
 

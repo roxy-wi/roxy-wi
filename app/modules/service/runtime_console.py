@@ -62,8 +62,12 @@ class Console:
                     self.node.ip, int(self.setting('haproxy_sock_port')), wire,
                 )
             else:
-                output = Remote(self.node).run(['socat', 'stdio', self.setting('haproxy_sock')],
-                                               data=wire + '\n', timeout=10)
+                from app.modules.service import native_runtime
+                paths = native_runtime.sockets(self.node.server_id)
+                address = 'UNIX-CONNECT:' + paths.admin if paths else self.setting('haproxy_sock')
+                output = Remote(self.node).run(['socat', 'stdio', address], data=wire + '\n', timeout=10)
+                if paths and not output:
+                    raise OSError('No HAProxy acknowledgement')
         except Exception as exc:
             if isinstance(exc, TimeoutError) or isinstance(exc, RemoteError) and 'timed out' in str(exc):
                 raise ConsoleError('timeout', 504) from exc

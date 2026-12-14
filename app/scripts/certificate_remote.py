@@ -194,6 +194,11 @@ def runtime_endpoint(data):
 
 def runtime_request(data, request):
     command, separator, payload = request.partition(' <<\n')
+    if 'runtime_socket' in data and not data.get('docker'):
+        return haproxy_runtime.execute_runtime_command(
+            'localhost', data['runtime_port'], command, unix_socket=data['runtime_socket'],
+            timeout=3, response_limit=1024 * 1024, payload=payload if separator else None,
+        )
     host, port = runtime_endpoint(data)
     if data.get('docker') and data.get('container_runtime', {}).get('owner','root') != 'root':
         return rootless_runtime_request(data, dict(server=host,port=port,command=command,timeout=3,

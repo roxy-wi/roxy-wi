@@ -13,14 +13,18 @@ class Remote:
     def __init__(self, server):
         self.server = server
 
-    def run(self, argv, *, data=None, timeout=45, allowed=(0,), on_stdout=None):
+    def run(self, argv, *, data=None, timeout=45, allowed=(0,), on_stdout=None, sudo=True, cred_id=None):
         from app.modules.server.ssh import ssh_connect
 
-        with ssh_connect(self.server.ip, connect_timeout=8, banner_timeout=15) as connection:
+        if cred_id is not None and sudo:
+            raise ValueError('Alternate credentials cannot run privileged commands')
+        options = {} if cred_id is None else {'cred_id': cred_id}
+        command = ['sudo', '-n', '--', *argv] if sudo else argv
+        with ssh_connect(self.server.ip, connect_timeout=8, banner_timeout=15, **options) as connection:
             channel = connection.ssh.get_transport().open_session(timeout=8)
             channel.settimeout(timeout)
             try:
-                channel.exec_command(shlex.join(['sudo', '-n', '--', *argv]))
+                channel.exec_command(shlex.join(command))
                 if data is not None:
                     channel.sendall(data.encode('utf-8'))
                 channel.shutdown_write()

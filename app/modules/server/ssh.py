@@ -101,8 +101,8 @@ def return_ssh_keys_path(server_ip: str, cred_id: int = None) -> dict:
 	return ssh_settings
 
 
-def ssh_connect(server_ip, connect_timeout: int = 11, banner_timeout: int = 200):
-	ssh_settings = return_ssh_keys_path(server_ip)
+def ssh_connect(server_ip, connect_timeout: int = 11, banner_timeout: int = 200, *, cred_id=None):
+	ssh_settings = return_ssh_keys_path(server_ip) if cred_id is None else return_ssh_keys_path(server_ip, cred_id)
 	ssh = ssh_connection.SshConnection(
 		server_ip,
 		ssh_settings,

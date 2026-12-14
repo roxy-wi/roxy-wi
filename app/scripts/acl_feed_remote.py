@@ -39,6 +39,11 @@ def safe_path(value,root):
 def runtime(data,command):
     if data.get('_runtime_namespace'):
         return transport.haproxy_runtime.execute_runtime_command(data['_runtime_host'],int(data['transport']['runtime_port']),command,timeout=3,response_limit=8*1024*1024)
+    endpoint = data['transport']
+    if 'runtime_socket' in endpoint and not endpoint.get('docker'):
+        return transport.haproxy_runtime.execute_runtime_command(
+            'localhost', endpoint['runtime_port'], command, timeout=3,
+            response_limit=8*1024*1024, unix_socket=endpoint['runtime_socket'])
     host,port=transport.runtime_endpoint(data['transport'])
     return transport.haproxy_runtime.execute_runtime_command(host,port,command,timeout=3,response_limit=8*1024*1024)
 

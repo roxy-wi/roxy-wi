@@ -23,7 +23,7 @@ import app.modules.server.server as server_mod
 import app.modules.service.common as service_common
 import app.modules.roxywi.common as roxywi_common
 import app.modules.roxywi.overview as roxy_overview
-from app.modules.service.haproxy_runtime import execute_runtime_command
+from app.modules.service.managed_runtime import execute_runtime_command
 from app.views.service.views import ServiceActionView, ServiceBackendView, ServiceView
 from app.views.service.lets_encrypt_views import LetsEncryptView, LetsEncryptsView
 from app.views.service.le_profile_views import LetsEncryptDnsProfilesView, LetsEncryptDnsProfileView
@@ -266,6 +266,7 @@ def ssl_service(service):
 @validate()
 def cpu_ram_metrics(server_ip: Union[IPvAnyAddress, DomainName], server_id: int, name: str, service: str):
     if service == 'haproxy':
+        roxywi_common.require_server_access(str(server_ip))
         try:
             output = execute_runtime_command(
                 str(server_ip),
@@ -352,6 +353,12 @@ def show_service_settings(service, server_id):
     from app.modules.service import container_settings
     settings.update({'container_' + key: value for key, value in container_settings.runtime(server_id, service).items()})
     settings['container_name'] = container_settings.name(server_id, service) if settings.get('dockerized') == '1' else settings.get('container_name', '')
+    if service == 'haproxy' and int(g.user_params['role']) <= 2:
+        from app.modules.db import cred
+        from app.modules.service import native_runtime
+        settings.setdefault('runtime_read_socket', native_runtime.READ_SOCKET)
+        settings.setdefault('runtime_admin_socket', native_runtime.ADMIN_SOCKET)
+        settings['monitor_accounts'] = [(str(c.id), c.name) for c in cred.select_ssh(group=server.group_id)]
     return render_template('ajax/service_settings.html', settings=settings, service=service,
                            server_id=server_id, lang=g.user_params['lang'])
 
@@ -420,6 +427,25 @@ def save_service_settings(service):
         values['multiple_config_files'] = request.form['serverSettingsMultipleConfigs']
     if any(value not in ('0', '1') for value in values.values()):
         return jsonify({'status': 'failed', 'error': 'Invalid service setting'}), 400
+    if service == 'haproxy':
+        from app.modules.service import native_runtime
+        from app.modules.db import cred
+        fields = native_runtime.FIELDS
+        if any(key in request.form for key in fields):
+            if int(g.user_params['role']) > 2:
+                return jsonify(error='Server administrator required'), 403
+            if any(len(request.form.getlist(key)) != 1 for key in fields):
+                return jsonify(error='Incomplete runtime settings'), 400
+            values.update({key: request.form[key] for key in fields})
+            try:
+                native_runtime.validate(values)
+            except ValueError:
+                return jsonify(error='Invalid HAProxy Runtime API settings'), 400
+            if values['runtime_read_cred'] and not list(cred.select_ssh(
+                    group=server.group_id, cred_id=int(values['runtime_read_cred']), not_shared=True)):
+                return jsonify(error='Unavailable monitoring credential'), 400
+        elif values['dockerized'] == '1' and native_runtime.sockets(server_id):
+            return jsonify(error='Disable native SSH transport before changing deployment type'), 400
     from app.modules.connectors import containers
     try:
         runtime = containers.validate({key:request.form['container_' + key] for key in ('engine','owner','unit') if 'container_' + key in request.form})

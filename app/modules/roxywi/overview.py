@@ -70,7 +70,9 @@ def show_overview(serv) -> str:
     if haproxy:
         cmd = f'echo "show info" |nc {server.ip} {sql.get_setting("haproxy_sock_port")} -w 1|grep -e "Process_num"'
         try:
-            if service_sql.select_service_setting(server.server_id, 'haproxy', 'dockerized') == '1':
+            from app.modules.service import native_runtime
+            if (native_runtime.sockets(server.server_id)
+                    or service_sql.select_service_setting(server.server_id, 'haproxy', 'dockerized') == '1'):
                 info = managed_runtime.execute_runtime_command(server.ip, int(sql.get_setting('haproxy_sock_port')), 'show info')
                 match = re.search(r'^Process_num:\s*(\d+)', info, re.M)
                 haproxy_process = match.group(1) if match else '0'

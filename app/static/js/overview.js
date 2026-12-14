@@ -466,6 +466,9 @@ function serverSettingsSave(id, name, service, dialog_id) {
 		container_unit: dialog_id.find('[name="container_unit"]').val() || '',
 		token: $('#token').val()
 	};
+	dialog_id.find('[data-runtime-settings] :input:enabled[name]').each(function () {
+		data[this.name] = this.value;
+	});
 	const multipleConfigs = dialog_id.find('[name="multiple_config_files"]');
 	if (multipleConfigs.length) {
 		data.serverSettingsMultipleConfigs = multipleConfigs.is(':checked') ? '1' : '0';
