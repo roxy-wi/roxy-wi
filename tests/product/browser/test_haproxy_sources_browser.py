@@ -5,6 +5,8 @@ from playwright.sync_api import expect
 
 from app.modules.config import haproxy_files
 from app.modules.db.db_model import ServiceSetting
+from app.modules.service import haproxy_runtime
+from tests.fixtures.haproxy_stats import INFO, stats_csv
 
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(
@@ -16,6 +18,13 @@ def test_service_checkbox_discovers_retries_and_persists(
     logged_in, product_url, product, host_metrics, last_config_edit, monkeypatch, locale,
 ):
     monkeypatch.setattr('app.routes.service.routes.server_mod.subprocess_execute', lambda command: (['0'], ''))
+
+    # Keep the real counters route without contacting the synthetic HAProxy host.
+    def runtime(server, port, command, **kwargs):
+        assert server == product.server.ip
+        return {'show stat': stats_csv(), 'show info': INFO}[command]
+
+    monkeypatch.setattr(haproxy_runtime, 'execute_runtime_command', runtime)
     state = {'state': 'single', 'code': 'not_configured', 'sources': [], 'files': [], 'mode': 'systemd',
              'verified_running': True, 'example': '-f /etc/haproxy/haproxy.cfg -f /etc/haproxy/conf.d'}
     seen = []
@@ -30,6 +39,7 @@ def test_service_checkbox_discovers_retries_and_persists(
     page.route('**/service/haproxy/*/backend', lambda route: route.fulfill(json={'data': ''}))
     response = page.goto(product_url + '/service/haproxy')
     assert response.status == 200, response.text()
+    expect(page.locator('#show_bin_bout')).to_be_visible()
     card = page.locator('#div-server-11')
     expect(card.locator('[id="edit_date_192.0.2.11"]')).to_have_text(last_config_edit)
     card.locator('.service-actions-toggle').click()
