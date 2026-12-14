@@ -16,7 +16,7 @@
 	}
 </style>
 <link href="{{ url_for('static', filename='css/chart.min.css') }}" rel="stylesheet">
-<script src="/static/js/metrics.js"></script>
+<script src="/static/js/metrics.js?v=dashboard-snapshot"></script>
 <script src="/static/js/chart.min-4.3.0.js"></script>
 <input type="hidden" id="service" value="{{service}}">
 {% if user_subscription['user_status'] == 0 %}
@@ -78,48 +78,16 @@
 	{% endif %}
 {% endfor %}
 <script>
-	function showMetrics() {
-		let metrics = new Promise(
-			(resolve, reject) => {
-				removeData();
-				{% for s in servers %}
-					{% if service == 'haproxy' %}
-						getChartData('{{s.ip}}')
-						getHttpChartData('{{s.ip}}')
-					{% elif service == 'apache' %}
-						getApacheChartData('{{s.ip}}')
-					{% else %}
-						getNginxChartData('{{s.ip}}')
-					{% endif %}
-				{% endfor %}
-				if (localStorage.getItem('table_metrics') == 0 || localStorage.getItem('table_metrics') === null) {
-					$('#dis_table_metric').css('display', 'none');
-				} else {
-					$('#en_table_metric').css('display', 'none');
-					loadMetrics();
-				}
-			});
-		metrics.then();
-	}
-	showMetrics()
-	$( function() {
-		$("#time-range").on('selectmenuchange', function () {
-			removeData()
-			let metrics = new Promise(
-					(resolve, reject) => {
-						{% for s in servers %}
-							{% if service == 'haproxy' %}
-								getChartData('{{s.ip}}')
-								getHttpChartData('{{s.ip}}')
-							{% elif service == 'apache' %}
-								getApacheChartData('{{s.ip}}')
-							{% else %}
-								getNginxChartData('{{s.ip}}')
-							{% endif %}
-						{% endfor %}
-					});
-			metrics.then();
-		});
+	const showMetrics = createMetricsDashboard(document.getElementById('service').value);
+	$(function () {
+		$("#time-range").on('selectmenuchange', showMetrics);
+		if (localStorage.getItem('table_metrics') === '1') {
+			$('#en_table_metric').hide();
+			loadMetrics();
+		} else {
+			$('#dis_table_metric').hide();
+		}
+		showMetrics();
 	});
  </script>
 {% endif %}

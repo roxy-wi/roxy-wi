@@ -1,4 +1,10 @@
+from datetime import timedelta, timezone
+
 import psutil
+from dateutil import tz
+
+from app.modules.common.time import as_naive_utc, utc_now
+from app.modules.db.sql import get_setting
 
 import app.modules.db.metric as metric_sql
 import app.modules.common.common as common
@@ -41,6 +47,37 @@ def show_cpu_metrics(server_ip: str) -> dict:
     metrics['chartData']['cpus'] = cpus
 
     return metrics
+
+
+def dashboard_snapshot(service, servers, minutes, include_http):
+    """Build a bounded window per server, keeping the latest sample in each bucket."""
+    result = {s.ip: {'hostname': s.hostname, 'main': []} for s in servers}
+    if not result:
+        return result
+
+    series = [('main', service)]
+    if service == 'haproxy' and include_http:
+        series.append(('http', 'http'))
+        for data in result.values():
+            data['http'] = []
+
+    zone = tz.gettz(get_setting('time_zone'))
+    since = utc_now() - timedelta(minutes=minutes)
+    # Downsample long ranges independently per server, including on MySQL.
+    width = {60: 2, 180: 5, 360: 7, 720: 9}.get(minutes, 1) * 60
+    for key, source in series:
+        previous = None
+        for ip, stamp, *values in metric_sql.select_chart_samples(source, list(result), since):
+            if isinstance(stamp, str):
+                stamp = common._parse_datetime(stamp)
+            utc = as_naive_utc(stamp).replace(tzinfo=timezone.utc)
+            bucket = (ip, int(utc.timestamp()) // width)
+            points = result[ip][key]
+            if previous == bucket:
+                points.pop()
+            points.append([utc.astimezone(zone).strftime('%H:%M:%S'), *values])
+            previous = bucket
+    return result
 
 
 def haproxy_metrics(server_ip: str, hostname: str, time_range: int) -> dict:
