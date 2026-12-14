@@ -4,10 +4,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request as UrlRequest, urlopen
 
 from authlib.integrations.requests_client import OAuth2Session
-from authlib.jose import JsonWebKey, JsonWebToken
-from authlib.jose.errors import JoseError as AuthlibJoseError
 from authlib.oidc.core import CodeIDToken
-from joserfc.errors import JoseError as JoseRFCError
+from joserfc import jwt
+from joserfc.errors import JoseError
+from joserfc.jwk import KeySet
+from joserfc.jws import JWSRegistry
 from flask import current_app, jsonify, redirect, request, session, url_for
 
 from app.modules.db import oidc as oidc_sql
@@ -101,8 +102,6 @@ def _validate_id_token(provider, metadata: dict, token: dict, expected_nonce: st
             400,
         )
 
-    key_set = JsonWebKey.import_key_set(_load_jwks(provider, metadata))
-    decoder = JsonWebToken(algorithms)
     claims_options = {
         'iss': {'essential': True, 'values': [issuer]},
         'sub': {'essential': True},
@@ -116,15 +115,15 @@ def _validate_id_token(provider, metadata: dict, token: dict, expected_nonce: st
     }
 
     try:
-        claims = decoder.decode(
-            id_token,
-            key=key_set,
-            claims_cls=CodeIDToken,
-            claims_options=claims_options,
-            claims_params=claims_params,
+        key_set = KeySet.import_key_set(_load_jwks(provider, metadata))
+        # Match Authlib's OpenID client for provider-specific JOSE headers.
+        verified = jwt.decode(
+            id_token, key=key_set,
+            registry=JWSRegistry(algorithms=algorithms, strict_check_header=False),
         )
+        claims = CodeIDToken(verified.claims, verified.header, claims_options, claims_params)
         claims.validate(leeway=120)
-    except (AuthlibJoseError, JoseRFCError, ValueError) as exc:
+    except (JoseError, ValueError, KeyError, TypeError) as exc:
         raise OidcLoginError(
             'oidc_id_token_invalid',
             'OIDC id_token validation failed',
