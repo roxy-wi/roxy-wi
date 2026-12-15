@@ -298,7 +298,7 @@ def cpu_ram_metrics(server_ip: Union[IPvAnyAddress, DomainName], server_id: int,
 @validate()
 def show_haproxy_bytes(server_ip: Union[IPvAnyAddress, DomainName]):
     try:
-        return roxy_overview.show_haproxy_binout(server_ip)
+        return roxy_overview.show_haproxy_binout(str(server_ip))
     except Exception as e:
         return f'error: {safe_error_message(e)}'
 

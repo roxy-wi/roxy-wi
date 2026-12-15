@@ -1,9 +1,11 @@
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import requests
 
 from app.modules.db.db_model import Setting, UserGroups, User
+from app.modules.service import haproxy_runtime
 from app.modules.service.stats import haproxy_stats
 from tests.fixtures.haproxy_stats import INFO, stats_csv
 
@@ -28,6 +30,25 @@ def stats_http(product, monkeypatch):
     def send(*args, **kwargs):
         pytest.fail('HAProxy Stats must never use HTTP credentials')
     monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', send)
+
+
+@pytest.mark.parametrize('address', ['192.0.2.11', '2001:db8::11', 'proxy.example.com'])
+def test_traffic_counters_pass_text_to_tcp_and_render_stats(product_client, product, monkeypatch, address):
+    product.server.ip = address
+    product.server.save()
+    connect = MagicMock()
+    connection = connect.return_value.__enter__.return_value
+    connection.recv.side_effect = [stats_csv([dict(bin=1024, bout=2048, scur=7, stot=42)]).encode(), b'']
+    monkeypatch.setattr(haproxy_runtime.socket, 'create_connection', connect)
+
+    response = product_client.get(f'/service/haproxy/bytes/{address}')
+
+    assert response.status_code == 200
+    connect.assert_called_once()
+    assert connect.call_args.args[0] == (address, 1999)
+    connection.sendall.assert_called_once_with(b'show stat\n')
+    assert 'id="show_bin_bout"' in response.text
+    assert '1.0 Kb' in response.text and '2.0 Kb' in response.text
 
 
 @pytest.mark.parametrize('server_ip', ['192.0.2.11', '2001:db8::11', 'proxy.example.com'])
