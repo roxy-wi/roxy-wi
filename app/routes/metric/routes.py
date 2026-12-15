@@ -52,6 +52,22 @@ def metrics(service):
     return render_template('metrics.html', **kwargs)
 
 
+@bp.post('/<service>/charts/snapshot')
+@check_services
+@get_user_params()
+def chart_snapshot(service):
+    roxywi_common.check_user_group_for_flask()
+    minutes = request.form.get('time_range', type=int) if 'time_range' in request.form else 30
+    if service not in ('haproxy', 'nginx', 'apache') or minutes not in (30, 60, 180, 360, 720):
+        return jsonify(error='Invalid chart parameters'), 400
+
+    group_id = int(g.user_params['group_id'])
+    if not service_event_sql.worker_summary(group_id=group_id).get('metrics'):
+        return jsonify({})
+    servers = metric_sql.select_metrics_enabled_with_group(service, group_id)
+    return jsonify(metric.dashboard_snapshot(service, servers, minutes, request.form.get('http') == '1'))
+
+
 @bp.route('/cpu', methods=['POST'])
 @get_user_params()
 @validate()

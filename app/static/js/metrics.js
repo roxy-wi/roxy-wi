@@ -61,6 +61,98 @@ function return_service_chart_config() {
     }
     return config;
 }
+// The group dashboard shares a finite request across all charts. A stream per
+// canvas would occupy every synchronous web thread even between samples.
+function createMetricsDashboard(service) {
+    const active = new Map();
+    const colors = ['75,192,192', '54,162,235', '255,206,86', '255,86,86'];
+    let timer;
+    let pending;
+    let dirty = false;
+    let suspended = false;
+
+    function draw(id, title, labels, points) {
+        const canvas = document.getElementById(id);
+        if (!canvas) return;
+        let chart = active.get(id);
+        if (!chart) {
+            const config = return_service_chart_config();
+            config.options.plugins.title.text = title;
+            config.data.datasets = labels.map((label, index) => ({
+                label, data: [], fill: true,
+                borderColor: `rgb(${colors[index]})`,
+                backgroundColor: `rgba(${colors[index]},0.2)`
+            }));
+            chart = new Chart(canvas, config);
+            active.set(id, chart);
+        }
+        chart.options.plugins.title.text = title;
+        chart.data.labels = points.map(row => row[0]);
+        chart.data.datasets.forEach((dataset, index) => {
+            dataset.data = points.map(row => row[index + 1]);
+        });
+        chart.update('none');
+    }
+
+    function render(snapshot) {
+        const current = new Set();
+        for (const [ip, data] of Object.entries(snapshot)) {
+            const title = `${data.hostname} (${ip})`;
+            const id = service === 'haproxy' ? ip : `${service}_${ip}`;
+            const labels = service === 'haproxy' ? ['Connections', 'SSL Connections', 'Session rate'] : ['Connections'];
+            draw(id, title, labels, data.main);
+            current.add(id);
+            if (data.http) {
+                draw('http_' + ip, 'HTTP statuses for ' + title, ['2xx', '3xx', '4xx', '5xx'], data.http);
+                current.add('http_' + ip);
+            }
+        }
+        for (const [id, chart] of active) {
+            if (!current.has(id)) {
+                chart.destroy();
+                active.delete(id);
+            }
+        }
+    }
+
+    function refresh() {
+        clearTimeout(timer);
+        if (suspended || document.hidden) return;
+        // Coalesce range and visibility changes while the last request finishes.
+        if (pending) {
+            dirty = true;
+            return;
+        }
+        dirty = false;
+        pending = $.ajax({
+            url: `/metrics/${service}/charts/snapshot`,
+            type: 'POST', dataType: 'json', timeout: 30000,
+            data: {
+                time_range: $('#time-range').val(),
+                http: service === 'haproxy' && !$('#hide_http_metrics').is(':checked') ? 1 : 0
+            }
+        });
+        pending.done(snapshot => {
+            if (!dirty && !suspended && !document.hidden) render(snapshot);
+        }).always(() => {
+            pending = null;
+            if (!suspended && !document.hidden) timer = setTimeout(refresh, dirty ? 0 : 60000);
+        });
+    }
+
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pagehide', () => {
+        suspended = true;
+        clearTimeout(timer);
+        if (pending) pending.abort();
+    });
+    window.addEventListener('pageshow', event => {
+        suspended = false;
+        if (event.persisted) refresh();
+    });
+    return refresh;
+}
+
 function stream_chart(chart_id, service, service_ip, is_http=0) {
     let random_sleep = getRandomArbitrary(500, 2000);
     sleep(random_sleep);

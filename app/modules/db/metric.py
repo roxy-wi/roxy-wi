@@ -152,9 +152,23 @@ def select_metrics_enabled_with_group(service: Literal['haproxy', 'nginx', 'apac
 		'apache': ((Server.apache_metrics == 1) & (Server.apache == 1)),
 	}
 	try:
-		return Server.select(Server.ip).where(query_where[service] & (Server.enabled == 1) & (Server.group_id == group_id)).execute()
+		return Server.select(Server.ip, Server.hostname).where(query_where[service] & (Server.enabled == 1) & (Server.group_id == group_id)).execute()
 	except Exception as e:
 		out_error(e)
+
+
+def select_chart_samples(service, addresses, since):
+	"""Stream only chart columns, in series order, in one query per metric type."""
+	model = MODELS[service]
+	if service == 'haproxy':
+		fields = (model.curr_con, model.cur_ssl_con, model.sess_rate)
+	elif service == 'http':
+		fields = (model.ok_ans, model.redir_ans, model.not_found_ans, model.err_ans)
+	else:
+		fields = (model.conn,)
+	return (model.select(model.serv, model.date, *fields)
+			.where(model.serv.in_(addresses), model.date >= since)
+			.order_by(model.serv, model.date).tuples().iterator())
 
 
 def select_table_metrics(group_id):
