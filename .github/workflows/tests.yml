@@ -10,6 +10,47 @@ permissions:
   contents: read
 
 jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [waf-certificates, other]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Verify product workflows in Chromium
+        # Leave time to upload traces if the test step times out.
+        timeout-minutes: 35
+        env:
+          ROXYWI_TEST_BROWSER: '1'
+          SUITE: ${{ matrix.suite }}
+        run: |
+          # Complementary filters include new tests without a file list.
+          filter='waf or certificate'
+          if [[ "$SUITE" == other ]]; then
+            filter="not ($filter)"
+          fi
+          python -m pytest tests/product/browser -k "$filter" -q --no-cov --durations=20 \
+            --tracing retain-on-failure --screenshot only-on-failure \
+            --output test-results/browser --junitxml=test-results/browser.xml
+      - name: Upload browser failure evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: product-browser-failures-${{ matrix.suite }}
+          path: test-results/
+          retention-days: 1
+          if-no-files-found: ignore
+
   linux-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -26,7 +67,6 @@ jobs:
           # Ubuntu's rsyslog AppArmor profile permits /var/log/**, not /tmp/**.
           sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /var/log/roxywi-tests
           python -m pip install -r requirements.txt -r requirements-dev.txt
-          python -m playwright install --with-deps chromium
           docker pull haproxy:3.0-alpine
       - name: Verify managed proxy Quadlets with the real generator
         run: python -m pytest tests/unit/runtime/test_podman_proxy_install.py -q --no-cov
@@ -41,23 +81,8 @@ jobs:
           command -v crm_verify
           command -v crm_simulate
           python -m pytest tests/unit/pacemaker/test_guided_editor.py -q --no-cov
-      - name: Verify product workflows in Chromium
-        env:
-          ROXYWI_TEST_BROWSER: '1'
-        run: >-
-          python -m pytest tests/product/browser -q --no-cov
-          --tracing retain-on-failure --screenshot only-on-failure
-          --output test-results/browser --junitxml=test-results/browser.xml
       - name: Verify offline HA maintenance scheduling
         run: python -m pytest tests/integration/test_ha_maintenance_simulation_linux.py -q --no-cov
-      - name: Upload browser failure evidence
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: product-browser-failures
-          path: test-results/
-          retention-days: 1
-          if-no-files-found: ignore
       - name: Verify read-only container version inventory
         env:
           ROXYWI_TEST_CONTAINER_INVENTORY: '1'
