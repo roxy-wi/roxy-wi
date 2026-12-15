@@ -84,7 +84,7 @@ def check_server(server_id):
         'firewall': server.firewall_enable,
         'slave': server.master,
         'type_ip': server.type_ip,
-        'description': server.description.replace("'", ""),
+        'description': (server.description or '').replace("'", ""),
         'protected': server.protected,
     }
     return jsonify(status)
