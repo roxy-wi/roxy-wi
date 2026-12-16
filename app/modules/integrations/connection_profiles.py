@@ -40,7 +40,9 @@ def list_profiles(group_id):
 
 def receiver_choices(active_group, *, all_groups=False):
     """Minimal profile metadata for the receiver scope selector; never credentials."""
-    return store.receiver_choices(active_group, all_groups=all_groups)
+    rows = store.receiver_choices(active_group, all_groups=all_groups)
+    return [{key: value for key, value in row.items() if key != 'settings'}
+            for row in rows if not json.loads(row['settings']).get('purpose')]
 
 
 def _may_manage(profile_group, active_group, role):

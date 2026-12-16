@@ -29,11 +29,12 @@ def list_visible(group_id):
 
 
 def receiver_choices(active_group, *, all_groups=False):
-    query = ConnectionProfile.select(ConnectionProfile.id, ConnectionProfile.group_id,
-                                    ConnectionProfile.name, ConnectionProfile.revision, ConnectionProfile.enabled)
+    base = ConnectionProfile.select(ConnectionProfile.id, ConnectionProfile.group_id,
+                                    ConnectionProfile.name, ConnectionProfile.revision,
+                                    ConnectionProfile.enabled, ConnectionProfile.settings)
     if not all_groups:
-        query = query.where(ConnectionProfile.group_id.in_([0, int(active_group)]))
-    return list(query.order_by(ConnectionProfile.name).dicts())
+        base = base.where(ConnectionProfile.group_id.in_([0, int(active_group)]))
+    return base.order_by(ConnectionProfile.name).dicts()
 
 
 def find(profile_id, group_id, *, lock=False):
