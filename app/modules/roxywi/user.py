@@ -133,7 +133,8 @@ def get_ldap_email(username) -> str:
     ldap_proto = 'ldap' if ldap_type == "0" else 'ldaps'
 
     try:
-        ldap_bind = ldap.initialize(f'{ldap_proto}://{server}:{port}/')
+        from app.modules.integrations.providers.ldap import connect
+        ldap_bind, user, password = connect(ldap, f'{ldap_proto}://{server}:{port}/', user, password)
     except Exception as e:
         raise Exception(f'Cannot initialize connect to LDAP: {e}')
 
