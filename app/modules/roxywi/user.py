@@ -5,6 +5,7 @@ from peewee import IntegrityError
 from flask import render_template, make_response
 
 import app.modules.db.sql as sql
+from app.modules.common.execution_context import group_settings
 import app.modules.db.user as user_sql
 import app.modules.db.service as service_sql
 import app.modules.roxywi.common as roxywi_common
@@ -32,7 +33,8 @@ def create_user(new_user: str, email: str, password: str, role: int, enabled: in
                   f"Your credentials are:\n" \
                   f"Login: {new_user}\n" \
                   f"Password: {password}"
-        alerting.send_email(email, 'A user has been created for you', message)
+        with group_settings(group):
+            alerting.send_email(email, 'A user has been created for you', message)
     except Exception as e:
         roxywi_common.logging('', f'error: Cannot send email for a new user: {e}')
 
