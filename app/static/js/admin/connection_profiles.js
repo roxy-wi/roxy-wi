@@ -16,12 +16,16 @@
     }
     form.elements.transport.addEventListener('change', transportDefaults);
     $(form.elements.transport).on('selectmenuchange', transportDefaults);
+    function feedback(code) {
+        const text = t.messages[code];
+        return typeof text === 'string' ? text : t.failed;
+    }
     function request(method, url, data) {
         return new Promise((resolve, reject) => $.ajax({
             type: method, url, contentType: 'application/json',
             data: data === undefined ? undefined : JSON.stringify(data),
             success: resolve,
-            error: xhr => reject(new Error(xhr.responseJSON?.error || t.failed))
+            error: xhr => reject(new Error(feedback(xhr.responseJSON?.code || (xhr.status === 403 ? 'forbidden' : null))))
         }));
     }
     function message(text) { status.textContent = text; }
@@ -88,7 +92,8 @@
                 action(cell, t.test, async () => {
                     message(t.checking);
                     const result = await request('POST', `${endpoint}/${profile.id}/test`, {});
-                    message(`${result.detail}${result.http_status ? ' (' + result.http_status + ')' : ''}`);
+                    const suffix = Number.isInteger(result.http_status) ? ' (HTTP ' + result.http_status + ')' : '';
+                    message(feedback(result.code) + suffix);
                 });
                 action(cell, t.remove, async () => {
                     if (!window.confirm(t.confirm_remove)) return;

@@ -1,15 +1,17 @@
 from http.client import HTTPException
 from functools import wraps
 
-from flask import g, jsonify, render_template, request, abort
+from flask import g, jsonify, render_template, request
+from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 from flask_jwt_extended import jwt_required
 
 from app.middleware import get_user_params
 from app.modules.integrations import connection_profiles as profiles
+from app.modules.integrations.connection_errors import ProfileConflictError, ProfileValidationError
 from app.modules.integrations.connection_transport import check_connection
 from app.modules.roxywi import auth, logger
 from app.modules.roxywi.exception import (
-    RoxywiConflictError, RoxywiPermissionError, RoxywiResourceNotFound, RoxywiValidationError,
+    RoxywiPermissionError, RoxywiResourceNotFound,
 )
 from app.routes.admin import bp
 
@@ -18,7 +20,7 @@ def interactive_session(fn):
     @wraps(fn)
     def wrapped(*args, **kwargs):
         if request.headers.get('Authorization'):
-            abort(403, 'Use the interactive cookie session without an Authorization header')
+            return jsonify(code='forbidden', error='Use the interactive cookie session'), 403, {'Cache-Control': 'no-store'}
         return fn(*args, **kwargs)
     return wrapped
 
@@ -28,16 +30,19 @@ def _response(call, success_status=200):
         result = jsonify(call())
         result.status_code = success_status
     except RoxywiResourceNotFound:
-        result = jsonify(error='Connection profile not found')
+        result = jsonify(code='not_found', error='Connection profile not found')
         result.status_code = 404
     except RoxywiPermissionError:
-        result = jsonify(error='Not permitted to manage this connection profile')
+        result = jsonify(code='forbidden', error='Not permitted to manage this connection profile')
         result.status_code = 403
-    except RoxywiConflictError as error:
-        result = jsonify(error=error.public_message)
+    except ProfileConflictError as error:
+        result = jsonify(code=error.code, error=error.public_message)
         result.status_code = 409
-    except RoxywiValidationError as error:
-        result = jsonify(error=error.public_message)
+    except (BadRequest, UnsupportedMediaType) as error:
+        result = jsonify(code='invalid_profile', error='Expected a JSON document')
+        result.status_code = error.code
+    except ProfileValidationError as error:
+        result = jsonify(code=error.code, error=error.public_message)
         result.status_code = 400
     result.headers['Cache-Control'] = 'no-store'
     return result
@@ -96,7 +101,7 @@ def connection_profile_delete(profile_id):
         data = request.get_json()
         revision = data.get('revision') if isinstance(data, dict) else None
         if type(revision) is not int or revision < 1:
-            raise RoxywiValidationError('The current revision is required')
+            raise ProfileValidationError('revision_required', 'The current revision is required')
         profiles.delete(profile_id, group_id=g.user_params['group_id'], role=g.user_params['role'],
                         actor_id=g.user_params['user_id'], revision=revision)
         return {'status': 'deleted'}
@@ -118,5 +123,5 @@ def connection_profile_test(profile_id):
             result = {'status': 'failed', 'detail': 'Connection check failed; verify destination, TLS and credentials'}
         logger.info('Connection profile checked', user_id=g.user_params['user_id'],
                     profile_id=profile_id, revision=connection.revision, result=result['status'])
-        return result
+        return dict(result, code='check_' + result['status'])
     return _response(test)
