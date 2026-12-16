@@ -59,6 +59,11 @@ def return_ssh_keys_path(server_ip: str, cred_id: int = None) -> dict:
 	except Exception as e:
 		raise Exception(f'error: Cannot get server SSH settings: {e}')
 
+	if cred_id is None and getattr(server, 'server_id', None):
+		from app.modules.integrations.providers.ssh import settings
+		pinned = settings(server)
+		if pinned:
+			return pinned
 	if cred_id is not None:
 		# A caller may select credentials only from the server's tenant or from
 		# credentials explicitly shared across tenants.
