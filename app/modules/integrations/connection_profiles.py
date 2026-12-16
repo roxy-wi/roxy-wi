@@ -10,7 +10,7 @@ from app.modules.integrations.connection_options import (
     SECRET_FIELDS, ResolvedConnection, parse_input, merge_credentials, require_credentials_for_identity_change,
 )
 from app.modules.db.db_model import (
-    ConnectionProfile, ConnectionProfileRevision, ConnectionProfileUse, Groups,
+    AuditDestinationRevision, ConnectionProfile, ConnectionProfileRevision, ConnectionProfileUse, Groups,
 )
 from app.modules.operations.queue import serialize_operation_payload, deserialize_operation_payload
 from app.modules.roxywi import logger
@@ -42,6 +42,15 @@ def list_profiles(group_id):
     return [public(p) for p in ConnectionProfile.select().where(_visible(group_id)).order_by(ConnectionProfile.name)]
 
 
+def receiver_choices(active_group, *, all_groups=False):
+    """Minimal profile metadata for the receiver scope selector; never credentials."""
+    query = ConnectionProfile.select(ConnectionProfile.id, ConnectionProfile.group_id,
+                                    ConnectionProfile.name, ConnectionProfile.revision, ConnectionProfile.enabled)
+    if not all_groups:
+        query = query.where(_visible(active_group))
+    return list(query.order_by(ConnectionProfile.name).dicts())
+
+
 def _may_manage(profile_group, active_group, role):
     if int(role) == 1:
         return
@@ -60,14 +69,16 @@ def _write(profile_id=None, group_id=None, scope_group_id=None):
                 parent = parent.for_update()
             if parent.first() is None:
                 raise RoxywiValidationError('Group does not exist')
+        profile = None
         if profile_id is not None:
             query = ConnectionProfile.select().where(
                 (ConnectionProfile.id == profile_id) & _visible(group_id))
             if not isinstance(database, SqliteDatabase):
                 query = query.for_update()
-            if query.first() is None:
+            profile = query.first()
+            if profile is None:
                 raise RoxywiResourceNotFound('Connection profile not found in this group')
-        yield
+        yield profile
 
 
 def save(data, *, group_id, role, actor_id, profile_id=None):
@@ -129,11 +140,37 @@ def resolve(profile_id, group_id, *, revision=None):
                               deserialize_operation_payload(row.credentials_encrypted))
 
 
+@contextmanager
+def pin_for_receiver(profile_id, group_id):
+    """Lock the current profile until the caller inserts its pinned receiver revision."""
+    with _write(profile_id, group_id) as profile:
+        # Use the locked row rather than another consistent read, which could
+        # observe an older revision in a surrounding MySQL transaction.
+        if not profile.enabled:
+            raise RoxywiConflictError('Connection profile is disabled')
+        yield ResolvedConnection(profile.id, profile.revision, json.loads(profile.settings),
+                                 deserialize_operation_payload(profile.credentials_encrypted))
+
+
+def retain_audit_receiver_pin(previous, destination):
+    """Keep the existing reference during deactivation, without resolving a disabled profile."""
+    if (destination.enabled or previous.destination_id != destination.id or previous.profile_id is None
+            or previous.revision != destination.revision - 1):
+        raise RoxywiValidationError('An existing pin can only be retained when disabling its receiver')
+    # This runs inside the receiver write transaction. The normal locked lookup
+    # still checks visibility, but does not open or refresh the old credentials.
+    with _write(previous.profile_id, destination.group_id):
+        if destination.group_id:
+            ConnectionProfileUse.create(profile_id=previous.profile_id, group_id=destination.group_id,
+                                        consumer='audit', consumer_id=f'{destination.id}:{destination.revision}')
+
+
 def delete(profile_id, *, group_id, role, actor_id, revision):
     with _write(profile_id, group_id):
         profile = get(profile_id, group_id)
         _may_manage(profile.group_id, group_id, role)
-        if ConnectionProfileUse.select().where(ConnectionProfileUse.profile_id == profile.id).exists():
+        if (ConnectionProfileUse.select().where(ConnectionProfileUse.profile_id == profile.id).exists()
+                or AuditDestinationRevision.select().where(AuditDestinationRevision.profile_id == profile.id).exists()):
             raise RoxywiConflictError('This profile is in use; disable it instead')
         changed = ConnectionProfile.delete().where(
             (ConnectionProfile.id == profile.id) & (ConnectionProfile.revision == revision)).execute()
