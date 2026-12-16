@@ -18,8 +18,7 @@ def add_server(**kwargs):
 @guarded_server
 def delete_server(server_id):
 	try:
-		server_for_delete = Server.delete().where(Server.server_id == server_id)
-		deleted = server_for_delete.execute()
+		deleted = Server.delete().where(Server.server_id == server_id).execute()
 	except Exception as e:
 		out_error(e)
 	else:

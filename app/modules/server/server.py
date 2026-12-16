@@ -486,26 +486,27 @@ def update_server_after_creating(hostname: str, ip: str) -> None:
 
 @guarded_server
 def delete_server(server_id: int) -> None:
-	server = server_sql.get_server(server_id)
-
-	for kind, label in (('fs', 'filesystem backups'), ('s3', 'S3 backups'), ('git', 'Git backup jobs')):
-		if backup_sql.check_exists_backup(server_id, kind):
-			raise RoxywiConflictError(f'Delete the {label} first')
-	# A secondary server is also a deployment target for its primary's certificates.
-	owners = [server_id, server.master] if server.master else [server_id]
-	for certificate in LetsEncrypt.select(LetsEncrypt.id).where(LetsEncrypt.server_id.in_(owners)):
-		state = LetsEncryptState.get_or_none(le_id=certificate.id)
-		if state is None or state.status != 'deleted':
-			raise RoxywiConflictError("Delete the Let's Encrypt certificates first and wait for cleanup to finish")
-	from app.modules.db.service_command import (
-		stop_checker_assignments_for_server,
-		stop_metrics_assignments_for_server,
-		stop_portscanner_assignments_for_server,
-	)
-	stop_checker_assignments_for_server(server_id)
-	stop_metrics_assignments_for_server(server_id)
-	stop_portscanner_assignments_for_server(server_id)
-	if server_sql.delete_server(server_id):
+	from app.modules.service import profile_lifecycle
+	with profile_lifecycle.locked_server(server_sql.get_server(server_id)) as server:
+		for kind, label in (('fs', 'filesystem backups'), ('s3', 'S3 backups'), ('git', 'Git backup jobs')):
+			if backup_sql.check_exists_backup(server_id, kind):
+				raise RoxywiConflictError(f'Delete the {label} first')
+		# A secondary server is also a deployment target for its primary's certificates.
+		owners = [server_id, server.master] if server.master else [server_id]
+		for certificate in LetsEncrypt.select(LetsEncrypt.id).where(LetsEncrypt.server_id.in_(owners)):
+			state = LetsEncryptState.get_or_none(le_id=certificate.id)
+			if state is None or state.status != 'deleted':
+				raise RoxywiConflictError("Delete the Let's Encrypt certificates first and wait for cleanup to finish")
+		from app.modules.db.service_command import (
+			stop_checker_assignments_for_server,
+			stop_metrics_assignments_for_server,
+			stop_portscanner_assignments_for_server,
+		)
+		stop_checker_assignments_for_server(server_id)
+		stop_metrics_assignments_for_server(server_id)
+		stop_portscanner_assignments_for_server(server_id)
+		deleted = profile_lifecycle.delete_server(server)
+	if deleted:
 		waf_sql.delete_waf_server(server_id)
 		ps_sql.delete_port_scanner_settings(server_id)
 		waf_sql.delete_waf_rules(server.ip)
