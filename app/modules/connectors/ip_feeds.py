@@ -63,6 +63,22 @@ def normalize(text,settings):
 def fingerprint(content):return hashlib.sha256(content.encode()).hexdigest()
 
 
+def check_address(value, settings):
+    ip = ipaddress.ip_address(network_probe.address(value, loopback=False))
+    if not settings['allow_private'] and not ip.is_global:
+        raise ValueError('Feed DNS includes a non-public address')
+
+
+def fetch_profile(settings, connection):
+    from app.modules.integrations import profile_https
+    status, content = profile_https.request(
+        connection, method='GET', check_address=lambda ip: check_address(ip, settings), max_bytes=MAX_BYTES,
+        headers={'Accept': 'text/plain', 'Accept-Encoding': 'identity', 'User-Agent': 'Roxy-WI managed ACL feed'})
+    if status != 200:
+        raise ValueError('Feed must return HTTP 200 without redirects')
+    return content.decode('utf-8')
+
+
 class HttpsIpFeed:
     label='HTTPS IP/CIDR text feed'
     settings_model=HttpsSettings
@@ -74,8 +90,7 @@ class HttpsIpFeed:
         # Validate all answers before contacting any. Resolution is never repeated
         # by the HTTP client, and TLS still verifies the original host/SNI.
         for value in addresses:
-            ip=ipaddress.ip_address(network_probe.address(value,loopback=False))
-            if not settings['allow_private'] and not ip.is_global:raise ValueError('Feed DNS includes a non-public address')
+            check_address(value, settings)
         context=ssl.create_default_context()
         if settings.get('ca_pem'):context.load_verify_locations(cadata=settings['ca_pem'])
         connection=http.client.HTTPSConnection(host,port,timeout=10,context=context)
