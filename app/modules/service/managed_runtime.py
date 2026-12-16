@@ -45,7 +45,9 @@ def namespace_probe(server, service, source, payload, *, timeout=20):
 
 
 def execute_runtime_command(server, port, command, **options):
+    from app.modules.integrations.providers.runtime import settings
     node = managed_server(server)
+    port, options = settings(node, port, options)
     if service_sql.select_service_setting(node.server_id, 'haproxy', 'dockerized') != '1':
         return haproxy_runtime.execute_runtime_command(server, port, command, **options)
     # Validate the same protocol envelope before crossing SSH. Private payloads
