@@ -105,3 +105,19 @@ def unbind(profile_id, *, assignment_id=None, **key):
     if assignment_id is not None:
         condition &= ConnectionProfileUse.assignment_id == assignment_id
     return bool(ConnectionProfileUse.delete().where(condition).execute())
+
+
+def binding(group_id, consumer, consumer_id, *, lock=False):
+    query = ConnectionProfileUse.select().where(_reference(group_id, consumer, str(consumer_id)))
+    return (_locked(query) if lock else query).first()
+
+
+def bindings(group_id):
+    return ConnectionProfileUse.select().where(
+        (ConnectionProfileUse.group_id == group_id) & ConnectionProfileUse.pinned_revision.is_null(False))
+
+
+def pin(group_id, consumer, consumer_id, revision):
+    if ConnectionProfileUse.update(pinned_revision=revision, assignment_id=uuid4().hex).where(
+            _reference(group_id, consumer, str(consumer_id))).execute() != 1:
+        raise RuntimeError('Missing connection reference')

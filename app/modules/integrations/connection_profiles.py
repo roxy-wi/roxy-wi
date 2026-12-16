@@ -51,7 +51,7 @@ def _may_manage(profile_group, active_group, role):
 
 
 @contextmanager
-def _write(profile_id=None, group_id=None, scope_group_id=None):
+def write_transaction(profile_id=None, group_id=None, scope_group_id=None):
     database = store.database()
     with database.atomic(*(('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ())):
         scope = group_id if scope_group_id is None else scope_group_id
@@ -65,9 +65,11 @@ def save(data, *, group_id, role, actor_id, profile_id=None):
     _may_manage(body.group_id, group_id, role)
     settings = body.model_dump(exclude={'name', 'group_id', 'enabled', 'revision', 'secrets', 'clear_secrets'})
     try:
-        with _write(profile_id, group_id, scope_group_id=body.group_id) as old:
+        with write_transaction(profile_id, group_id, scope_group_id=body.group_id) as old:
             if profile_id is not None:
                 _may_manage(old.group_id, group_id, role)
+                if body.purpose != json.loads(old.settings).get('purpose', ''):
+                    raise ProfileValidationError('invalid_profile', 'Create a new profile for another integration')
                 if body.group_id != old.group_id:
                     raise ProfileValidationError('immutable_group', 'Create a new profile to change its group')
                 if body.revision != old.revision:
@@ -117,7 +119,7 @@ def _resolved(profile, revision=None):
 @contextmanager
 def pin_for_receiver(profile_id, group_id):
     """Lock the current profile until the caller inserts its pinned receiver revision."""
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         # Use the locked row rather than another consistent read, which could
         # observe an older revision in a surrounding MySQL transaction.
         yield _resolved(profile)
@@ -130,14 +132,14 @@ def retain_audit_receiver_pin(previous, destination):
         raise RoxywiValidationError('An existing pin can only be retained when disabling its receiver')
     # This runs inside the receiver write transaction. The normal locked lookup
     # still checks visibility, but does not open or refresh the old credentials.
-    with _write(previous.profile_id, destination.group_id):
+    with write_transaction(previous.profile_id, destination.group_id):
         if destination.group_id:
             store.insert_reference(previous.profile_id, group_id=destination.group_id,
                                    consumer='audit', consumer_id=f'{destination.id}:{destination.revision}')
 
 
 def delete(profile_id, *, group_id, role, actor_id, revision):
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         _may_manage(profile.group_id, group_id, role)
         if store.in_use(profile.id):
             raise ProfileConflictError('in_use', 'This profile is in use; disable it instead')
@@ -158,7 +160,7 @@ def _consumer_key(group_id, consumer, consumer_id):
 def bind_use(profile_id, group_id, *, consumer, consumer_id):
     """Consumers register their reference in the transaction creating that use."""
     key = _consumer_key(group_id, consumer, consumer_id)
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         connection = _resolved(profile)
         assignment = store.bind(profile_id, **key)
         return replace(connection, assignment_id=assignment.assignment_id)

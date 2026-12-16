@@ -161,6 +161,8 @@ the destination policy on every address before sending a request. Disabling
 the profile stops future resolutions. The selector requires a deliberate
 choice if its saved revision is no longer offered. Local settings stay available.
 
+See [native integration settings](provider-profiles.md) for provider-specific credentials and revision selection.
+
 For a retryable release, retain the opaque `assignment_id` returned by
 `bind_use()` and pass it to `unbind_use()`. The assignment identity is
 distinct from the profile's revision and changes when the target is reassigned.

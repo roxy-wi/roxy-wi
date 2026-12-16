@@ -6,7 +6,7 @@ from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 from flask_jwt_extended import jwt_required
 
 from app.middleware import get_user_params
-from app.modules.integrations import connection_profiles as profiles
+from app.modules.integrations import connection_profiles as profiles, provider_profiles
 from app.modules.integrations.connection_errors import ProfileConflictError, ProfileValidationError
 from app.modules.integrations.connection_transport import check_connection
 from app.modules.roxywi import auth, logger
@@ -54,7 +54,8 @@ def _response(call, success_status=200):
 @get_user_params()
 def connections_page():
     auth.page_for_admin(level=2)
-    return render_template('connection_profiles.html', lang=g.user_params['lang'])
+    return render_template('connection_profiles.html', lang=g.user_params['lang'],
+                           providers=provider_profiles.available(g.user_params['group_id'], g.user_params['role']))
 
 
 @bp.get('/connection-profiles')
@@ -125,3 +126,16 @@ def connection_profile_test(profile_id):
                     profile_id=profile_id, revision=connection.revision, result=result['status'])
         return dict(result, code='check_' + result['status'])
     return _response(test)
+
+
+
+@bp.route('/connection-profiles/bindings', methods=['GET', 'PUT'])
+@jwt_required(locations=['cookies'])
+@interactive_session
+@get_user_params()
+def provider_bindings():
+    auth.page_for_admin(level=2)
+    group_id, role = g.user_params['group_id'], g.user_params['role']
+    if request.method == 'GET':
+        return _response(lambda: provider_profiles.catalog(group_id, role))
+    return _response(lambda: provider_profiles.assign(request.get_json(), group_id, role))
