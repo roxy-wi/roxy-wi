@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 from io import StringIO
 from pathlib import Path
 from urllib.parse import urlparse
+from uuid import uuid4
 
 import requests
 
@@ -24,6 +25,7 @@ import app.modules.config.config as config_mod
 from app.modules.common.time import as_naive_utc as normalize_datetime
 from app.modules.common.time import utc_iso, utc_now
 import app.modules.db.change as change_sql
+from app.modules.integrations import profile_https
 import app.modules.db.channel as channel_sql
 import app.modules.db.user as user_sql
 import app.modules.tools.alerting as alerting
@@ -204,7 +206,7 @@ def _queue_event_deliveries(event, change, target=None) -> None:
                 'event': event.id,
                 'destination_type': 'webhook',
                 'destination_id': webhook.id,
-                'payload': _json_dumps(payload),
+                'payload': _webhook_payload(webhook, payload),
             })
 
     level = NOTIFIABLE_EVENTS.get(event.event_type)
@@ -330,11 +332,25 @@ def list_audit_events(group_id: int, query, *, change_id: int | None = None) -> 
     return [serialize_event(event) for event in events]
 
 
+def _webhook_profile(webhook):
+    if not webhook.profile_binding:
+        return None
+    return json.loads(webhook.profile_binding)['profile']
+
+
+def _webhook_payload(webhook, event):
+    # This envelope stays inside the outbox. Send and sign only the event.
+    if webhook.profile_binding:
+        return _json_dumps(dict(binding=webhook.profile_binding, event=event))
+    return _json_dumps(event)
+
+
 def serialize_webhook(webhook) -> dict:
     return {
         'id': webhook.id,
         'name': webhook.name,
         'url': webhook.url,
+        'profile': _webhook_profile(webhook),
         'events': _json_loads(webhook.events, []),
         'enabled': bool(webhook.enabled),
         'verify_tls': bool(webhook.verify_tls),
@@ -346,6 +362,16 @@ def serialize_webhook(webhook) -> dict:
 
 def _webhook_values(body, *, existing=None) -> dict:
     values = body.model_dump(exclude_unset=True)
+    previous = _webhook_profile(existing) if existing else None
+    profile = values.pop('profile', previous)
+    if profile:
+        if not values.get('verify_tls', existing.verify_tls if existing else True):
+            raise RoxywiValidationError('HTTPS profiles require certificate verification')
+        if existing and profile == previous and values.get('url', existing.url) != existing.url:
+            raise RoxywiValidationError('The URL must match the selected profile')
+    if previous != profile:
+        # A new generation also protects retries after switching away and back.
+        values['profile_binding'] = _json_dumps(dict(profile=profile, generation=uuid4().hex)) if profile else None
     secret_supplied = 'secret' in body.model_fields_set
     secret = values.pop('secret', None)
     if 'events' in values:
@@ -366,26 +392,40 @@ def _webhook_values(body, *, existing=None) -> dict:
 
 def create_webhook(body, user_id: int, group_id: int):
     require_feature(CHANGE_CENTER)
-    return change_sql.create_webhook(
-        group_id=group_id,
-        created_by=user_id,
-        **_webhook_values(body),
-    )
+    with change_sql.webhook_transaction():
+        row = change_sql.create_webhook(group_id=group_id, created_by=user_id, **_webhook_values(body))
+        if row.profile_binding:
+            profile_https.bind(_webhook_profile(row), row.url, group_id, 'change-webhook', row.id)
+        return row
 
 
 def update_webhook(webhook_id: int, body, group_id: int):
     require_feature(CHANGE_CENTER)
-    webhook = change_sql.get_webhook(webhook_id, group_id)
-    return change_sql.update_webhook(
-        webhook_id,
-        group_id,
-        **_webhook_values(body, existing=webhook),
-    )
+    with change_sql.webhook_transaction():
+        old = change_sql.get_webhook(webhook_id, group_id, lock=True)
+        row = change_sql.update_webhook(webhook_id, group_id, **_webhook_values(body, existing=old))
+        if old.profile_binding != row.profile_binding:
+            if row.profile_binding:
+                profile_https.bind(_webhook_profile(row), row.url, group_id, 'change-webhook', row.id)
+            else:
+                profile_https.release(_webhook_profile(old), group_id, 'change-webhook', old.id)
+        return row
 
 
 def delete_webhook(webhook_id: int, group_id: int) -> None:
     require_feature(CHANGE_CENTER)
-    change_sql.delete_webhook(webhook_id, group_id)
+    with change_sql.webhook_transaction():
+        old = change_sql.get_webhook(webhook_id, group_id, lock=True)
+        profile_https.release(_webhook_profile(old), group_id, 'change-webhook', old.id)
+        change_sql.delete_webhook(webhook_id, group_id)
+
+
+def _check_webhook_address(value):
+    ip = ipaddress.ip_address(value)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+        raise RoxywiPermissionError('Webhook destination resolves to a prohibited address')
 
 
 def _validate_webhook_destination(url: str) -> None:
@@ -401,18 +441,19 @@ def _validate_webhook_destination(url: str) -> None:
         )
         raise RoxywiValidationError('Webhook host cannot be resolved') from exc
     for address in addresses:
-        ip = ipaddress.ip_address(address[4][0])
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
-            ip = ip.ipv4_mapped
-        if ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
-            raise RoxywiPermissionError('Webhook destination resolves to a prohibited address')
+        _check_webhook_address(address[4][0])
 
 
 def _send_webhook(delivery, payload: dict) -> int:
     webhook = change_sql.get_webhook(delivery.destination_id)
     if not webhook.enabled:
         raise RoxywiConflictError('Webhook is disabled')
-    _validate_webhook_destination(webhook.url)
+    if payload.get('binding') != webhook.profile_binding:
+        raise RoxywiConflictError('Webhook profile changed after this delivery was queued')
+    if webhook.profile_binding:
+        payload = payload['event']
+    else:
+        _validate_webhook_destination(webhook.url)
     body = _json_dumps(payload).encode('utf-8')
     headers = {
         'Content-Type': 'application/json',
@@ -426,6 +467,17 @@ def _send_webhook(delivery, payload: dict) -> int:
         headers['X-Roxy-WI-Signature'] = 'sha256=' + hmac.new(
             secret, body, hashlib.sha256
         ).hexdigest()
+    if webhook.profile_binding:
+        try:
+            connection = profile_https.resolve(_webhook_profile(webhook), webhook.url, webhook.group_id)
+            status, _ = profile_https.request(connection, method='POST', headers=headers, body=body,
+                                              check_address=_check_webhook_address)
+        except Exception:
+            # Delivery failures are persisted and logged. Never copy credential-bearing exceptions.
+            raise RoxywiConflictError('HTTPS profile delivery failed') from None
+        if not 200 <= status < 300:
+            raise RuntimeError(f'Webhook returned HTTP {status}')
+        return status
     with requests.post(
         webhook.url,
         data=body,
@@ -539,7 +591,7 @@ def queue_webhook_test(webhook_id: int, group_id: int, user_id: int):
         'event': None,
         'destination_type': 'webhook',
         'destination_id': webhook.id,
-        'payload': _json_dumps(payload),
+        'payload': _webhook_payload(webhook, payload),
     }])
     return webhook
 

@@ -924,6 +924,7 @@ class ConfigChangeWebhook(BaseModel):
     group_id = IntegerField(index=True)
     name = CharField()
     url = TextField()
+    profile_binding = TextField(null=True)
     secret_encrypted = TextField(null=True)
     events = TextField(default='[]', constraints=[SQL("DEFAULT '[]'")])
     enabled = IntegerField(default=1, constraints=[SQL('DEFAULT 1')])

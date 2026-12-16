@@ -167,3 +167,23 @@ For a retryable release, retain the opaque `assignment_id` returned by
 `bind_use()` and pass it to `unbind_use()`. The assignment identity is
 distinct from the profile's revision and changes when the target is reassigned.
 Omitting it is for immediate cleanup inside the owning write transaction only.
+
+## Change Center webhooks
+
+Select an HTTPS profile in the webhook editor to pin its URL, TLS settings
+and authentication. API clients supply the exact URL and a `profile` object
+with `profile_id` and `revision`. Omit that field on an update to retain the
+binding or send null to switch to local settings. Profile mode requires TLS
+verification. The webhook signing secret remains separate.
+
+Queued deliveries keep the selected binding. Profile edits do not change
+the pinned revision. If the webhook switches profiles or detaches, deliveries
+queued under its previous binding fail without contacting the new receiver.
+A disabled profile also blocks delivery. Review stale deliveries and queue a
+new event when appropriate. The outbox metadata is excluded from the signed
+event body.
+
+The additive migration creates a nullable `profile_binding` column. Existing
+webhooks keep their local settings. Upgrade the scheduler and web processes
+together before selecting profiles. Drain pending deliveries and detach
+profiles before reverting to a release without profile support.
