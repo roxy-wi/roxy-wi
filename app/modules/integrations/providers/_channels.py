@@ -31,6 +31,11 @@ def deliver(row, key, sender, *, expected_group=None):
         raise NotificationDeliveryError('Notification delivery failed') from None
 
 
+def _mattermost_address(ip):
+    from app.modules.service.network_probe import address
+    address(ip, loopback=False)
+
+
 def _public(ip):
     if not ipaddress.ip_address(ip).is_global:
         raise ValueError('Expected a public notification endpoint')
@@ -56,7 +61,8 @@ def post(connection, payload, *, path=None, bearer=False, proxy=None):
             return raw
     request = replace(connection, settings=dict(connection.settings, url=url))
     status, raw = profile_https.request(request, method='POST', headers=headers, body=body,
-                                       max_bytes=65536, check_address=_public)
+                                       max_bytes=65536, check_address=_mattermost_address
+                                       if connection.settings.get('purpose') == 'mm' else _public)
     if not 200 <= status < 300:
         raise ValueError('Notification rejected')
     return raw
