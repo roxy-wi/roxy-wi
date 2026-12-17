@@ -192,9 +192,17 @@ def slack_send_mess(mess, level, **kwargs):
 
 	proxy = sql.get_setting('proxy')
 
+	from app.modules.integrations.providers._channels import deliver
+	from app.modules.integrations.providers.slack import send
+	selected = None
 	for slack in slacks:
 		slack_token = slack.token
 		channel_name = slack.chanel_name
+		selected = slack
+	if deliver(selected, 'slack', lambda conn, dest: send(
+			conn, dest, mess, level, proxy),
+			expected_group=kwargs.get('expected_group')):
+		return
 
 	if proxy is not None and proxy != '' and proxy != 'None':
 		client = WebClient(token=slack_token, proxy=proxy)
