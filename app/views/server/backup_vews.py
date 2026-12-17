@@ -21,7 +21,7 @@ def _require_server_access(server_id: int) -> None:
 
 def _get_authorized_backup(backup_id: int, backup_type: str):
     backup = backup_sql.get_backup(backup_id, backup_type)
-    _require_server_access(backup.server_id)
+    _require_server_access(backup.server_id_id if backup_type == 'git' else backup.server_id)
     return backup
 
 

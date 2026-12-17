@@ -56,7 +56,8 @@ def delete_server(row):
 
 
 @contextmanager
-def _backup_owner(kind, ident, target_server_id=None):
+def locked_backup(kind, ident, target_server_id=None):
+    """Hold owning group and backup rows through a service mutation."""
     original = backup.get_backup(ident, kind)
     source_id = profile_owners.backup_server_id(kind, original)
     src = server.get_server(source_id)
@@ -77,7 +78,7 @@ def _backup_owner(kind, ident, target_server_id=None):
 
 def update_backup(kind, ident, **values):
     proposed = values.get('server_id')
-    with _backup_owner(kind, ident, proposed) as (group, source):
+    with locked_backup(kind, ident, proposed) as (group, source):
         if proposed is not None and int(proposed) != source and binding(
                 group, 'native_' + profile_owners.backup_provider(kind), ident, lock=True):
             raise RoxywiConflictError('Detach the connection profile before moving a backup')
@@ -85,7 +86,7 @@ def update_backup(kind, ident, **values):
 
 
 def delete_backup(kind, ident):
-    with _backup_owner(kind, ident) as (group, _source):
+    with locked_backup(kind, ident) as (group, _source):
         provider_profiles.release(profile_owners.backup_provider(kind), group, ident)
         backup.delete_backup(ident, kind)
 

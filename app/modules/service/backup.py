@@ -45,7 +45,7 @@ def _validate_config(kind, data):
         endpoint_url(data.s3_server)
 
 
-def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, del_job: int = 0) -> int:
+def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, del_job: int = 0, *, profile_options=None) -> int:
     require_feature(GIT_BACKUP)
     service_config_dir = sql.get_setting(service + '_dir')
     ssh_settings = ssh_mod.return_ssh_keys_path(server_ip, data.cred_id)
@@ -58,6 +58,7 @@ def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, 
         "BRANCH": data.branch,
         "SERVICE": service,
         "DELJOB": del_job,
+        **(profile_options or {}),
         "KEY": ssh_settings['key']
     }
 
@@ -205,14 +206,20 @@ def create_git_backup(data: GitBackupRequest, is_api: bool) -> tuple:
 
 
 def update_git_backup(data: GitBackupRequest, backup_id: int) -> tuple:
+    from app.modules.integrations.providers.git import options
+
     require_feature(GIT_BACKUP)
-    server = server_sql.get_server(data.server_id)
-    service_name = service_sql.select_service_name_by_id(data.service_id).lower()
-    with backup_scheduler.transaction():
-        profile_lifecycle.update_backup(
-            'git', backup_id, **data.model_dump(mode='json', exclude={'init'})
+    with profile_lifecycle.locked_backup('git', backup_id) as (owning_group, server_id):
+        roxywi_common.require_active_group_access(owning_group)
+        if server_id != data.server_id:
+            raise RoxywiConflictError('Create a separate Git backup for a different server')
+        server = server_sql.get_server(server_id)
+        service_name = service_sql.select_service_name_by_id(data.service_id).lower()
+        profile_options = options(owning_group, backup_id, data.repo, data.branch)
+        backup_sql.update_backup_job(
+            backup_id, 'git', **data.model_dump(mode='json', exclude={'init'})
         )
-        task_id = create_git_backup_inv(data, server.ip, service_name)
+        task_id = create_git_backup_inv(data, server.ip, service_name, profile_options=profile_options)
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
 
 
