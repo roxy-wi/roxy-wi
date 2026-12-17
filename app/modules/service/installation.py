@@ -539,7 +539,7 @@ def generate_service_inv(json_data: ServiceInstall, installed_service: str) -> o
 
 @guarded_service
 def run_ansible(inv: dict, server_ips: list, ansible_role: str) -> dict:
-	proxy = sql.get_setting('proxy')
+	proxy = common.outbound_proxy()
 	proxy_serv = proxy if proxy not in (None, '', 'None') else ''
 	tags = ''
 	agent_pid = None
@@ -645,7 +645,7 @@ def run_ansible(inv: dict, server_ips: list, ansible_role: str) -> dict:
 
 
 def run_ansible_locally(inv: dict, ansible_role: str) -> dict:
-	proxy = sql.get_setting('proxy')
+	proxy = common.outbound_proxy()
 	inv['server']['hosts']['localhost']['PROXY'] = proxy if proxy not in (None, '', 'None') else ''
 	ansible_runtime_environment = _prepare_ansible_runtime_dirs()
 	_prepare_service_collections(inv, ansible_role)
@@ -823,7 +823,7 @@ def _galaxy_install_lock():
 def _galaxy_environment() -> dict:
 	environment = os.environ.copy()
 	environment.update(_ansible_runtime_environment())
-	proxy = sql.get_setting('proxy')
+	proxy = common.outbound_proxy()
 	if proxy is not None and proxy != '' and proxy != 'None':
 		parsed_proxy = urlparse(proxy)
 		if parsed_proxy.scheme not in {'http', 'https'} or not parsed_proxy.hostname:
