@@ -60,6 +60,11 @@ def check_new_version(service):
 	proxy_dict = common.return_proxy_dict()
 
 	try:
+		from app.modules.integrations.provider_profiles import active
+		from app.modules.integrations.providers.version import check
+		profile = active('version', 1)
+		if profile:
+			return check(profile, service, current_ver, proxy_dict)
 		response = requests.get(f'https://roxy-wi.org/version/get/{service}', timeout=5, proxies=proxy_dict)
 		if service == 'roxy-wi':
 			requests.get(f'https://roxy-wi.org/version/send/{current_ver}', timeout=5, proxies=proxy_dict)
