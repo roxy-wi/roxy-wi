@@ -65,7 +65,7 @@ def _details(values):
 
 
 def record(event_type, outcome, *, user_id=None, group_id=None, actor=None,
-           source_ip=None, details=None, force=False, extra_revision_ids=()):
+           source_ip=None, details=None, force=False, extra_revision_ids=(), use_recovery_reserve=False):
     try:
         if not force and not enabled():
             return None
@@ -97,8 +97,8 @@ def record(event_type, outcome, *, user_id=None, group_id=None, actor=None,
         raise AuditStorageUnavailable('Audit record exceeds the storage limit')
     limit = max(100, min(100000, int(os.environ.get('ROXYWI_AUDIT_MAX_EVENTS', '10000'))))
     # A bounded reserve permits result records for started actions and
-    # audited receiver repair. Ordinary request intents cannot consume it.
-    if force:
+    # audited receiver repair and credential revocation. Ordinary intents cannot use it.
+    if force or use_recovery_reserve:
         limit += 100
     try:
         with write_transaction():

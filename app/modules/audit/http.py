@@ -1,7 +1,7 @@
 """Request intent and HTTP result, separate from domain/worker completion."""
 from uuid import uuid4
 
-from flask import g, jsonify, request
+from flask import g, has_request_context, jsonify, request
 from flask_jwt_extended import get_jwt
 
 from app.modules.audit import events
@@ -34,6 +34,22 @@ def _actor():
     return int(claims['user_id']), int(claims['group'])
 
 
+def _personal_token_write():
+    return (request.endpoint, request.method) in {
+        ('user.personal_token_create', 'POST'), ('user.personal_token_revoke', 'DELETE'),
+    }
+
+
+def record_result(status):
+    """Record the result with the original intent ID, optionally inside a domain transaction."""
+    context = getattr(g, 'audit_context', None) if has_request_context() else None
+    if context is not None:
+        user_id, group_id, details = context
+        events.record('request.finished', 'accepted' if status < 400 else 'denied',
+                      user_id=user_id, group_id=group_id, source_ip=request.remote_addr,
+                      details={**details, 'http_status': status}, force=True)
+
+
 def install(app):
     @app.before_request
     def audit_request_intent():
@@ -54,11 +70,16 @@ def install(app):
                        'route': request.url_rule.rule if request.url_rule else '-',
                        'token_id': getattr(g, 'personal_token_id', None)}
             events.record('request.started', 'requested', user_id=user_id, group_id=group_id,
-                          source_ip=request.remote_addr, details=details)
+                          source_ip=request.remote_addr, details=details,
+                          use_recovery_reserve=(request.endpoint, request.method) ==
+                          ('user.personal_token_revoke', 'DELETE'))
             g.audit_context = (user_id, group_id, details)
         except Exception:
             logger.error('Audit storage unavailable before request execution')
-            return jsonify(error='Audit storage unavailable; operation was not started'), 503
+            failed = jsonify(error='Audit storage unavailable; operation was not started')
+            if _personal_token_write():
+                failed.headers['Cache-Control'] = 'no-store'
+            return failed, 503
 
     @app.after_request
     def audit_request_result(response):
@@ -83,14 +104,15 @@ def install(app):
                 failed.status_code = 503
                 return failed
         context = getattr(g, 'audit_context', None)
-        if context:
-            user_id, group_id, details = context
+        if context and not (_personal_token_write() and getattr(g, 'personal_token_audit_committed', False)):
+            details = context[2]
             try:
-                events.record('request.finished', 'accepted' if response.status_code < 400 else 'denied',
-                              user_id=user_id, group_id=group_id, source_ip=request.remote_addr,
-                              details={**details, 'http_status': response.status_code}, force=True)
+                record_result(response.status_code)
             except Exception:
                 logger.error('Audit request result could not be recorded', request_id=details['request_id'])
+                if _personal_token_write() and response.status_code >= 400:
+                    # Credential writes already rolled back; preserve the accurate error.
+                    return response
                 failed = jsonify(error='Audit result recording failed; the operation may have completed',
                                  request_id=details['request_id'])
                 failed.status_code = 503
