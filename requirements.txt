@@ -43,3 +43,6 @@ aio-pika>=7.1.0
 pika>=1.2.0
 websockets==13.1
 python3-nmap<=1.5.1
+
+PyOTP==2.10.0
+qrcode[pil]==8.2

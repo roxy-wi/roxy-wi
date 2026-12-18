@@ -124,13 +124,17 @@ def test_service_permission_and_subscription_are_not_bypassed(product_client, pr
     assert remote.get('/api/operations/1').status_code == 401
 
 
-def test_reauthentication_throttle_is_shared_and_reset_is_bounded(product_client, product):
+def test_reauthentication_throttle_is_shared_and_reset_is_bounded(product_client, product, monkeypatch):
     for _ in range(5):
         assert product_client.post(URL, json=body(password='WrongSyntheticPassword')).status_code == 403
     refused = product_client.post(URL, json=body())
     assert refused.status_code == 403 and 'five minutes' in refused.text
     assert m.PersonalAccessToken.select().count() == 0
     m.PersonalTokenGate.update(window_started_at=utc_now()-timedelta(minutes=6)).execute()
+    provider = service.security_provider()
+    if provider:
+        current = provider.now()
+        monkeypatch.setattr(provider, 'now', lambda: current + 360)
     assert product_client.post(URL, json=body()).status_code == 201
     assert m.PersonalTokenGate.get_by_id(product.admin.user_id).attempts == 0
 
@@ -267,11 +271,30 @@ def test_legacy_password_upgrade_keeps_new_token_bound_to_current_hash(product_c
     assert api(app, created['access_token']).get('/api/servers').status_code == 200
 
 
+def simulate_change_after_proof(monkeypatch, change):
+    ran = []
+    provider = service.security_provider()
+    if provider:
+        original = provider.require_sensitive_action
+        def verify(*args, **kwargs):
+            original(*args, **kwargs)
+            change()
+            ran.append(True)
+        monkeypatch.setattr(provider, 'require_sensitive_action', verify)
+    else:
+        def verify(*args, **kwargs):
+            change()
+            ran.append(True)
+        monkeypatch.setattr('app.modules.roxywi.auth.check_user_password', verify)
+    return ran
+
+
 def test_password_reset_during_password_proof_does_not_bind_old_proof_to_new_hash(product_client, product, monkeypatch):
-    def accepted_old_password(login, password):
+    def reset():
         m.User.update(password='ResetDuringPasswordProof').where(m.User.user_id == product.admin.user_id).execute()
-    monkeypatch.setattr('app.modules.roxywi.auth.check_user_password', accepted_old_password)
+    ran = simulate_change_after_proof(monkeypatch, reset)
     result = product_client.post(URL, json=body())
+    assert ran == [True]
     assert result.status_code == 403 and 'changed during authentication' in result.text
     assert m.PersonalAccessToken.select().count() == 0
 
@@ -323,7 +346,13 @@ def test_audit_write_failure_rolls_back_token_creation_and_revocation(product_cl
 def test_metadata_marks_invalidated_owner_credentials_unavailable(product_client, product):
     created = create(product_client)
     assert created['token']['available'] is True
-    m.User.update(password='NewCredentialHash').where(m.User.user_id == product.admin.user_id).execute()
+    from app.modules.roxy_wi_tools import Tools
+    password = 'ChangedSyntheticPassword!'
+    m.User.update(password=Tools.get_hash(password)).where(m.User.user_id == product.admin.user_id).execute()
+    if service.security_provider():
+        assert product_client.get(URL).status_code == 401
+    logged_in = product_client.post('/login', json={'login': 'admin', 'pass': password})
+    assert logged_in.status_code == 200 and logged_in.json['status'] == 'done', logged_in.text
     listed = product_client.get(URL)
     assert listed.status_code == 200
     assert listed.json['tokens'][0]['available'] is False
@@ -406,12 +435,13 @@ def test_deleted_group_token_cannot_transfer_to_recreated_group_namespace(produc
 def test_replaced_account_during_accepted_proof_cannot_inherit_token_creation(product_client, product, monkeypatch):
     user_id = product.admin.user_id
     password_hash = m.User.get_by_id(user_id).password
-    def old_proof(login, password):
+    def replace():
         m.User.delete().where(m.User.user_id == user_id).execute()
         m.User.create(user_id=user_id, username='replacement-user', email='replacement-proof@example.test',
                       password=password_hash, role_id='1', group_id='1')
-    monkeypatch.setattr('app.modules.roxywi.auth.check_user_password', old_proof)
+    ran = simulate_change_after_proof(monkeypatch, replace)
     result = product_client.post(URL, json=body())
+    assert ran == [True]
     assert result.status_code == 403 and 'changed during authentication' in result.text
     assert m.PersonalAccessToken.select().count() == 0
 

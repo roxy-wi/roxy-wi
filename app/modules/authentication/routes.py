@@ -1,0 +1,192 @@
+"""Local factor routes: cookie management requires Flask-JWT CSRF validation."""
+from flask import Blueprint, request, jsonify, render_template, g
+from flask_jwt_extended import jwt_required, get_jwt
+
+from app.modules.authentication import security
+from app.modules.audit import events as audit_events, http as audit_http
+from app.modules.db import local_authentication as db
+from app.modules.roxywi import auth
+from app.modules.roxywi.exception import RoxywiPublicError
+
+bp = Blueprint('local_auth', __name__)
+
+
+@bp.app_context_processor
+def local_provider_availability():
+    import importlib.util
+    return {name + '_installed': importlib.util.find_spec('app.modules.authentication.' + provider) is not None
+            for name, provider in (('local_totp', 'totp'), ('local_passkeys', 'passkeys'))}
+
+
+def body():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise RoxywiPublicError('A JSON object is required')
+    return data
+
+
+def actor():
+    if 'Authorization' in request.headers:
+        raise RoxywiPublicError('Use the browser session without an Authorization header')
+    claims = get_jwt()
+    if claims.get('credential_type') == 'pat':
+        raise RoxywiPublicError('Interactive authentication is required')
+    return security.session_user(claims)
+
+
+@bp.errorhandler(RoxywiPublicError)
+def public_error(error):
+    return jsonify(status='failed', error=error.public_message), 400
+
+
+
+def audit_unavailable(_error):
+    response = jsonify(status='failed', error='Audit storage unavailable; please try again')
+    response.status_code = 503
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+bp.register_error_handler(audit_events.AuditStorageUnavailable, audit_unavailable)
+
+
+def finish_login(user, payload, channel, method):
+    params = dict(user=user.user_id, group=str(user.group_id), name=user.username,
+                  **(payload['_proof'] if '_proof' in payload else security.proof_from_challenge(payload, method)))
+    security.record(user.user_id, 'authentication.verified')
+    if channel == 'api':
+        return jsonify(access_token=auth.create_jwt_token(params))
+    return auth.do_login(params, payload.get('next'))
+
+
+@bp.post('/auth/login/complete')
+def login_complete():
+    data = body()
+    channel = data.get('channel', 'web')
+    if channel not in ('web', 'api'):
+        raise RoxywiPublicError('Invalid authentication request')
+    raw_token = data.get('challenge')
+    challenge_before = db.challenge(security.digest(raw_token)) if isinstance(raw_token, str) and len(raw_token) <= 256 else None
+    attempts_before = challenge_before.attempts if challenge_before else -1
+    verified_method = []
+    def verify(user, payload):
+        if payload.get('enrollment'):
+            return False
+        method = security.verify_factor_kind(user, data)
+        if method:
+            verified_method.append(method)
+        return bool(method)
+    with security.atomic():
+        result = security.consume_challenge(data.get('challenge'), 'login:' + channel,
+            binding=security.browser_binding() if channel == 'web' else '', verify=verify)
+        if result:
+            user, payload = result
+            if verified_method[0] == 'recovery':
+                security.revoke_sessions(user, 'authentication.recovery.used')
+            payload['_proof'] = security.login_proof(user, verified_method[0])
+            return finish_login(user, payload, channel, verified_method[0])
+    if not result:
+        token = data.get('challenge')
+        challenge = db.challenge(security.digest(token)) if isinstance(token, str) and len(token) <= 256 else None
+        if challenge and challenge.attempts > attempts_before and not challenge.used:
+            security.record(challenge.user_id, 'authentication.factor', 'denied',
+                            reason_code='invalid_factor', actor_verified=False)
+        return jsonify(status='failed', error='Invalid, expired or already used authentication code'), 401
+
+
+@bp.get('/security')
+@jwt_required(locations=['cookies'])
+def security_page():
+    from app.modules.roxywi.common import get_users_params, get_user_lang_for_flask
+    from flask import g
+    actor()
+    g.user_params = get_users_params()
+    return render_template('security.html', lang=get_user_lang_for_flask())
+
+
+@bp.get('/auth/security')
+@jwt_required(locations=['cookies'])
+def security_status():
+    user = actor()
+    rule = security.policy()
+    return jsonify(totp=any(p.__name__.endswith('.totp') and p.has_factor(user.user_id) for p in security.providers()),
+        factors=[p.__name__.split('.')[-1] for p in security.providers() if p.has_factor(user.user_id)], policy=rule.mode,
+        grace_until=rule.grace_until, admin=security.can_manage_policy(user),
+        enrollment_required=security.enrollment_required(user),
+        recovery_remaining=db.count_recovery(user.user_id))
+
+
+@bp.post('/auth/recovery-codes')
+@jwt_required(locations=['cookies'])
+def recovery_regenerate():
+    user, data = actor(), body()
+
+    def regenerate(verified_user):
+        if not security.has_factor(verified_user.user_id):
+            raise RoxywiPublicError('Configure an authentication factor first')
+        codes = security.recovery_codes(verified_user)
+        security.record(verified_user.user_id, 'authentication.recovery.regenerated')
+        return jsonify(recovery_codes=codes)
+
+    return sensitive_response(user, data, 'recovery.regenerate', regenerate)
+
+
+def sensitive_response(user, data, purpose, operation):
+    """Commit the one-use proof, operation and HTTP audit result together."""
+    response = None
+
+    def complete(verified_user):
+        nonlocal response
+        response = operation(verified_user)
+        response.headers['Cache-Control'] = 'no-store'
+        audit_http.record_result(response.status_code)
+
+    # The password check runs before taking the write lock. Only a verified
+    # challenge runs complete(), so rejected attempts still commit their counters.
+    security.require_sensitive_action(user, data, purpose, on_verified=complete)
+    g.local_credential_audit_committed = True
+    return response
+
+
+@bp.post('/auth/reauthenticate')
+@jwt_required(locations=['cookies'])
+def reauthenticate():
+    user, data = actor(), body()
+    purpose = data.get('purpose')
+    if purpose not in ('personal_token.create', 'totp.setup', 'totp.remove', 'recovery.regenerate',
+                       'policy.update', 'passkey.register', 'passkey.remove', 'passkeys.register', 'passkeys.remove'):
+        raise RoxywiPublicError('Unknown authentication purpose')
+
+    def issue_proof(verified_user):
+        token = security.issue_challenge(verified_user, 'reauth:' + purpose,
+                                         binding=security.session_binding(), ttl=120)
+        return jsonify(reauth_token=token)
+
+    return sensitive_response(user, data, 'reauthenticate:' + purpose, issue_proof)
+
+
+@bp.post('/auth/policy')
+@jwt_required(locations=['cookies'])
+def policy_update():
+    user, data = actor(), body()
+    if not security.can_manage_policy(user):
+        return jsonify(error='Forbidden'), 403
+    expected = security.expected_snapshot(user)
+    expected_epoch, expected_account = expected['auth_epoch'], expected['auth_account']
+
+    def apply_policy(verified_user):
+        mode = data.get('mode')
+        if mode not in ('off', 'admin', 'all'):
+            raise RoxywiPublicError('Invalid policy')
+        if mode != 'off' and not security.has_factor(verified_user.user_id):
+            raise RoxywiPublicError('Configure your own authentication factor before requiring MFA')
+        try:
+            days = int(data.get('grace_days', 7))
+        except (TypeError, ValueError):
+            raise RoxywiPublicError('Enrollment grace must be 1 to 30 days') from None
+        if not 1 <= days <= 30:
+            raise RoxywiPublicError('Enrollment grace must be 1 to 30 days')
+        security.update_policy(verified_user, expected_epoch, expected_account, mode, days)
+        return jsonify(status='done', reauthentication_required=True)
+
+    return sensitive_response(user, data, 'policy.update', apply_policy)

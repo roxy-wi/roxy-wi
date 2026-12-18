@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% import 'languages/'+lang|default('en')+'.html' as mfa_lang %}
+{% from 'languages/en.html' import local_mfa as mfa_en %}
+{% set mfa = mfa_lang.local_mfa|default(mfa_en) %}
+{% block title %}{{mfa.account_security}}{% endblock %}
+{% block h2 %}{{mfa.account_security}}{% endblock %}
+{% block content %}
+<link href="{{url_for('static', filename='css/security.css')}}" rel="stylesheet">
+<div class="account-security" id="account-security">
+  <p>{{mfa.account_intro}}</p>
+  <p role="status" id="security-feedback" aria-live="polite"></p>
+  {% include 'include/security_totp.html' ignore missing %}
+  {% if local_passkeys_installed %}
+  <section class="security-card"><h3>{{mfa.passkeys}}</h3><p>{{mfa.passkey_description}}</p>
+  <a class="ui-button ui-widget ui-corner-all" href="/security/passkeys">{{mfa.manage_passkeys}}</a></section>
+  {% endif %}
+  <section class="security-card"><h3>{{mfa.recovery_codes}}</h3>
+    <p>{{mfa.recovery_offline}}</p>
+    <p id="recovery-count"></p><button id="regenerate-recovery" type="button">{{mfa.regenerate}}</button>
+  </section>
+  <section class="security-card" id="security-policy" hidden><h3>{{mfa.local_policy}}</h3>
+    <p>{{mfa.policy_description}}</p>
+    <label for="mfa-policy">{{mfa.require_mfa}}</label><select id="mfa-policy" class="form-control">
+      <option value="off">{{mfa.optional}}</option><option value="admin">{{mfa.admins}}</option><option value="all">{{mfa.local_accounts}}</option>
+    </select>
+    <label for="mfa-grace">{{mfa.grace}}</label><input id="mfa-grace" type="number" min="1" max="30" value="7" class="form-control">
+    <button id="save-mfa-policy" type="button">{{mfa.save_policy}}</button>
+  </section>
+</div>
+{% endblock %}

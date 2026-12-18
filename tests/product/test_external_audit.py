@@ -296,7 +296,8 @@ def test_rotation_preserves_all_pinned_receiver_revisions(product, monkeypatch):
 
 
 def test_shared_adapter_is_optional_and_does_not_accept_uninstalled_profile_ids(product_client, product, monkeypatch):
-    monkeypatch.setattr(destinations.importlib.util, 'find_spec', lambda name: None)
+    # Only the audit adapter is optional in this test; leave JWT providers intact.
+    monkeypatch.setattr(destinations, 'importlib', SimpleNamespace(util=SimpleNamespace(find_spec=lambda name: None)))
     assert destinations.shared_profiles() is None
     data = body(profile_id=1, profile_revision=1)
     data.pop('connection')

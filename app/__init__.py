@@ -72,6 +72,8 @@ def initialize_database() -> None:
     if fresh_database:
         create_tables()
         default_values()
+        from app.modules.authentication.security import initialize_baseline
+        initialize_baseline()
         # create_tables() builds the current schema. Replaying historical
         # ALTER migrations on that schema would corrupt a fresh installation.
         mark_all_migrations_applied()
@@ -116,6 +118,10 @@ def _initialize_runtime() -> None:
     app.register_blueprint(change_bp, url_prefix='/changes')
     app.register_blueprint(health_bp)
     app.register_blueprint(insights_bp,url_prefix='/insights')
+    from app.modules.authentication.routes import bp as local_auth_bp
+    app.register_blueprint(local_auth_bp)
+    from app.modules.authentication.totp_routes import bp as local_totp_bp
+    app.register_blueprint(local_totp_bp)
 
     # Tests render the same navigation and pages as production.
     from app.routes.add import bp as add_bp
