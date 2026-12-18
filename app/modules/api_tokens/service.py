@@ -163,7 +163,12 @@ def create(data, user_id):
     expected_incarnation = sensitive_attempt(user_id, interactive=True)
     provider = security_provider()
     if provider:
-        provider.require_sensitive_action(user, data, purpose='personal_token.create')
+        try:
+            provider.require_sensitive_action(user, data, purpose='personal_token.create')
+        except RoxywiPermissionError:
+            raise
+        except RoxywiPublicError as error:
+            raise RoxywiPermissionError(error.public_message) from None
     else:
         from app.modules.roxywi.auth import check_user_password
         try:

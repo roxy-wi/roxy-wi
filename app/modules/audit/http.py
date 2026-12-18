@@ -40,6 +40,14 @@ def _personal_token_write():
     }
 
 
+def _local_credential_write():
+    return (request.endpoint, request.method) in {
+        ('local_auth.reauthenticate', 'POST'), ('local_totp.totp_setup', 'POST'),
+        ('local_totp.totp_remove', 'DELETE'), ('local_auth.policy_update', 'POST'),
+        ('local_totp.totp_confirm', 'POST'), ('local_auth.recovery_regenerate', 'POST'),
+    }
+
+
 def record_result(status):
     """Record the result with the original intent ID, optionally inside a domain transaction."""
     context = getattr(g, 'audit_context', None) if has_request_context() else None
@@ -77,7 +85,7 @@ def install(app):
         except Exception:
             logger.error('Audit storage unavailable before request execution')
             failed = jsonify(error='Audit storage unavailable; operation was not started')
-            if _personal_token_write():
+            if _personal_token_write() or _local_credential_write():
                 failed.headers['Cache-Control'] = 'no-store'
             return failed, 503
 
@@ -104,13 +112,15 @@ def install(app):
                 failed.status_code = 503
                 return failed
         context = getattr(g, 'audit_context', None)
-        if context and not (_personal_token_write() and getattr(g, 'personal_token_audit_committed', False)):
+        committed = (_personal_token_write() and getattr(g, 'personal_token_audit_committed', False)
+                     or _local_credential_write() and getattr(g, 'local_credential_audit_committed', False))
+        if context and not committed:
             details = context[2]
             try:
                 record_result(response.status_code)
             except Exception:
                 logger.error('Audit request result could not be recorded', request_id=details['request_id'])
-                if _personal_token_write() and response.status_code >= 400:
+                if (_personal_token_write() or _local_credential_write()) and response.status_code >= 400:
                     # Credential writes already rolled back; preserve the accurate error.
                     return response
                 failed = jsonify(error='Audit result recording failed; the operation may have completed',

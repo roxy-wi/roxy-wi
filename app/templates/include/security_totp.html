@@ -1,0 +1,15 @@
+{% from 'languages/en.html' import local_mfa as mfa_en %}
+{% set mfa = lang.local_mfa|default(mfa_en) %}
+<section class="security-card"><h3>{{mfa.authenticator}}</h3>
+<p>{{mfa.authenticator_intro}}</p>
+<p id="totp-status">{{mfa.loading}}</p>
+<button id="setup-totp" type="button">{{mfa.setup}}</button>
+<button id="remove-totp" type="button" hidden>{{mfa.remove}}</button>
+<div id="totp-setup" hidden>
+  <p>{{mfa.setup_description}}</p>
+  <img id="totp-qr" alt="{{mfa.qr}}" width="220" height="220">
+  <label for="totp-secret">{{mfa.setup_key}}</label><input id="totp-secret" readonly class="form-control" autocomplete="off">
+  <form id="totp-confirm-form"><label for="totp-confirm-code">{{mfa.verification_code}}</label>
+  <input id="totp-confirm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required class="form-control">
+  <button type="submit">{{mfa.confirm}}</button><button id="cancel-totp" type="button">{{mfa.cancel_setup}}</button></form>
+</div></section>
