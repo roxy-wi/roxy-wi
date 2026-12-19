@@ -52,3 +52,41 @@ def test_global_receiver_pins_and_releases_a_shared_profile_on_each_database():
         destinations.delete(receiver['id'], expected_revision=1, **actor)
         connection_profiles.delete(profile['id'], revision=1, **actor)
         transaction.rollback()
+
+
+@pytest.mark.parametrize('global_receiver', [False, True])
+def test_profile_refactor_preserves_pinned_audit_work_and_restricts_profile_delete(global_receiver):
+    from app.modules.audit import events
+    from app.modules.db.db_model import AuditDelivery, ConnectionProfileUse
+
+    database = AuditDestination._meta.database
+    with database.atomic() as transaction:
+        group = Groups.create(name=f'audit-pins-{uuid4().hex}').group_id
+        actor = dict(group_id=group, role=1, actor_id=1)
+        scope = 0 if global_receiver else group
+        data = dict(name=f'profile-{uuid4().hex}', group_id=scope, transport='https', auth='none',
+                    url='https://original.example.test/events')
+        profile = connection_profiles.save(data, **actor)
+        config = dict(name=f'receiver-{uuid4().hex}', group_id=scope, enabled=True,
+                      profile_id=profile['id'], profile_revision=1, events=['test.pinned'])
+        receiver = destinations.save(config, **actor)
+        pinned = destinations.revision(AuditDestination.get_by_id(receiver['id']))
+        event_id = events.record('test.pinned', 'succeeded', user_id=1, group_id=group)
+        queued = AuditDelivery.get(AuditDelivery.event_id == event_id)
+        assert queued.destination_revision_id == pinned.id
+        assert destinations.resolve_revision(pinned).settings['url'] == data['url']
+
+        updated = connection_profiles.save({**data, 'revision': 1, 'enabled': False,
+                                            'url': 'https://updated.example.test/events'},
+                                           profile_id=profile['id'], **actor)
+        destinations.save({**config, 'revision': 1, 'enabled': False}, destination_id=receiver['id'], **actor)
+        disabled = destinations.revision(AuditDestination.get_by_id(receiver['id']))
+        assert (disabled.profile_id, disabled.profile_revision) == (profile['id'], 1)
+        assert disabled.settings == pinned.settings
+        assert disabled.credentials_encrypted == pinned.credentials_encrypted
+        assert AuditDelivery.get_by_id(queued.id).destination_revision_id == pinned.id
+        uses = ConnectionProfileUse.select().where(ConnectionProfileUse.profile_id == profile['id'])
+        assert uses.count() == (0 if global_receiver else 2)
+        with pytest.raises(RoxywiConflictError, match='in use'):
+            connection_profiles.delete(profile['id'], revision=updated['revision'], **actor)
+        transaction.rollback()
