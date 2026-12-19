@@ -72,7 +72,8 @@ def check_server(server_id):
         server = server_sql.get_server(server_id)
     except Exception as e:
         return roxywi_common.handler_exceptions_for_json_data(e)
-    result = server_mod.server_is_up(server.ip)
+    ssh_port = None if server.type_ip else server.port
+    result = server_mod.server_is_up(server.ip, ssh_port)
     status = {
         "status": result,
         'name': server.hostname,

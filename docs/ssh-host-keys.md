@@ -23,6 +23,13 @@ and cannot be reused by another user or with changed server details.
 Virtual IP entries do not perform SSH discovery. Changing an entry to a physical
 server, or changing its SSH address or port, requires confirmation before saving.
 
+## Server list reachability
+
+In **Administration → Servers**, the status indicator for a physical server
+checks whether Roxy-WI can open a TCP connection to its configured SSH port.
+It does not authenticate or verify the host key. Virtual IP entries still use
+ICMP because they do not have a managed SSH endpoint.
+
 ## Existing servers and key replacement
 
 Previously trusted entries in the application's SSH `known_hosts` file remain
