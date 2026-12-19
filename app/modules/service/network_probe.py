@@ -27,7 +27,7 @@ print(json.dumps(values))
 '''
 
 
-def resolve(host):
+def resolve(host, *, deadline=None):
     try:return [address(host)]
     except ValueError:
         # A numerical blocked address must not be passed to a second resolver.
@@ -35,7 +35,15 @@ def resolve(host):
         except ValueError:pass
         else:raise
     if not isinstance(host,str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}',host):raise ValueError('Invalid DNS name')
-    result=subprocess.run([sys.executable,'-c',DNS_CODE,host],capture_output=True,text=True,timeout=6,check=True)
+    timeout = 6 if deadline is None else min(6, deadline - time.monotonic())
+    if timeout <= 0:
+        raise TimeoutError('DNS resolution deadline reached')
+    try:
+        result=subprocess.run([sys.executable,'-c',DNS_CODE,host],capture_output=True,text=True,timeout=timeout,check=True)
+    except subprocess.TimeoutExpired as error:
+        if deadline is None:
+            raise
+        raise TimeoutError('DNS resolution deadline reached') from error
     if len(result.stdout)>8192:raise ValueError('DNS response is too large')
     values=json.loads(result.stdout)
     if not isinstance(values,list) or not 1<=len(values)<=16:raise ValueError('DNS did not return a bounded address set')
