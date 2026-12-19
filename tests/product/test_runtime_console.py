@@ -18,7 +18,8 @@ def runtime_host(monkeypatch, product):
     calls = []
     replies = {'help': HELP, 'show stat': stats_csv(), 'show servers state': STATE}
 
-    def run(remote, argv, *, data, timeout):
+    def run(remote, argv, *, data, timeout, sudo):
+        assert sudo is True
         assert remote.server.server_id == product.server.server_id
         calls.append((argv, data))
         assert argv[:2] == ['socat', 'stdio']

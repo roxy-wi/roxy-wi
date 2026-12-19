@@ -4,16 +4,24 @@ from app.modules.db import service as service_sql, sql
 from app.modules.db.db_model import Server
 
 
-def runtime(server_id, service):
+def settings_snapshot(server_id, service):
+    return {row.setting: row.value for row in service_sql.select_service_settings(server_id, service)}
+
+
+def runtime(server_id, service, *, settings=None):
+    if settings is None:
+        settings = settings_snapshot(server_id, service)
+
     # Missing settings retain the existing rootful Docker behavior.
     def setting(key, default):
-        value = service_sql.select_service_setting(server_id, service, 'container_' + key)
+        value = settings.get('container_' + key)
         return default if value in (None, '', '0') else value
     return containers.validate(dict(engine=setting('engine', 'docker'), owner=setting('owner', 'root'), unit=setting('unit', '')))
 
 
-def name(server_id, service):
-    value = service_sql.select_service_setting(server_id, service, 'container_name')
+def name(server_id, service, *, settings=None):
+    value = (service_sql.select_service_setting(server_id, service, 'container_name')
+             if settings is None else settings.get('container_name'))
     if value in (None, '', '0'):
         value = sql.get_setting(service + '_container_name', group_id=Server.get_by_id(server_id).group_id)
     return containers.name(value)

@@ -12,6 +12,23 @@
     </tr>
     {% endfor %}
 </table>
+{% if service == 'haproxy' and g.user_params['role']|int <= 2 %}
+<div class="change-advanced-grid" data-stats-settings>
+    <div class="rw-form-field">
+        <label for="haproxy-stats-transport">{{lang.haproxy_stats.stats_method}}</label>
+        <select id="haproxy-stats-transport" name="stats_transport" class="form-control">
+            <option value="tcp">TCP</option>
+            <option value="ssh" {{'selected' if settings.get('stats_transport') == 'ssh' else ''}}>SSH</option>
+        </select>
+    </div>
+    <div class="rw-form-field">
+        <label for="haproxy-stats-socket">{{lang.haproxy_stats.stats_socket_path}}</label>
+        <input id="haproxy-stats-socket" name="stats_socket" class="form-control"
+               maxlength="107" value="{{settings.stats_socket}}">
+    </div>
+</div>
+<p class="rw-form-help">{{lang.haproxy_stats.stats_ssh_help}}</p>
+{% endif %}
 <fieldset {{'disabled' if g.user_params['role']|int > 2 else ''}}><legend>Container identity (server administrator)</legend>
 <div class="change-advanced-grid" data-container-settings>
     <div class="rw-form-field"><label for="{{service}}-container-engine">Container engine</label><select name="container_engine" id="{{service}}-container-engine"><option value="docker" {{'selected' if settings.get('container_engine') == 'docker' else ''}}>Docker</option><option value="podman" {{'selected' if settings.get('container_engine') == 'podman' else ''}}>Podman</option></select></div>

@@ -121,8 +121,17 @@ def show_overview(serv) -> str:
 
 
 def show_haproxy_binout(server_ip: str) -> str:
+    server = roxywi_common.require_server_access(server_ip)
     port = sql.get_setting('haproxy_sock_port')
-    response = managed_runtime.execute_runtime_command(server_ip, int(port), 'show stat')
+    try:
+        response = managed_runtime.execute_runtime_command(server_ip, int(port), 'show stat')
+    except OSError:
+        # Keep the independent TCP widget honest without rerouting its query.
+        if (service_sql.select_service_setting(server.server_id, 'haproxy', 'stats_transport') != 'ssh'
+                or service_sql.select_service_setting(server.server_id, 'haproxy', 'dockerized') == '1'):
+            raise
+        return render_template('ajax/traffic_counters_unavailable.html',
+                               lang=roxywi_common.get_user_lang_for_flask())
     rows = list(csv.DictReader(io.StringIO(response.lstrip('# '))))
     bin_bout = [str(sum(int(row.get(field) or 0) for row in rows)) for field in ('bin','bout','scur','stot')]
     lang = roxywi_common.get_user_lang_for_flask()
