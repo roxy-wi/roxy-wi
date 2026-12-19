@@ -8,7 +8,9 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.common.time import utc_iso, utc_now
+from app.modules.connectors import certificates as connectors
 from app.modules.connectors.certificates import provider, validate_settings
+from app.modules.integrations import profile_https
 from app.modules.db.db_model import CertificateSource, InstallationTasks
 from app.modules.db import user as user_sql
 from app.modules.operations.queue import serialize_operation_payload, deserialize_operation_payload, renew_operation_lease
@@ -24,6 +26,7 @@ class SourceRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     provider: str = Field(default='certwarden', pattern=r'^[a-z][a-z0-9_-]{0,31}$')
     settings: dict
+    profile: profile_https.ProfileRef | None = None
     server_id: int = Field(gt=0)
     cluster_id: int | None = Field(default=None, gt=0)
     pem_name: str = Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,120}\.pem$')
@@ -108,14 +111,20 @@ def save(body, group_id, user_id, source_id=None):
     with transaction():
         row = locked(CertificateSource, (CertificateSource.id == source_id) &
                      (CertificateSource.group_id == group_id)) if source_id is not None else None
+        previous = {}
         if row:
             editable(row)
             if expected_revision != row.revision:
                 raise RoxywiConflictError('Certificate source changed; reload it before saving')
             previous = configuration(row)
-            if previous['provider'] == data['provider']:
+            if previous['provider'] == data['provider'] and not (data['profile'] or previous.get('profile')):
                 data['settings'] = {**previous['settings'], **data['settings']}
-        data['settings'] = validate_settings(data['provider'], data['settings'])
+        if data['profile']:
+            if data['provider'] != 'certwarden':
+                raise RoxywiValidationError('Select CertWarden for an HTTPS profile')
+            data['settings'] = connectors.CertWardenTarget.model_validate(data['settings']).model_dump()
+        else:
+            data['settings'] = validate_settings(data['provider'], data['settings'])
         checked = targets(data, group_id, user_id)
         ids = {s.server_id for s in checked}
         check_ownership(ids, data['pem_name'], group_id, source_id=row.id if row else None)
@@ -130,7 +139,16 @@ def save(body, group_id, user_id, source_id=None):
             row.save()
         else:
             row = CertificateSource.create(**fields)
+        if data['profile']:
+            connection = profile_https.bind(data['profile'], data['settings']['url'], group_id, 'certificate-source', row.id)
+            connectors.validate_profile(data['settings'], connection)
+        else:
+            profile_https.release(previous.get('profile'), group_id, 'certificate-source', row.id)
         return row
+
+
+def release_profile(row):
+    profile_https.release(configuration(row).get('profile'), row.group_id, 'certificate-source', row.id)
 
 
 def enqueue(row, user_id, *, check=False, recover=False):
@@ -273,7 +291,11 @@ def execute_source(task):
             if payload.get('recover'):
                 recover_deployment(row, task, renew)
             else:
-                pem = provider(data['provider']).fetch(data['settings'])
+                if data.get('profile'):
+                    connection = profile_https.resolve(data['profile'], data['settings']['url'], row.group_id)
+                    pem = connectors.fetch_profile(data['settings'], connection)
+                else:
+                    pem = provider(data['provider']).fetch(data['settings'])
                 bundle, metadata = certificates.inspect_pem(pem, domains=data['domains'])
                 if payload['check']:
                     row.status = 'checked'
