@@ -53,13 +53,27 @@
         }
         form.elements.profile_id.value = [...form.elements.profile_id.options].some(option =>
             option.value === String(selected)) ? selected : '';
+        updateMode();
         refreshWidgets();
     }
     form.elements.group_id.addEventListener('change', () => updateProfileChoices());
     $(form.elements.group_id).on('selectmenuchange', () => updateProfileChoices());
+    function updateMode() {
+        const bound = Boolean(form.elements.profile_id.value);
+        for (const key of fields.slice(2)) {
+            form.elements[key].closest('label').hidden = bound;
+            form.elements[key].disabled = bound;
+        }
+        form.querySelector('fieldset').hidden = bound;
+        form.querySelector('fieldset').disabled = bound;
+        refreshWidgets();
+    }
+    $(form.elements.profile_id).on('change selectmenuchange', updateMode);
     function reset() {
         form.reset();
         pinnedProfile = null;
+        form.elements.profile_id.value = '';
+        updateMode();
         form.elements.id.value = '';
         form.elements.revision.value = '';
         form.elements.group_id.disabled = false;

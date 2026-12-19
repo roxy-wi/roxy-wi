@@ -18,3 +18,5 @@
 
 .audit-receivers-page [hidden] { display: none !important; }
 .audit-receivers-page h3 { background: transparent; color: inherit; border-bottom: 1px solid #888; }
+
+#audit-receiver-form [hidden] { display: none !important; }

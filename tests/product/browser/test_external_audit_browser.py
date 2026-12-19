@@ -156,3 +156,31 @@ def test_global_receiver_selects_only_globally_shared_profiles(logged_in, produc
         form.get_by_role('button', name='Save', exact=True).click()
     assert adopted.value.post_data_json['profile_revision'] == 2
     expect(page.locator('#audit-receiver-status')).to_have_text('Audit receiver saved.')
+
+
+def test_choose_pinned_syslog_profile(logged_in, product_url):
+    page = logged_in
+    page.goto(product_url + '/admin/connections')
+    page.locator('#connection-profile-new').click()
+    editor = page.locator('#connection-profile-form')
+    editor.locator('[name=name]').fill('Syslog')
+    editor.locator('[name=host]').fill('syslog.example.test')
+    with page.expect_response(lambda r: r.url.endswith('/connection-profiles') and r.request.method == 'POST') as saved:
+        editor.locator('[type=submit]').click()
+    assert saved.value.status == 201
+    ref = str(saved.value.json()['id']) + ':1'
+    page.goto(product_url + '/admin/audit')
+    page.locator('#audit-receiver-new').click()
+    form = page.locator('#audit-receiver-form')
+    form.locator('[name=name]').fill('Shared syslog')
+    expect(form.locator(f'option[value="{ref}"]')).to_have_count(1)
+    choose(page, 'profile_id', ref, 'Syslog (r1)')
+    expect(form.locator('[name=host]')).to_be_hidden()
+    expect(form.locator('fieldset')).to_be_hidden()
+    if os.environ.get('ROXYWI_CAPTURE_NATIVE'):
+        page.wait_for_timeout(1200)
+        form.screenshot(path=str(Path(os.environ['ROXYWI_CAPTURE_NATIVE']) / 'pinned-audit.png'))
+    with page.expect_response(lambda r: r.url.endswith('/audit-receivers') and r.request.method == 'POST') as sent:
+        form.locator('[type=submit]').click()
+    assert sent.value.status == 201
+    assert sent.value.json()['profile_revision'] == 1
