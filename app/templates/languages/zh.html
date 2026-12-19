@@ -2227,6 +2227,12 @@
 } %}
 
 {% set connection_profiles = {
+    "integration": "集成",
+    "generic": "通用",
+    "assignments": "集成设置",
+    "assignment_help": "为每项集成选择版本。解除关联后将重新使用已保留的本地设置。",
+    "local_settings": "使用本地设置",
+    "missing_revision": "已保存的版本不可用。请选择连接。",
     "title": "连接配置",
     "intro": "在集成中重复使用命名连接及其凭据。默认启用 TLS。",
     "new": "新建连接配置",
@@ -2265,7 +2271,31 @@
     "checking": "正在检查连接…",
     "saved": "连接配置已保存。",
     "removed": "连接配置已删除。",
-    "failed": "请求失败。"
+    "failed": "请求失败。",
+    "messages": {
+        "invalid_profile": "请检查目标、传输方式和凭据。",
+        "identity_changed": "更改目标前，请重新输入或清除凭据。",
+        "tls_required": "切换到明文传输前请清除 TLS 凭据。",
+        "key_pair_required": "请同时提供客户端证书和私钥。",
+        "password_required": "请输入密码。",
+        "token_required": "请输入令牌或 API 密钥。",
+        "clear_credentials": "更改身份验证方式前，请清除已保存的凭据。",
+        "invalid_tls": "请检查 CA、客户端证书和私钥。",
+        "not_found": "未找到连接配置。",
+        "forbidden": "您无权管理此连接配置。",
+        "missing_group": "未找到组。",
+        "immutable_group": "如需更改组，请新建配置。",
+        "stale_revision": "配置已更改。请重新加载页面后重试。",
+        "duplicate_name": "已存在同名配置。",
+        "disabled": "此连接配置已停用。",
+        "in_use": "此配置正在使用中。您可以将其停用。",
+        "revision_required": "请提供当前配置版本。",
+        "check_unverified": "无法验证 UDP 送达情况。未发送数据报。",
+        "check_connected": "连接已建立。未发送应用数据。",
+        "check_accepted": "接收端已接受 HEAD 请求。",
+        "check_rejected": "接收端未接受 HEAD 请求。",
+        "check_failed": "连接失败。请检查目标、TLS 和凭据。"
+    }
 } %}
 
 {% set external_audit = {
