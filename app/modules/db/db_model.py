@@ -121,6 +121,7 @@ class Server(BaseModel):
     registration_key = CharField(max_length=32, default=lambda: uuid4().hex, unique=True)
     ssh_host_key = TextField(null=True)
     corosync = IntegerField(default=0, constraints=[SQL('DEFAULT 0')])
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'servers'
@@ -140,6 +141,7 @@ class Telegram(BaseModel):
     token = CharField()
     chanel_name = CharField()
     group_id = IntegerField()
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'telegram'
@@ -150,6 +152,7 @@ class Slack(BaseModel):
     token = CharField()
     chanel_name = CharField()
     group_id = IntegerField()
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'slack'
@@ -160,6 +163,7 @@ class MM(BaseModel):
     token = CharField()
     chanel_name = CharField()
     group_id = IntegerField()
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'mattermost'
@@ -170,6 +174,7 @@ class PD(BaseModel):
     token = CharField()
     chanel_name = CharField()
     group_id = IntegerField()
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'pd'
@@ -242,6 +247,7 @@ class OidcProvider(BaseModel):
 
     created_at = DateTimeField(default=datetime.now)
     updated_at = DateTimeField(default=datetime.now)
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'oidc_providers'
@@ -317,6 +323,7 @@ class Backup(BaseModel):
     time = CharField()
     cred_id = IntegerField()
     description = CharField(null=True)
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'backups'
@@ -331,6 +338,7 @@ class S3Backup(BaseModel):
     access_key = CharField()
     time = CharField()
     description = CharField(null=True)
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 's3_backups'
@@ -1006,6 +1014,7 @@ class GitSetting(BaseModel):
     branch = CharField(null=True)
     cred_id = IntegerField()
     description = CharField(null=True)
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'git_setting'
@@ -1249,6 +1258,7 @@ class LetsEncryptDnsProfile(BaseModel):
     credentials = TextField()
     propagation_seconds = IntegerField(default=60)
     revision = IntegerField(default=1)
+    profile_identity = CharField(max_length=32, null=True, default=lambda: uuid4().hex)
 
     class Meta:
         table_name = 'lets_encrypt_dns_profiles'
@@ -1494,6 +1504,8 @@ class ConnectionProfileUse(BaseModel):
     profile_id = IntegerField(index=True)
     consumer = CharField(max_length=64)
     consumer_id = CharField(max_length=128)
+    assignment_id = CharField(max_length=32, null=True)
+    pinned_revision = IntegerField(null=True)
 
     class Meta:
         table_name = 'connection_profile_uses'
