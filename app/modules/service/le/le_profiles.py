@@ -31,7 +31,13 @@ def resolve(data, group_id):
             profile = locked(LetsEncryptDnsProfile, LetsEncryptDnsProfile.id == profile.id)
         if profile.provider != data['type']:
             raise RoxywiValidationError('DNS profile provider does not match the certificate')
-        data.update(deserialize_operation_payload(profile.credentials))
+        from app.modules.integrations.provider_profiles import active
+        connection = active(profile.provider, profile.group_id, profile.id)
+        if connection:
+            data.update(api_token=connection.credentials['token'],
+                        api_key=connection.settings['username'] or None)
+        else:
+            data.update(deserialize_operation_payload(profile.credentials))
         data.update(propagation_seconds=profile.propagation_seconds, profile_revision=profile.revision)
     return data
 
@@ -80,4 +86,6 @@ def delete(profile_id, group_id):
             pending = deserialize_operation_payload(state.pending_config) if state.pending_config else {}
             if state.dns_profile_id == row.id or pending.get('dns_profile_id') == row.id:
                 raise RoxywiConflictError('DNS profile is used by a certificate; detach it before deleting')
+        from app.modules.integrations.provider_profiles import release
+        release(row.provider, row.group_id, row.id)
         row.delete_instance()
