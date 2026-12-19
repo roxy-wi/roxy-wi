@@ -474,7 +474,8 @@ def list_webhooks():
             change_automation.serialize_webhook(webhook)
             for webhook in change_sql.list_webhooks(g.user_params['group_id'])
         ]
-        return jsonify({'status': 'success', 'data': data})
+        profiles = change_automation.profile_https.choices(g.user_params['group_id'])
+        return jsonify(status='success', data=data, profiles=profiles)
     except Exception as exc:
         return _error_response(exc)
 

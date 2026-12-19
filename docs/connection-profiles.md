@@ -65,6 +65,10 @@ deletion, checks visibility/enabled state and returns the selected revision.
 Use the consuming group even for a shared profile. The combination of group,
 consumer and consumer ID identifies one reference. Rebinding only moves that
 reference. Release references before retiring their group.
+Call `unbind_use(profile_id, group_id, consumer=..., consumer_id=...)` inside
+the transaction removing the consumer. It returns true when the expected
+reference was removed and false on a retry or after a rebind. It also works
+on disabled profiles. A rollback restores the reference.
 Do not grant callers a public endpoint that simply exposes `resolve()`.
 
 An integration must choose explicitly how queued work uses revisions. Updating
@@ -138,3 +142,48 @@ database. The application initializes the schema at test startup.
 ```sh
 ROXYWI_DATABASE_ENGINE=mysql python -m pytest tests/integration/test_connection_profile_storage.py -q
 ```
+
+## Localized feedback
+
+Use the stable JSON `code` for profile errors and checks. For example, a
+conflicting edit returns HTTP 409 with `stale_revision`. Checks return
+`check_connected`, `check_unverified`, `check_accepted`, `check_rejected` or
+`check_failed`. HTTPS responses also include the numeric `http_status`.
+Legacy `status`, `error` and `detail` fields remain available. The UI looks up
+the code in the active locale and uses a translated fallback for unknown codes.
+
+## HTTPS consumers
+
+A consumer stores the pair `profile_id` and `revision` and the exact reviewed
+URL. Its own transaction must wrap the consumer save and `profile_https.bind`.
+The worker resolves the pinned revision for the consuming group and enforces
+the destination policy on every address before sending a request. Disabling
+the profile stops future resolutions. The selector requires a deliberate
+choice if its saved revision is no longer offered. Local settings stay available.
+
+See [native integration settings](provider-profiles.md) for provider-specific credentials and revision selection.
+
+For a retryable release, retain the opaque `assignment_id` returned by
+`bind_use()` and pass it to `unbind_use()`. The assignment identity is
+distinct from the profile's revision and changes when the target is reassigned.
+Omitting it is for immediate cleanup inside the owning write transaction only.
+
+## Change Center webhooks
+
+Select an HTTPS profile in the webhook editor to pin its URL, TLS settings
+and authentication. API clients supply the exact URL and a `profile` object
+with `profile_id` and `revision`. Omit that field on an update to retain the
+binding or send null to switch to local settings. Profile mode requires TLS
+verification. The webhook signing secret remains separate.
+
+Queued deliveries keep the selected binding. Profile edits do not change
+the pinned revision. If the webhook switches profiles or detaches, deliveries
+queued under its previous binding fail without contacting the new receiver.
+A disabled profile also blocks delivery. Review stale deliveries and queue a
+new event when appropriate. The outbox metadata is excluded from the signed
+event body.
+
+The additive migration creates a nullable `profile_binding` column. Existing
+webhooks keep their local settings. Upgrade the scheduler and web processes
+together before selecting profiles. Drain pending deliveries and detach
+profiles before reverting to a release without profile support.

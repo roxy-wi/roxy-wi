@@ -40,6 +40,7 @@ def test_create_edit_and_pin_revision_without_exposing_credentials(product_clien
 
     stale = product_client.put(f'{URL}/{row.id}', json=body(revision=1))
     assert stale.status_code == 409
+    assert stale.json['code'] == 'stale_revision'
     assert profiles.resolve(row.id, 1).revision == 2
 
 
@@ -102,14 +103,25 @@ def test_invalid_input_never_echoes_secret_values(product_client, product, chang
 @pytest.mark.parametrize('locale', ['en', 'ru', 'fr', 'es-ES', 'pt-br', 'zh'])
 def test_profile_page_and_test_result_are_safe(product_client, product, monkeypatch, locale):
     product_client.set_cookie('lang', locale)
-    assert product_client.get('/admin/connections').status_code == 200
+    import re
+    page = product_client.get('/admin/connections')
+    assert page.status_code == 200
+    labels = json.loads(re.search(r'id="connection-profile-translations"[^>]*>(.*?)</script>', page.text, re.S)[1])
+    assert set(labels['messages']) == {
+        'not_found', 'forbidden', 'invalid_profile', 'missing_group', 'immutable_group',
+        'stale_revision', 'duplicate_name', 'disabled', 'in_use', 'revision_required',
+        'identity_changed', 'tls_required', 'key_pair_required', 'password_required',
+        'token_required', 'clear_credentials', 'invalid_tls', 'check_unverified',
+        'check_connected', 'check_accepted', 'check_rejected', 'check_failed',
+    }
+    assert product_client.post(URL, json=body(secrets={})).json['code'] == 'password_required'
     created = product_client.post(URL, json=body()).json
     seen = []
     monkeypatch.setattr('app.routes.admin.connection_profiles.check_connection',
                         lambda value: seen.append(value) or {'status': 'connected'})
     response = product_client.post(f'{URL}/{created["id"]}/test', json={})
     assert response.status_code == 200
-    assert response.json == {'status': 'connected'}
+    assert response.json == {'status': 'connected', 'code': 'check_connected'}
     assert seen[0].credentials['password'] == '  keep this exact password  '
     assert 'keep this' not in response.text
 
@@ -121,6 +133,7 @@ def test_udp_check_does_not_claim_delivery_or_send_an_unrequested_datagram(produ
     monkeypatch.setattr(transport.socket, 'socket', lambda *a: pytest.fail('UDP connection probe sent data'))
     result = product_client.post(f'{URL}/{response.json["id"]}/test', json={})
     assert result.json['status'] == 'unverified'
+    assert result.json['code'] == 'check_unverified'
 
 
 def test_metadata_and_mixed_dns_answers_are_rejected_before_connecting(monkeypatch):
@@ -170,6 +183,7 @@ def test_hidden_credentials_cannot_be_retargeted_without_reentry(product_client,
     created = product_client.post(URL, json=body()).json
     result = product_client.put(f'{URL}/{created["id"]}', json=body(revision=1, secrets={}, **changes))
     assert result.status_code == 400 and 'Re-enter or clear' in result.text
+    assert result.json['code'] == 'identity_changed'
     assert 'keep this exact password' not in result.text
     assert profiles.resolve(created['id'], 1).revision == 1
     accepted = product_client.put(f'{URL}/{created["id"]}', json=body(
@@ -304,3 +318,78 @@ def test_consumer_identity_includes_consuming_group(product_client, product, sha
     protected(second, 2)
     protected(other, 1)
     assert product_client.delete(f'{URL}/{first["id"]}', json={'revision': 1}).status_code == 200
+
+
+def test_unbind_is_scoped_retryable_and_preserves_a_rebind(product_client, product):
+    first = product_client.post(URL, json=body(group_id=0)).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='audit', consumer_id='dest')
+    profiles.bind_use(first, 1, **key)
+    profiles.bind_use(first, 2, **key)
+    profiles.bind_use(second, 1, **key)
+    assert not profiles.unbind_use(first, 1, **key)
+    for target in (first, second):
+        assert product_client.delete(f'{URL}/{target}', json={'revision': 1}).status_code == 409
+    assert profiles.unbind_use(first, 2, **key)
+    assert not profiles.unbind_use(first, 2, **key)
+    assert product_client.delete(f'{URL}/{first}', json={'revision': 1}).status_code == 200
+    assert not profiles.unbind_use(first, 2, **key)
+    assert profiles.unbind_use(second, 1, **key)
+
+
+def test_unbind_disabled_profile_participates_in_consumer_transaction(product_client, product):
+    ident = product_client.post(URL, json=body()).json['id']
+    key = dict(consumer='feed', consumer_id=42)
+    profiles.bind_use(ident, 1, **key)
+    assert product_client.put(f'{URL}/{ident}', json=body(revision=1, enabled=False)).status_code == 200
+    with product.db.atomic() as tx:
+        assert profiles.unbind_use(ident, 1, **key)
+        tx.rollback()
+    assert product_client.delete(f'{URL}/{ident}', json={'revision': 2}).status_code == 409
+    assert profiles.unbind_use(ident, 1, **key)
+    assert product_client.delete(f'{URL}/{ident}', json={'revision': 2}).status_code == 200
+
+
+def test_profile_error_and_failed_check_codes(product_client, product, monkeypatch):
+    created = product_client.post(URL, json=body()).json
+    endpoint = f'{URL}/{created["id"]}'
+    assert product_client.post(URL, json=body()).json['code'] == 'duplicate_name'
+    assert product_client.delete(endpoint, json={}).json['code'] == 'revision_required'
+    assert product_client.post(URL, json={}).json['code'] == 'invalid_profile'
+
+    def fail(_):
+        raise OSError('private diagnostic')
+
+    monkeypatch.setattr('app.routes.admin.connection_profiles.check_connection', fail)
+    result = product_client.post(endpoint + '/test', json={})
+    assert result.json['code'] == 'check_failed'
+    assert 'private diagnostic' not in result.text
+
+
+def test_current_assignment_identity_tracks_target_and_can_release(product_client, product):
+    first = product_client.post(URL, json=body(name='First')).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='feed', consumer_id='synthetic-key')
+    first_binding = profiles.bind_use(first, 1, **key)
+    assert profiles.bind_use(first, 1, **key).assignment_id == first_binding.assignment_id
+    second_binding = profiles.bind_use(second, 1, **key)
+    assert second_binding.assignment_id != first_binding.assignment_id
+    assert profiles.unbind_use(second, 1, assignment_id=second_binding.assignment_id, **key)
+
+
+def test_delayed_release_cannot_remove_a_return_to_the_same_revision(product_client):
+    first = product_client.post(URL, json=body(name='First')).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='feed', consumer_id='daily')
+    original = profiles.bind_use(first, 1, **key)
+    assert profiles.unbind_use(first, 1, assignment_id=original.assignment_id, **key)
+    profiles.bind_use(second, 1, **key)
+    current = profiles.bind_use(first, 1, **key)
+    assert current.revision == original.revision
+    assert current.assignment_id != original.assignment_id
+
+    assert profiles.unbind_use(first, 1, assignment_id=original.assignment_id, **key) is False
+    endpoint = f'{URL}/{first}'
+    assert product_client.delete(endpoint, json={'revision': current.revision}).status_code == 409
+    assert profiles.unbind_use(first, 1, assignment_id=current.assignment_id, **key)
+    assert product_client.delete(endpoint, json={'revision': current.revision}).status_code == 200
