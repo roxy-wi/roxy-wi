@@ -152,3 +152,16 @@ persistent-file state were checked. The lab used deliberately disposable rules.
 The external entitlement adapter was used exclusively for testing PRs #443–#452;
 authentication, source authorization and independent approvals remained real.
 It is absent from the commits and does not qualify the real subscription service.
+
+## Optional HTTPS connection profile
+
+Choose an enabled [connection profile](connection-profiles.md) in the feed
+editor to use its exact URL, TLS trust and authentication. Existing feeds
+default to local settings. The feed stores only the profile ID and revision
+along with its reviewed source, targets and download policy. All DNS answers
+still pass the feed's address checks. Limits and normalization apply as usual.
+
+Changing the profile does not redirect an approved feed. Select the new
+revision, save and approve the source again. Disabling a profile blocks future
+fetches without falling back to local settings. Switching back to local
+settings or deleting the feed releases its reference.
