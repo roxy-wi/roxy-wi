@@ -1494,6 +1494,7 @@ class ConnectionProfileUse(BaseModel):
     profile_id = IntegerField(index=True)
     consumer = CharField(max_length=64)
     consumer_id = CharField(max_length=128)
+    assignment_id = CharField(max_length=32, null=True)
 
     class Meta:
         table_name = 'connection_profile_uses'

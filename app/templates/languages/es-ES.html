@@ -2267,7 +2267,31 @@
     "checking": "Comprobando conexión…",
     "saved": "Perfil de conexión guardado.",
     "removed": "Perfil de conexión eliminado.",
-    "failed": "La solicitud ha fallado."
+    "failed": "La solicitud ha fallado.",
+    "messages": {
+        "invalid_profile": "Compruebe el destino, el transporte y las credenciales.",
+        "identity_changed": "Vuelva a introducir o borre las credenciales antes de cambiar el destino.",
+        "tls_required": "Borre las credenciales TLS antes de cambiar a una conexión sin cifrar.",
+        "key_pair_required": "Proporcione el certificado de cliente y su clave privada.",
+        "password_required": "Introduzca una contraseña.",
+        "token_required": "Introduzca un token o una clave de API.",
+        "clear_credentials": "Borre las credenciales guardadas antes de cambiar la autenticación.",
+        "invalid_tls": "Compruebe la CA, el certificado de cliente y la clave privada.",
+        "not_found": "No se encontró el perfil de conexión.",
+        "forbidden": "No tiene permiso para gestionar este perfil de conexión.",
+        "missing_group": "No se encontró el grupo.",
+        "immutable_group": "Cree otro perfil para cambiar de grupo.",
+        "stale_revision": "El perfil ha cambiado. Recargue la página e inténtelo de nuevo.",
+        "duplicate_name": "Ya existe un perfil con este nombre.",
+        "disabled": "Este perfil de conexión está desactivado.",
+        "in_use": "Este perfil está en uso. Puede desactivarlo.",
+        "revision_required": "Indique la revisión actual del perfil.",
+        "check_unverified": "No se puede verificar la entrega UDP. No se envió ningún datagrama.",
+        "check_connected": "Conexión establecida. No se enviaron datos de aplicación.",
+        "check_accepted": "El servidor aceptó la solicitud HEAD.",
+        "check_rejected": "El servidor no aceptó la solicitud HEAD.",
+        "check_failed": "Error de conexión. Compruebe el destino, TLS y las credenciales."
+    }
 } %}
 
 {% set external_audit = {
