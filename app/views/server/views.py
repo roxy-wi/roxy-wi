@@ -12,6 +12,7 @@ import app.modules.roxywi.common as roxywi_common
 import app.modules.server.server as server_mod
 from app.modules.server import host_keys
 from app.modules.service.ha_mutation import mutation
+from app.modules.service import profile_lifecycle
 import app.modules.config.deployment_policy as deployment_policy
 from app.middleware import get_user_params, page_for_admin, check_group
 from app.modules.roxywi.class_models import BaseResponse, IdResponse, IdDataResponse, ServerRequest, GroupQuery, GroupRequest, \
@@ -307,10 +308,11 @@ class ServerView(MethodView):
                 existing = server_sql.get_server(server_id)
                 roxywi_common.require_active_group_access(existing.group_id)
                 key = host_keys.prepare_server(body, group_id, existing)
-                server_sql.update_server(
-                    body.hostname, body.ip, group_id, body.type_ip, body.enabled, body.master,
-                    server_id, body.cred_id, body.port, body.description, body.firewall_enable,
-                    body.protected, ssh_host_key=key,
+                profile_lifecycle.update_server(
+                    existing, group_id, hostname=body.hostname, ip=body.ip, type_ip=body.type_ip,
+                    enable=body.enabled, master=body.master, cred=body.cred_id, port=body.port,
+                    desc=body.description, firewall=body.firewall_enable,
+                    protected=body.protected, ssh_host_key=key,
                 )
             server_ip = server_sql.get_server(server_id).ip
             if key and key != existing.ssh_host_key:
