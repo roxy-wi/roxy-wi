@@ -77,7 +77,7 @@ def alert_routing(
 			('Mattermost', mm_send_mess, setting.mm_id, (server_ip, service_id, alert_type)),
 		):
 			_attempt_delivery(errors, name, sender, mes, level, *args,
-							  channel_id=channel_id, raise_on_error=raise_on_error)
+							  channel_id=channel_id, expected_group=group_id, raise_on_error=raise_on_error)
 		if setting.email:
 			_attempt_delivery(errors, 'Email', send_email_to_server_group,
 							  subject, mes, level, group_id, raise_on_error=raise_on_error)
@@ -91,7 +91,7 @@ def portscanner_alert_routing(
 	errors = []
 	_attempt_delivery(errors, 'Socket', publish_socket_notification, group_id, f'{level}: {mes}')
 	for sender, name in ((telegram_send_mess, 'Telegram'), (slack_send_mess, 'Slack')):
-		_attempt_delivery(errors, name, sender, mes, level, ip=server_ip, raise_on_error=raise_on_error)
+		_attempt_delivery(errors, name, sender, mes, level, ip=server_ip, expected_group=group_id, raise_on_error=raise_on_error)
 	_finish_delivery(errors, raise_on_error)
 
 
@@ -112,18 +112,21 @@ def send_email(email_to: str, subject: str, message: str, raise_on_error=False) 
 	from smtplib import SMTP
 
 	try:
-		settings = SmtpSettings(**{name: sql.get_setting(name) for name in SmtpSettings.model_fields})
+		from app.modules.integrations.providers.smtp import send
+		sender = sql.get_setting('mail_from')
 		msg = MIMEText(message)
 		msg['Subject'] = f'Roxy-WI: {subject}'
-		msg['From'] = f'Roxy-WI <{settings.mail_from}>'
+		msg['From'] = f'Roxy-WI <{sender}>'
 		msg['To'] = email_to
 
-		with SMTP(settings.mail_smtp_host, settings.mail_smtp_port, timeout=15) as smtp_obj:
-			if settings.mail_ssl:
-				smtp_obj.starttls()
-			if settings.mail_smtp_user:
-				smtp_obj.login(settings.mail_smtp_user, settings.mail_smtp_password.get_secret_value())
-			smtp_obj.send_message(msg)
+		if not send(msg):
+			settings = SmtpSettings(**{name: sql.get_setting(name) for name in SmtpSettings.model_fields})
+			with SMTP(settings.mail_smtp_host, settings.mail_smtp_port, timeout=15) as smtp_obj:
+				if settings.mail_ssl:
+					smtp_obj.starttls()
+				if settings.mail_smtp_user:
+					smtp_obj.login(settings.mail_smtp_user, settings.mail_smtp_password.get_secret_value())
+				smtp_obj.send_message(msg)
 		roxywi_common.logging('Roxy-WI server', f'An email has been sent to {email_to}', roxywi=1)
 	except Exception as exc:
 		if isinstance(exc, ValidationError):
@@ -357,10 +360,8 @@ def add_receiver(receiver: str, token: str, channel: str, group: str, is_api=Fal
 
 
 def delete_receiver_channel(channel_id: int, receiver_name: str) -> None:
-	try:
-		channel_sql.delete_receiver(receiver_name, channel_id)
-	except Exception as e:
-		raise e
+	from app.modules.service import profile_lifecycle
+	profile_lifecycle.delete_channel(receiver_name, channel_id)
 
 
 def update_receiver_channel(receiver_name: str, token: str, channel: str, group: id, channel_id: int) -> None:
