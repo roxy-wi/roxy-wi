@@ -48,7 +48,7 @@ def test_profile_creation_edit_and_check_do_not_return_saved_password(logged_in,
     row = page.locator('#connection-profile-table tr').filter(has_text='Updated browser receiver')
     expect(row).to_have_count(1)
     row.get_by_role('button', name='Test connection', exact=True).click()
-    expect(page.locator('#connection-profile-status')).to_have_text('Transport checked')
+    expect(page.locator('#connection-profile-status')).to_have_text('Connection established. No application data was sent.')
     expect(page.locator('body')).not_to_contain_text('SyntheticBrowserPassword!')
     capture = os.environ.get('ROXYWI_CAPTURE_PROFILE_SCREENSHOTS')
     if capture:
@@ -75,3 +75,25 @@ def test_profile_names_are_rendered_as_text(logged_in, product_url):
     expect(page.locator('#connection-profile-status')).to_have_text('Connection profile saved.')
     expect(page.locator('#connection-profile-table')).to_contain_text(name)
     expect(page.locator('#connection-profile-table img')).to_have_count(0)
+
+
+def test_localized_check_and_error_ignore_english_api_fallback(logged_in, product_url, monkeypatch):
+    from app.modules.integrations import connection_profiles
+    from tests.product.test_connection_profiles import body
+    connection_profiles.save(body(), group_id=1, role=1, actor_id=1)
+    monkeypatch.setattr('app.routes.admin.connection_profiles.check_connection',
+                        lambda _: dict(status='rejected', detail='English fallback', http_status=405))
+    page = logged_in
+    page.context.add_cookies([dict(name='lang', value='fr', url=product_url)])
+    page.goto(product_url + '/admin/connections')
+    page.locator('#connection-profile-table tbody button').nth(1).click()
+    status = page.locator('#connection-profile-status')
+    expect(status).to_have_text('Le serveur a refusé la requête HEAD. (HTTP 405)')
+    if os.environ.get('ROXYWI_CAPTURE_TRANSLATION'):
+        expect(page.locator('#nprogress')).to_have_count(0)
+        page.screenshot(path=os.environ['ROXYWI_CAPTURE_TRANSLATION'])
+    page.locator('#connection-profile-new').click()
+    form = page.locator('#connection-profile-form')
+    form.locator('[name="name"]').fill('Invalid')
+    form.locator('[type="submit"]').click()
+    expect(status).to_have_text('Vérifiez la destination, le transport et les identifiants.')
