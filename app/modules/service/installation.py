@@ -375,6 +375,35 @@ def generate_waf_inv(server_ip: str, installed_service: str) -> object:
 	return inv, server_ips
 
 
+def _validate_haproxy_target_releases(json_data):
+	from app.modules.service.haproxy_target import inspect_target
+	from app.modules.service.haproxy_releases import (
+		container_image, requested_series, validate_native,
+	)
+
+	engine = installation_engine(json_data['services']['haproxy'])
+	for node in json_data['servers']:
+		# Cluster requests do not expose a version selector. Legacy standalone
+		# requests must choose explicitly; no unversioned fallback.
+		selected = node.get('version')
+		if selected is None and ('version' not in node or engine != 'native'):
+			selected = 'system' if engine == 'native' else '3.3'
+		requested_series(selected, engine)
+		target, versions = inspect_target(server_sql.get_server(node['id']).ip)
+		if engine == 'native':
+			series, source = validate_native(target, versions, selected, node.get('configure_haproxy_apt'))
+			node['haproxy_source'] = source
+		else:
+			series, image = container_image(target, selected, engine)
+			node['haproxy_image'] = image
+		node['version'] = series
+		node['haproxy_target'] = {
+			'distribution': target.distribution, 'version': target.version,
+			'codename': target.codename, 'architecture': target.architecture,
+			'manager': target.manager,
+		}
+
+
 def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> object:
 	inv = {"server": {"hosts": {}}}
 	slaves = []
@@ -407,6 +436,10 @@ def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> o
 			"HAP_DIR": haproxy_dir,
 			"STATS_PASS": stats_password,
 			"HAPVER": haproxy_ver,
+			"HAPROXY_APT_REPOSITORY": v.get('configure_haproxy_apt') is True,
+			"HAPROXY_SOURCE": v.get('haproxy_source', {}),
+			"HAPROXY_TARGET": v.get('haproxy_target', {}),
+			"HAPROXY_IMAGE": v.get('haproxy_image', ''),
 			"SYN_FLOOD": '0',
 			"M_OR_S": v['master'],
 			"MASTER": master_ip,
@@ -440,10 +473,7 @@ def podman_inventory(inv, service, json_data):
 		host['service_dir'] = host.get('service_dir', host.get('HAP_DIR'))
 		host['CONFIG_PATH'] = host.get('CONFIG_PATH', sql.get_setting(service + '_config_path'))
 		if service == 'haproxy':
-			version = re.sub(r'-\d+$', '', host['HAPVER'])
-			if not re.fullmatch(r'\d+\.\d+\.\d+', version):
-				raise ValueError('Select an available HAProxy version before installing Podman')
-			host['IMAGE'] = 'docker.io/haproxytech/haproxy-alpine:' + version
+			host['IMAGE'] = host['HAPROXY_IMAGE']
 		else:
 			host['IMAGE'] = {'nginx': 'docker.io/library/nginx:stable-alpine', 'apache': 'docker.io/library/httpd:2.4-alpine'}[service]
 	return inv
@@ -780,9 +810,16 @@ def install_service(service: str, json_data: Union[str, ServiceInstall, HACluste
 		if name == 'keepalived' and engine == 'podman':
 			raise ValueError('Keepalived provisioning uses native packages; adopt a supported existing container in service settings')
 		options['docker'] = engine != 'native'
+	for node in json_data.get('servers') or []:
+		if node.get('configure_haproxy_apt') and (
+			service != 'haproxy' or installation_engine(json_data['services'][service]) != 'native'
+		):
+			raise ValueError('APT repository setup requires native HAProxy')
 	if cluster_id:
 		json_data['cluster_id'] = cluster_id
 	_authorize_installation_servers(json_data)
+	if service == 'haproxy':
+		_validate_haproxy_target_releases(json_data)
 	try:
 		inv, server_ips = generate_functions[service](json_data, service)
 		if installation_engine((json_data.get('services') or {}).get(service, {})) == 'podman':

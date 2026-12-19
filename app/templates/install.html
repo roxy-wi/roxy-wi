@@ -28,8 +28,8 @@
 			<caption><h3>{{lang.words.install|title()}} HAProxy</h3></caption>
 			<tr class="overviewHead">
 				<td class="padding10 first-collumn">{{lang.words.current2|title()}} {{lang.words.version}}</td>
-				<td class="padding10 first-collumn help_cursor" style="width: 30%;" title="{{lang.words.for|title()}} Ubuntu {{lang.admin_page.desc.latest_repo}}">
-					{{lang.words.available|title()}} {{lang.words.versions}} (?)
+				<td class="padding10 first-collumn" style="width: 30%;">
+					{{lang.words.available|title()}} {{lang.words.versions}}
 				</td>
 				<td class="padding10 first-collumn" style="width: 20%;">{{lang.words.server|title()}}</td>
 				<td class="padding10 first-collumn">Runtime</td>
@@ -40,9 +40,7 @@
 				<td id="cur_haproxy_ver" class="padding10 first-collumn">
 				</td>
 				<td class="padding10 first-collumn" style="width: 20%;">
-					{% set values = dict() %}
-					{% set values = {'2.7.9-1':'2.7.9-1','2.8.1-1':'2.8.1-1','2.9.6-1':'2.9.6-1','3.0.10-1':'3.0.10-1','3.1.7-1':'3.1.7-1','3.3.1-1':'3.3.1-1'} %}
-					{{ select('hapver',  values=values, selected='3.3.1-1', required='required') }}
+					{{ select('hapver', values={'':''}, selected='') }}
 				</td>
 				<td class="padding10 first-collumn">
 					<select autofocus required name="haproxyaddserv" id="haproxyaddserv">
@@ -59,10 +57,19 @@
 					{{ checkbox('haproxy_syn_flood', title=lang.words.enable|title() + ' SYN-flood '+ lang.words.protection, checked='checked') }}
 				</td>
 				<td>
-					<span class="ui-button ui-widget ui-corner-all" id="install" title="{{lang.words.install|title()}} HAProxy">{{lang.words.install|title()}}</span>
+					<button class="ui-button ui-widget ui-corner-all" id="install" disabled type="button" title="{{lang.words.install|title()}} HAProxy">{{lang.words.install|title()}}</button>
 				</td>
 			</tr>
 		</table>
+		<p class="rw-form-help" id="haproxy_release_status" role="status"
+			data-loading="{{ lang.admin_page.desc.haproxy_release_loading }}"
+			data-system="{{ lang.admin_page.desc.haproxy_system_default }}"
+			data-unknown="{{ lang.admin_page.desc.haproxy_release_unknown }}"></p>
+		<button type="button" class="ui-button" id="haproxy_reload_choices">{{ lang.admin_page.desc.haproxy_refresh_target }}</button>
+		<div id="haproxy-source-help" style="margin: 10px 12px" hidden>
+			{{ checkbox('haproxy_apt_repository', desc=lang.admin_page.desc.haproxy_apt_repository) }}
+			<p class="rw-form-help" id="haproxy_source_description"></p>
+		</div>
 		<table>
 			<caption><h3>{{lang.words.install|title()}} NGINX</h3></caption>
 			<tr class="overviewHead">

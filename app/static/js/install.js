@@ -7,6 +7,11 @@ let nice_names = {
     'ha_cluster': 'Corosync / Pacemaker'
 };
 $( function() {
+	$('#haproxyaddserv, #haproxy_container_engine').on('change selectmenuchange', loadHaproxyChoices);
+	$('#hapver').on('change selectmenuchange', updateHaproxySource);
+	$('#haproxy_apt_repository').on('change', updateHaproxyInstallButton);
+	$('#haproxy_reload_choices').on('click', loadHaproxyChoices);
+	loadHaproxyChoices();
 	$('#install').click(function () {
 		installService('haproxy')
 	});
@@ -153,6 +158,67 @@ function checkGeoipInstallation() {
 		}
 	});
 }
+let haproxyChoiceRequest = 0;
+let haproxyChoices = [];
+let haproxySelectionTarget = null;
+
+function updateHaproxySource() {
+	const repo = $('#haproxy_apt_repository').prop('checked', false);
+	if (repo.checkboxradio('instance')) repo.checkboxradio('refresh');
+	const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
+	const allowed = choice?.availability === 'optional_source';
+	$('#haproxy-source-help').prop('hidden', !allowed);
+	$('#haproxy_source_description').text(allowed ? choice.source : '');
+	updateHaproxyInstallButton();
+}
+
+function updateHaproxyInstallButton() {
+	const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
+	const disabled = !choice || choice.availability === 'unavailable'
+		|| (choice.availability === 'optional_source' && !$('#haproxy_apt_repository').is(':checked'));
+	const button = $('#install').prop('disabled', disabled);
+	if (button.button('instance')) button.button('option', 'disabled', disabled);
+}
+
+function loadHaproxyChoices() {
+	if (!$('#hapver').length) return;
+	const latest = ++haproxyChoiceRequest;
+	const host = $('#haproxyaddserv option:selected').attr('data-id');
+	const engine = $('#haproxy_container_engine').val() || 'native';
+	const select = $('#hapver').empty().prop('disabled', true);
+	if (select.selectmenu('instance')) select.selectmenu('disable').selectmenu('refresh');
+	haproxyChoices = [];
+	haproxySelectionTarget = null;
+	updateHaproxySource();
+	const status = $('#haproxy_release_status');
+	if (!host) {
+		status.text('').attr('aria-busy', 'false');
+		return;
+	}
+	status.text(status.attr('data-loading')).attr('aria-busy', 'true');
+	$.getJSON('/install/haproxy/releases/' + encodeURIComponent(host), {engine}).done(function (result) {
+		if (latest !== haproxyChoiceRequest) return;
+		haproxyChoices = result.choices || [];
+		haproxySelectionTarget = {host, engine};
+		select.append(new Option('', '', true, true));
+		for (const item of haproxyChoices) {
+			const label = item.version === 'system' ? status.attr('data-system')
+				: item.image_version ? item.version + ' (' + item.image_version + ')' : item.version;
+			if (item.availability === 'unavailable') continue;
+			const option = new Option(label, item.version);
+			select.append(option);
+		}
+		const enabled = haproxyChoices.some(({availability}) => availability !== 'unavailable');
+		select.prop('disabled', !enabled);
+		if (select.selectmenu('instance')) select.selectmenu(enabled ? 'enable' : 'disable').selectmenu('refresh');
+		status.text(enabled ? '' : status.attr('data-unknown')).attr('aria-busy', 'false');
+		updateHaproxySource();
+	}).fail(function () {
+		if (latest !== haproxyChoiceRequest) return;
+		status.text(status.attr('data-unknown')).attr('aria-busy', 'false');
+	});
+}
+
 function installService(service) {
 	let syn_flood = 0;
 	let docker = 0;
@@ -173,7 +239,14 @@ function installService(service) {
         "id": $(select_id + ' option:selected').attr('data-id'),
 	}
 	if (service === 'haproxy') {
-		server['version'] = $('#hapver option:selected').val();
+		const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
+		if (haproxySelectionTarget?.host !== server.id || haproxySelectionTarget?.engine !== engine
+			|| $('#install').prop('disabled') || !choice || choice.availability === 'unavailable') return false;
+		server.version = choice.version;
+		if (engine === 'native' && choice.availability === 'optional_source') {
+			if (!$('#haproxy_apt_repository').is(':checked')) return false;
+			server.configure_haproxy_apt = true;
+		}
 	}
 	jsonData['servers'] = {}
 	jsonData['services'] = {};
@@ -191,6 +264,11 @@ function installService(service) {
 		},
 		504: function () {
 			showErrorStatus(nice_names[service], $(select_id + ' option:selected').text());
+		},
+		error: function (response) {
+			if (response.status === 400 && response.responseJSON?.error) {
+				toastr.error(response.responseJSON.error);
+			}
 		},
 		data: JSON.stringify(jsonData),
 		contentType: "application/json; charset=utf-8",

@@ -1,0 +1,26 @@
+---
+- name: Find a compatible RPM from the configured sources
+  ansible.builtin.command:
+    argv:
+      - dnf
+      - -q
+      - repoquery
+      - --available
+      - "--archlist={{ ansible_facts.architecture }}"
+      - --latest-limit=1
+      - "--queryformat=%{name}-%{version}-%{release}.%{arch}"
+      - "haproxy-{{ HAPVER }}.*"
+  changed_when: false
+  check_mode: false
+  register: haproxy_rpm_versions
+
+- name: Select the exact RPM package
+  ansible.builtin.set_fact:
+    haproxy_rpm_package: "{{ (haproxy_rpm_versions.stdout_lines | select('match', '^haproxy-' ~ haproxy_series_pattern ~ '[A-Za-z0-9.+~_-]+[.]' ~ (ansible_facts.architecture | regex_escape) ~ '$') | first) | default('') }}"
+
+- name: Reject an unavailable or older-than-installed HAProxy series
+  ansible.builtin.assert:
+    that:
+      - haproxy_rpm_package | length > 0
+      - "'haproxy' not in ansible_facts.packages or (ansible_facts.packages.haproxy[0].version.split('.')[:2] | join('.')) is version(HAPVER, '<=')"
+    fail_msg: "Cannot install HAProxy {{ HAPVER }} from configured RPM sources without a downgrade."

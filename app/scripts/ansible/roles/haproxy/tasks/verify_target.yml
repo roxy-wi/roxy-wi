@@ -1,0 +1,12 @@
+---
+- name: Ensure the selected HAProxy target is unchanged
+  ansible.builtin.assert:
+    that:
+      - HAPROXY_TARGET is defined and HAPROXY_TARGET | length > 0
+      - HAPROXY_TARGET.version == ansible_facts.distribution_version or
+        ('.' not in HAPROXY_TARGET.version and HAPROXY_TARGET.version == ansible_facts.distribution_major_version)
+      - HAPROXY_TARGET.architecture == ansible_facts.architecture
+      - HAPROXY_TARGET.distribution == haproxy_distribution_id
+    fail_msg: HAProxy target information changed; refresh the installer and select the release again.
+  vars:
+    haproxy_distribution_id: "{{ {'redhat': 'rhel', 'oraclelinux': 'ol', 'amazon': 'amzn'}.get(ansible_facts.distribution | lower, ansible_facts.distribution | lower) }}"
