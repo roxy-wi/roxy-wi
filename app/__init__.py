@@ -123,6 +123,9 @@ def _initialize_runtime() -> None:
     from app.modules.authentication.totp_routes import bp as local_totp_bp
     app.register_blueprint(local_totp_bp)
 
+    from app.routes.passkeys import bp as passkeys_bp
+    app.register_blueprint(passkeys_bp, url_prefix='/security/passkeys')
+
     # Tests render the same navigation and pages as production.
     from app.routes.add import bp as add_bp
     from app.routes.logs import bp as logs_bp

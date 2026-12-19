@@ -3,6 +3,7 @@ import base64
 import io
 import json
 import qrcode
+from peewee import DatabaseError
 from flask import Blueprint, request, jsonify, g
 from flask_jwt_extended import jwt_required, set_access_cookies
 from app.modules.authentication import security, totp
@@ -31,19 +32,28 @@ def enrollment_start():
     channel = data.get('channel', 'web')
     if channel not in ('web', 'api'):
         raise RoxywiPublicError('Invalid authentication request')
-    result = security.consume_challenge(data.get('challenge'), 'login:' + channel,
-        binding=security.browser_binding() if channel == 'web' else '',
-        verify=lambda user, payload: payload.get('enrollment') and not security.has_factor(user.user_id))
+    binding = security.browser_binding() if channel == 'web' else ''
+    try:
+        with security.atomic():
+            result = security.consume_challenge(data.get('challenge'), 'login:' + channel, binding=binding,
+                verify=lambda user, payload: payload.get('enrollment') and not security.has_factor(user.user_id))
+            if result:
+                user, login_payload = result
+                security.assert_unchanged(user, login_payload['_verified_proof']['auth_epoch'],
+                                          login_payload['_verified_proof']['auth_account'])
+                payload = dict(totp.setup_payload(user), next=login_payload.get('next'), channel=channel)
+                token = security.issue_challenge(user, 'totp:enrollment', payload, binding=binding,
+                    not_after=login_payload['_expires_at'] if channel == 'web' else None)
+                response = setup_response(user, payload, token)
+                audit_http.record_result(response.status_code)
+    except DatabaseError:
+        response = jsonify(error='Enrollment storage is temporarily unavailable; try again')
+        response.headers['Cache-Control'] = 'no-store'
+        return response, 503
     if not result:
         raise RoxywiPublicError('Enrollment request expired')
-    user, login_payload = result
-    with security.atomic():
-        security.assert_unchanged(user, login_payload['_verified_proof']['auth_epoch'],
-                                  login_payload['_verified_proof']['auth_account'])
-        payload = dict(totp.setup_payload(user), next=login_payload.get('next'), channel=channel)
-        token = security.issue_challenge(user, 'totp:enrollment', payload,
-            binding=security.browser_binding() if channel == 'web' else '')
-    return setup_response(user, payload, token)
+    g.local_credential_audit_committed = True
+    return response
 
 
 @bp.post('/auth/enrollment/confirm')

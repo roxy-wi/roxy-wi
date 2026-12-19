@@ -1,8 +1,11 @@
 {% from 'include/input_macros.html' import input %}
 <html lang="{{lang|default('en')}}">
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
+{% from 'languages/en.html' import local_mfa as mfa_en %}
+{% set mfa = lang.local_mfa|default(mfa_en) %}
 <head>
     {% include 'include/main_head.html' %}
+    {% if passkeys_available %}<link rel="stylesheet" href="{{ url_for('static', filename='css/passkeys.css') }}">{% endif %}
 </head>
 <body>
 <style>
@@ -83,6 +86,10 @@ $( function() {
 				</div>
 				<button type="submit" name="Login" value="Enter" id="enter">{{lang.words.login2|title()}}</button>
 			</form>
+            {% if passkey_sign_in_available %}
+            <button type="button" id="passkey-login">{{mfa.passkey_login}}</button>
+            <p id="passkey-status" role="status" aria-live="polite"></p>
+            {% endif %}
 			{% if oidc_providers %}
 			<div class="oidc-login-separator"><span>{{ lang.oidc_page.or }}</span></div>
 			<div class="oidc-login-providers">
