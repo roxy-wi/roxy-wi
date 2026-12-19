@@ -1,0 +1,14 @@
+---
+- name: Install HAProxy
+  apt:
+    name:
+      - "{{ 'haproxy=' ~ haproxy_apt_version if HAPVER != 'system' else 'haproxy' }}"
+      - socat
+      - rsyslog
+      - netcat-openbsd
+    state: present
+    allow_downgrade: false
+    update_cache: "{{ HAPVER == 'system' }}"
+  environment:
+    http_proxy: "{{PROXY}}"
+    https_proxy: "{{PROXY}}"

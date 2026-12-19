@@ -1,0 +1,19 @@
+---
+- name: Refresh configured APT sources
+  ansible.builtin.apt:
+    update_cache: true
+
+- name: Try operator-configured packages first
+  ansible.builtin.include_tasks: probe_series_apt.yml
+
+- name: Add an eligible missing source only on explicit request
+  ansible.builtin.include_tasks: repository_series.yml
+  when:
+    - haproxy_apt_check.rc != 0
+    - HAPROXY_SOURCE | default({}) | length > 0
+    - not ansible_check_mode
+
+- name: Stop if the configured sources cannot provide the requested HAProxy series
+  ansible.builtin.assert:
+    that: haproxy_apt_check.rc == 0
+    fail_msg: "Cannot install HAProxy {{ HAPVER }}. Check the target's APT sources, package holds and dependencies."

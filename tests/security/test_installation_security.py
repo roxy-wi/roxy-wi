@@ -16,7 +16,7 @@ from app.views.ha.views import HAView
 
 def _service_install(*server_ids: int) -> ServiceInstall:
     return ServiceInstall(
-        servers=[ServerInstall(id=server_id, master=False) for server_id in server_ids],
+        servers=[ServerInstall(id=server_id, master=False, version='system') for server_id in server_ids],
         services={'haproxy': HAClusterService(enabled=True, docker=False)},
         checker=False,
         metrics=False,
@@ -52,7 +52,10 @@ def test_installation_authorizes_every_server_from_request_body(app, monkeypatch
 
 @pytest.mark.security
 def test_service_activation_is_serialized_for_the_operations_worker(app, monkeypatch):
+    from app.modules.service.haproxy_releases import Target
     captured = {}
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target',
+                        lambda *_: (Target('debian', '13', 'trixie', 'x86_64', 'apt'), ['3.0.12']))
 
     monkeypatch.setattr(
         installation.server_sql,

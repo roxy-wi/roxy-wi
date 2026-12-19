@@ -39,7 +39,7 @@ def validate(data):
         raise ValueError('Unsupported proxy')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', data['name']):
         raise ValueError('Invalid container name')
-    expected = {'haproxy': r'docker.io/haproxytech/haproxy-alpine:\d+\.\d+\.\d+',
+    expected = {'haproxy': r'docker[.]io/haproxytech/haproxy-alpine:\d+\.\d+\.\d+(?:@sha256:[a-f0-9]{64})?',
                 'nginx': r'docker.io/library/nginx:stable-alpine', 'apache': r'docker.io/library/httpd:2.4-alpine'}
     if not re.fullmatch(expected[service], data['image']):
         raise ValueError('Select a supported proxy image')
@@ -250,6 +250,14 @@ def install(data):
         run(['podman', 'pull', data['image']], timeout=600)
         image_id = run(['podman', 'image', 'inspect', '--format', '{{.Id}}', data['image']])
         if not re.fullmatch(r'(sha256:)?[a-f0-9]{64}', image_id): raise ValueError('Cannot pin the proxy image')
+        if data['service'] == 'haproxy' and data.get('release_series'):
+            series = data['release_series']
+            if not re.fullmatch(r'[0-9]+[.][0-9]+', series):
+                raise ValueError('Select a supported HAProxy series')
+            version = run(['podman', 'run', '--rm', '--network', 'none', '--entrypoint',
+                           'haproxy', image_id, '-v'])
+            if not re.match(r'^HAProxy version ' + re.escape(series) + r'[.][0-9]+', version):
+                raise ValueError('The HAProxy container executable is outside the requested series')
         prepare_configuration(data, image_id, directory, state, manifest, binding, saved)
         if data['service'] == 'nginx':
             # Repair this missing dependency on retry without regenerating an

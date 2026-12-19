@@ -1,0 +1,120 @@
+---
+- name: Recheck the approved source against live APT facts
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.pkg_mgr == 'apt'
+      - ansible_facts.distribution_release == HAPROXY_TARGET.codename
+      - haproxy_apt_version | length == 0
+    fail_msg: The target changed or a configured HAProxy package could not be installed; no source was added.
+
+- name: Use only the backend-selected source and pinned signing identity
+  ansible.builtin.set_fact:
+    haproxy_source: "{{ HAPROXY_SOURCE.source }}"
+    haproxy_repo: "{{ HAPROXY_SOURCE }}"
+
+- name: Refuse to overwrite existing source and key files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  register: haproxy_path
+  failed_when: haproxy_path.stat.exists
+  loop:
+    - "{{ haproxy_source }}"
+    - "{{ haproxy_repo.path }}"
+
+- name: Ensure HTTPS certificate verification is available
+  ansible.builtin.apt:
+    name: ca-certificates
+    state: present
+
+- name: Configure and verify the HAProxy source
+  block:
+    - name: Create a private staging directory on the keyring filesystem
+      ansible.builtin.tempfile:
+        path: /etc/apt/keyrings
+        state: directory
+        prefix: roxywi-haproxy-
+      register: haproxy_key_stage
+
+    - name: Download and verify the pinned key in private staging
+      ansible.builtin.get_url:
+        url: "{{ haproxy_repo.key }}"
+        dest: "{{ haproxy_key_stage.path }}/key"
+        checksum: "sha256:{{ haproxy_repo.sha256 }}"
+        timeout: 30
+        mode: '0644'
+
+    - name: Publish the dedicated key without replacing a concurrent file
+      ansible.builtin.command:
+        argv: [ln, -T, "{{ haproxy_key_stage.path }}/key", "{{ haproxy_repo.path }}"]
+      register: haproxy_key_file
+      changed_when: haproxy_key_file.rc == 0
+
+    - name: Create a private staging directory on the source filesystem
+      ansible.builtin.tempfile:
+        path: /etc/apt/sources.list.d
+        state: directory
+        prefix: roxywi-haproxy-
+      register: haproxy_source_stage
+
+    - name: Trust this key only for this APT source
+      ansible.builtin.copy:
+        dest: "{{ haproxy_source_stage.path }}/source"
+        mode: '0644'
+        content: |
+          Types: deb
+          URIs: {{ haproxy_repo.uri }}
+          Suites: {{ haproxy_repo.suite }}
+          Components: main
+          Signed-By: {{ haproxy_repo.path }} {{ haproxy_repo.fingerprint }}
+
+    - name: Publish the source without replacing a concurrent file
+      ansible.builtin.command:
+        argv: [ln, -T, "{{ haproxy_source_stage.path }}/source", "{{ haproxy_source }}"]
+      register: haproxy_source_file
+      changed_when: haproxy_source_file.rc == 0
+
+    - name: Verify the signed package index without dropping other cached indexes
+      ansible.builtin.command:
+        argv:
+          - apt-get
+          - --error-on=any
+          - --no-list-cleanup
+          - -o
+          - "Dir::Etc::sourcelist={{ haproxy_source }}"
+          - -o
+          - Dir::Etc::sourceparts=-
+          - update
+      changed_when: false
+
+    - name: Verify the requested packages with the new source
+      ansible.builtin.include_tasks: probe_series_apt.yml
+
+    - name: Require an installable package from the requested HAProxy series
+      ansible.builtin.assert:
+        that: haproxy_apt_check.rc == 0
+  rescue:
+    - name: Remove only files still linked to this attempt
+      ansible.builtin.command:
+        argv: [/bin/sh, -c, 'if [ "$1" -ef "$2" ]; then rm -- "$1"; fi', roxywi-cleanup, "{{ item.destination }}", "{{ item.staged }}"]
+      when: item.created
+      loop:
+        - destination: "{{ haproxy_source }}"
+          staged: "{{ haproxy_source_stage.path | default('') }}/source"
+          created: "{{ haproxy_source_file.changed | default(false) }}"
+        - destination: "{{ haproxy_repo.path }}"
+          staged: "{{ haproxy_key_stage.path | default('') }}/key"
+          created: "{{ haproxy_key_file.changed | default(false) }}"
+    - name: Report the unsuccessful repository setup
+      ansible.builtin.fail:
+        msg: Could not verify the HAProxy {{ HAPVER }} repository or resolve its packages. Check the signing key and APT diagnostics.
+
+  always:
+    - name: Remove temporary staging directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      when: item | length > 0
+      loop:
+        - "{{ haproxy_key_stage.path | default('') }}"
+        - "{{ haproxy_source_stage.path | default('') }}"

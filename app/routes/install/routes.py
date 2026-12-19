@@ -94,6 +94,29 @@ def install_exporter(exporter):
         return jsonify({'status': 'failed', 'error': f'Cannot install {exporter.title()} exporter: {safe_error_message(e)}'})
 
 
+@bp.get('/haproxy/releases/<int:server_id>')
+def haproxy_releases(server_id: int):
+    from app.modules.db.server import get_server
+    from app.modules.service.haproxy_target import inspect_target
+    from app.modules.service.haproxy_releases import ReleaseSelectionError, container_choices, native_choices
+
+    if not roxywi_auth.is_access_permit_to_service('haproxy'):
+        abort(403)
+    target_server = get_server(server_id)
+    roxywi_common.require_active_group_access(target_server.group_id)
+    engine = request.args.get('engine', 'native')
+    if engine not in {'native', 'docker', 'podman'}:
+        return jsonify(error='Unsupported installation runtime'), 400
+    try:
+        target, versions = inspect_target(target_server.ip)
+        choices = native_choices(target, versions) if engine == 'native' else container_choices(target, engine)
+    except ReleaseSelectionError:
+        choices = []
+    response = jsonify(choices=choices)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @bp.route('/exporter/<exporter>/version/<server_ip>')
 @validate()
 def get_exporter_version(

@@ -9,6 +9,7 @@ import app.modules.roxywi.common as roxywi_common
 import app.modules.db.service as service_sql
 import app.modules.db.service_command as service_command_sql
 import app.modules.service.installation as service_mod
+from app.modules.service.haproxy_releases import ReleaseSelectionError
 from app.middleware import get_user_params, check_services, page_for_admin, check_group
 from app.modules.common.common_classes import SupportClass
 from app.modules.roxywi.class_models import ServiceInstall, IdStrResponse, BaseResponse, ServerInstall, HAClusterService
@@ -155,6 +156,8 @@ class InstallView(MethodView):
                     for name,options in body.services.items():
                         if options.enabled:assert_unmanaged(node.id,name)
             task_id = service_mod.install_service(service, body)
+        except ReleaseSelectionError as exc:
+            return jsonify({'status': 'failed', 'error': str(exc)}), 400
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, f'Cannot install {service.title()}')
 
