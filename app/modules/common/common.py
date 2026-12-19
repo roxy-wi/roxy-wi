@@ -225,11 +225,16 @@ def sanitize_input_word(word: str) -> str:
 	return re.sub(r'[?|$|!|^|*|\]|\[|,| |]', r'', word)
 
 
+def outbound_proxy(**kwargs):
+	from app.modules.integrations.providers.forward_proxy import url
+	return url(sql.get_setting('proxy', **kwargs))
+
+
 def return_proxy_dict() -> dict:
 	"""
 	Return a dictionary containing proxy information for HTTP and HTTPS.
 	"""
-	proxy = sql.get_setting('proxy')
+	proxy = outbound_proxy()
 	if proxy in {None, '', 'None'}:
 		return {}
 	return {"https": proxy, "http": proxy}
