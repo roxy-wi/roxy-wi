@@ -148,7 +148,6 @@ def _fetch_userinfo(provider, metadata: dict, token: dict) -> dict:
     try:
         oauth = OAuth2Session(
             client_id=provider.client_id,
-            client_secret=_client_secret(provider),
             token=token,
         )
         response = oauth.get(endpoint, timeout=10)
@@ -206,7 +205,6 @@ def oidc_login(slug: str):
         callback_url = _public_oidc_url(provider.slug)
         oauth = OAuth2Session(
             client_id=provider.client_id,
-            client_secret=_client_secret(provider),
             scope=provider.scope,
             redirect_uri=callback_url,
         )
@@ -261,10 +259,12 @@ def oidc_callback(slug: str):
             )
 
         callback_url = _public_oidc_url(provider.slug)
+        from app.modules.integrations.providers.oidc import exchange
+        binding = exchange(provider, token_endpoint)
         authorization_response = f"{callback_url}?{request.query_string.decode('utf-8')}"
         oauth = OAuth2Session(
             client_id=provider.client_id,
-            client_secret=_client_secret(provider),
+            client_secret=binding.credentials['password'] if binding else _client_secret(provider),
             scope=provider.scope,
             redirect_uri=callback_url,
             state=expected_state,
@@ -272,7 +272,8 @@ def oidc_callback(slug: str):
         token = oauth.fetch_token(
             token_endpoint,
             authorization_response=authorization_response,
-            timeout=10,
+            timeout=binding.settings['timeout'] if binding else 10,
+            **({'allow_redirects': False} if binding else {}),
         )
         token_claims = _validate_id_token(provider, metadata, token, expected_nonce)
         userinfo_claims = _fetch_userinfo(provider, metadata, token)

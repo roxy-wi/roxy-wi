@@ -15,3 +15,12 @@
 
 #connection-profile-form input.form-control, #connection-profile-form textarea.form-control { color: inherit; background-color: transparent; }
 #connection-profile-form h3 { background: transparent; color: inherit; border-bottom: 1px solid #888; }
+
+
+#connection-profile-form [hidden] { display: none !important; }
+#profile-integrations { margin-top: 24px; overflow-x: auto; }
+#profile-integrations table { width: 100%; border-collapse: collapse; }
+#profile-integrations td, #profile-integrations th { padding: 8px 12px; text-align: left; }
+#profile-integrations tr + tr { border-top: 1px solid rgba(128, 128, 128, .25); }
+#profile-integrations select { width: 100%; min-width: 13em; }
+#profile-integrations td:last-child, #profile-integrations th:last-child { width: 1%; text-align: right; }

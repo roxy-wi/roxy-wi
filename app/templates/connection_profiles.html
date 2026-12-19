@@ -5,6 +5,7 @@
 {% set t = lang.connection_profiles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css') }}">
 <script id="connection-profile-translations" type="application/json">{{ t|tojson }}</script>
+<script id="connection-profile-providers" type="application/json">{{ providers|default({})|tojson }}</script>
 <div class="connection-profiles-page">
 <p>{{ t.intro }}</p>
 <div id="connection-profile-status" role="status" aria-live="polite"></div>
@@ -19,6 +20,9 @@
     <div class="connection-profile-fields">
         <label>{{ t.name }}<input class="form-control" name="name" required maxlength="128" autocomplete="off"></label>
         <label>{{ t.scope }}<select id="connection-profile-group_id" name="group_id"><option value="{{ g.user_params.group_id }}">{{ t.current_group }}</option>{% if g.user_params.role == 1 %}<option value="0">{{ t.shared }}</option>{% endif %}</select></label>
+        <label>{{ t.integration }}<select id="connection-profile-purpose" name="purpose"><option value="">{{ t.generic }}</option>
+            {% for key, spec in (providers|default({})).items() %}<option value="{{ key }}">{{ spec.label }}</option>{% endfor %}
+        </select></label>
         <label>{{ t.transport }}<select id="connection-profile-transport" name="transport"><option value="tcp_tls">TCP + TLS</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="https">HTTPS</option></select></label>
         <label>{{ t.host }}<input class="form-control" name="host" maxlength="253" autocomplete="off"></label>
         <label>{{ t.port }}<input class="form-control" name="port" type="number" min="1" max="65535" value="6514" required></label>
@@ -44,6 +48,12 @@
     </fieldset>
     <button type="submit">{{ t.save }}</button><button type="button" id="connection-profile-cancel">{{ t.cancel }}</button>
 </form>
+<section id="profile-integrations" hidden>
+    <h3>{{ t.assignments }}</h3>
+    <p>{{ t.assignment_help }}</p>
+    <table class="overview"><thead><tr><th>{{ t.integration }}</th><th>{{ t.name }}</th><th>{{ t.title }}</th><th>{{ lang.words.actions|title }}</th></tr></thead>
+    <tbody></tbody></table>
+</section>
 </div>
 <script src="{{ url_for('static', filename='js/admin/connection_profiles.js') }}"></script>
 {% endblock %}
