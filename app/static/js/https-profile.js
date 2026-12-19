@@ -8,16 +8,19 @@ window.RoxywiHttpsProfile = (control, url, choices, saved, onChange, dialog) => 
     control.replaceChildren(...options);
     control.value = saved ? (items.has(key(saved)) ? key(saved) : 'missing') : '';
     const widget = jQuery(control);
+    let active = !!saved;
+    let localUrl = active ? '' : url.value;
     const refresh = () => {
         const profile = items.get(control.value);
-        url.readOnly = control.value !== '';
+        const nextActive = control.value !== '';
+        if (nextActive && !active) localUrl = url.value;
+        if (!nextActive && active) url.value = localUrl;
+        url.readOnly = nextActive;
         if (profile) url.value = profile.url;
-        if (onChange) onChange(control.value !== '');
+        active = nextActive;
+        if (onChange) onChange(active);
     };
-    widget.off('.httpsProfile').on('change.httpsProfile selectmenuchange.httpsProfile', () => {
-        if (!control.value) url.value = '';
-        refresh();
-    });
+    widget.off('.httpsProfile').on('change.httpsProfile selectmenuchange.httpsProfile', refresh);
     if (widget.selectmenu('instance')) widget.selectmenu('refresh');
     else widget.selectmenu({width: '100%', ...(dialog ? {appendTo: dialog} : {})});
     refresh();

@@ -5,7 +5,7 @@ from flask import abort, g, jsonify, render_template, request
 from pydantic import ValidationError
 
 from app.middleware import get_user_params
-from app.modules.connectors.certificates import PROVIDERS
+from app.modules.connectors.certificates import PROVIDERS, profile_compatible
 from app.modules.db.db_model import CertificateSource, PacemakerCluster, Server
 from app.modules.roxywi.exception import RoxywiResourceNotFound, RoxywiConflictError, RoxywiPublicError
 from app.modules.service import certificate_sources as sources
@@ -75,7 +75,8 @@ def choices():
     servers = Server.select().where((Server.group_id == str(group)) & Server.enabled & (Server.type_ip == 0))
     clusters = (PacemakerCluster.select().where(PacemakerCluster.group_id == group)
                 if '7' in g.user_params['user_services'].split() else [])
-    return jsonify(providers=[{'id': name, 'name': cls.label, 'schema': cls.settings_model.model_json_schema(),
+    profiles = sources.profile_https.choices(group, compatible=profile_compatible)
+    return jsonify(profiles=profiles, providers=[{'id': name, 'name': cls.label, 'schema': cls.settings_model.model_json_schema(),
                                'secret_fields': cls.secret_fields} for name, cls in PROVIDERS.items()],
                    servers=[{'id': s.server_id, 'name': s.hostname} for s in servers],
                    clusters=[{'id': c.id, 'name': c.name} for c in clusters])
@@ -93,6 +94,7 @@ def item(source_id):
             row = sources.locked(CertificateSource, CertificateSource.id == row.id)
             available_binding(row, group, user, write=True)
             sources.editable(row)
+            sources.release_profile(row)
             row.delete_instance()
         return jsonify(status='deleted')
     return jsonify(data=representation(row, group, user))

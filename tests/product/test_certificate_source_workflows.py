@@ -198,3 +198,89 @@ def test_source_automatic_sync_queues_multiple_sources_with_a_batch_limit(produc
     jobs = models.InstallationTasks.select().where(models.InstallationTasks.operation_type == 'certificate-source')
     assert jobs.count() == 3
     assert {row.active_task_id for row in models.CertificateSource.select()} == {job.id for job in jobs}
+
+
+def cert_profile(**settings):
+    from app.modules.integrations import connection_profiles
+    data = dict(name='Bundle', group_id=1, transport='https', auth='api_key', header_name='X-API-Key',
+                url='https://cert.example.test/certwarden/api/v1/download/privatecertchains/example.test',
+                secrets={'token': 'SyntheticCertificateKey.SyntheticPrivateKey'})
+    actor = dict(group_id=1, role=1, actor_id=1)
+    data.update(settings)
+    item = connection_profiles.save(data, **actor)
+    return dict(profile_id=item['id'], revision=1), data, actor
+
+
+def test_certwarden_profile_keeps_keys_out_of_source_and_pins_exact_bundle(
+        product_client, product, certificate_host, monkeypatch):
+    from app.modules.integrations import connection_profiles
+    from app.modules.roxywi.exception import RoxywiConflictError
+    pin, data, actor = cert_profile()
+    body = source_body()
+    body['profile'] = pin
+    assert product_client.post(API, json=body).status_code == 400
+    body['settings'] = dict(url=data['url'], certificate='other')
+    assert product_client.post(API, json=body).status_code == 400
+    assert models.CertificateSource.select().count() == 0
+    assert models.ConnectionProfileUse.select().count() == 0
+    body['settings']['certificate'] = 'example.test'
+    response = product_client.post(API, json=body)
+    assert response.status_code == 201, response.text
+    assert_no_secrets(response)
+    row = response.json['data']
+    assert row['profile'] == pin
+    saved = sources.configuration(models.CertificateSource.get_by_id(row['id']))
+    assert saved['settings'] == body['settings']
+    connection_profiles.save(dict(data, revision=1, secrets={'token': 'changed.token'}),
+                             profile_id=pin['profile_id'], **actor)
+    seen = []
+
+    def request(connection, **options):
+        assert options['method'] == 'GET'
+        seen.append((connection.settings['url'], connection.credentials['token']))
+        return 200, certificate_host.new.encode('ascii')
+
+    monkeypatch.setattr(sources.profile_https, 'request', request)
+    endpoint = f"{API}/{row['id']}"
+    queued = product_client.post(endpoint + '/check', json={})
+    assert sources.execute(models.InstallationTasks.get_by_id(queued.json['task_id'])) == 'completed'
+    assert seen == [(data['url'], data['secrets']['token'])]
+    with pytest.raises(RoxywiConflictError):
+        connection_profiles.delete(pin['profile_id'], revision=2, **actor)
+    assert product_client.delete(endpoint).status_code == 200
+    connection_profiles.delete(pin['profile_id'], revision=2, **actor)
+
+
+def test_certwarden_choices_and_save_share_non_secret_compatibility(product_client, product):
+    path = 'https://cert.example.test/proxy/certwarden/api/v1/download/privatecertchains/'
+    wildcard, wildcard_data, _ = cert_profile(name='Canonical wildcard', url=path + '%2A.example.test',
+                                               header_name='x-api-key')
+    valid, _, _ = cert_profile(name='Bundle')
+    invalid = [
+        cert_profile(name='No authentication', auth='none', secrets={})[:2],
+        cert_profile(name='Wrong header', header_name='X-Other-Key')[:2],
+        cert_profile(name='Extra path segment', url=path + 'example.test/extra')[:2],
+        cert_profile(name='Unencoded wildcard', url=path + '*.example.test')[:2],
+    ]
+    malformed_key, malformed_key_data, _ = cert_profile(name='Server still checks credentials',
+                                                         secrets={'token': 'SyntheticSingleToken'})
+    choices = product_client.get('/service/certificate-sources/choices')
+    assert choices.status_code == 200
+    assert {item['profile_id'] for item in choices.json['profiles']} == {
+        wildcard['profile_id'], valid['profile_id'], malformed_key['profile_id']}
+    for item in choices.json['profiles']:
+        assert set(item) == {'profile_id', 'revision', 'name', 'url'}
+    assert_no_secrets(choices)
+    assert 'SyntheticSingleToken' not in choices.text
+
+    body = source_body()
+    for profile, data in [*invalid, (malformed_key, malformed_key_data)]:
+        name = '*.example.test' if 'wildcard' in data['name'] else 'example.test'
+        rejected = dict(body, profile=profile, settings=dict(url=data['url'], certificate=name))
+        assert product_client.post(API, json=rejected).status_code == 400
+    assert models.CertificateSource.select().count() == 0
+    assert models.ConnectionProfileUse.select().count() == 0
+    response = product_client.post(API, json=dict(body, profile=wildcard,
+        settings=dict(url=wildcard_data['url'], certificate='*.example.test')))
+    assert response.status_code == 201, response.text
+    assert response.json['data']['settings']['certificate'] == '*.example.test'
