@@ -1,3 +1,5 @@
+from functools import wraps
+
 from flask.views import MethodView
 from flask_pydantic import validate
 from flask_pydantic.exceptions import ValidationError
@@ -15,6 +17,16 @@ from app.middleware import get_user_params, page_for_admin, check_group, check_s
 from app.modules.common.common_classes import SupportClass
 from app.modules.roxywi.class_models import BaseResponse, IdResponse, HAClusterRequest, HAClusterVIP, GroupQuery
 from app.modules.roxywi.exception import RoxywiConflictError, RoxywiValidationError
+
+
+def _guard_requested_installation(function):
+    @wraps(function)
+    def wrapped(self, *args, body, **kwargs):
+        if not body.reconfigure:
+            return function(self, *args, body=body, **kwargs)
+        with service_mod.cluster_installation_guard(body):
+            return function(self, *args, body=body, **kwargs)
+    return wrapped
 
 
 class HAMutationView(MethodView):
@@ -226,6 +238,7 @@ class HAView(HAMutationView):
             return jsonify(settings)
 
     @validate(body=HAClusterRequest)
+    @_guard_requested_installation
     def post(self, service: str, body: HAClusterRequest):
         """
         This endpoint allows to create a new HA cluster.
@@ -316,6 +329,7 @@ class HAView(HAMutationView):
         return {'id': cluster_id, 'tasks_ids': tasks_ids}, 201
 
     @validate(body=HAClusterRequest)
+    @_guard_requested_installation
     def put(self, service: str, cluster_id: int, body: HAClusterRequest):
         """
         This endpoint allows to update a HA cluster.
@@ -442,25 +456,26 @@ class HAView(HAMutationView):
 
     @staticmethod
     def _install_service(body: HAClusterRequest, cluster_id: int):
-        tasks_ids = []
-        try:
-            task_id = service_mod.install_service('keepalived', body, cluster_id)
-            tasks_ids.append(task_id)
-        except Exception as e:
-            raise e
+        with service_mod.cluster_installation_guard(body):
+            tasks_ids = []
+            try:
+                task_id = service_mod.install_service('keepalived', body, cluster_id)
+                tasks_ids.append(task_id)
+            except Exception as e:
+                raise e
 
-        cluster_services = ha_cluster.get_services_dict(body)
-        for service, value in cluster_services.items():
-            if not value['enabled']:
-                continue
-            else:
-                try:
-                    task_id = service_mod.install_service(service, body)
-                    tasks_ids.append(task_id)
-                except Exception as e:
-                    raise e
+            cluster_services = ha_cluster.get_services_dict(body)
+            for service, value in cluster_services.items():
+                if not value['enabled']:
+                    continue
+                else:
+                    try:
+                        task_id = service_mod.install_service(service, body)
+                        tasks_ids.append(task_id)
+                    except Exception as e:
+                        raise e
 
-        return jsonify({"status": "accepted", "tasks_ids": tasks_ids}), 202
+            return jsonify({"status": "accepted", "tasks_ids": tasks_ids}), 202
 
 
 class HAVIPView(HAMutationView):

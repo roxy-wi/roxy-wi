@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.browser, pytest.mark.skipif(
 def runtime_host(product, monkeypatch):
     state = SimpleNamespace(rows=[dict(row) for row in ROWS], fields=None, info=INFO, failure=False, calls=[], writes=[], reply='')
     Setting.update(value='1999').where(Setting.param == 'haproxy_sock_port', Setting.group_id == 1).execute()
-    def execute(server, port, command):
+    def execute(server, port, command, **_options):
         state.calls.append((server, command))
         assert port == 1999
         assert command in ('show stat', 'show info')
@@ -182,7 +182,7 @@ def test_switch_server_discards_inflight_snapshot(logged_in, product_url, produc
     Server.create(server_id=33, hostname='Second HAProxy', ip='192.0.2.33', group_id='1', cred_id=11, haproxy=1)
     page = logged_in
     entered, release = threading.Event(), threading.Event()
-    def execute(server, port, command):
+    def execute(server, port, command, **_options):
         if server == '192.0.2.11' and not release.is_set():
             entered.set()
             assert release.wait(10), 'Test did not release the first server'

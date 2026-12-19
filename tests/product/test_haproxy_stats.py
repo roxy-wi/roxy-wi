@@ -14,7 +14,7 @@ from tests.fixtures.haproxy_stats import INFO, stats_csv
 def stats_runtime(product, monkeypatch):
     state = SimpleNamespace(calls=[], failure=None)
     Setting.update(value='1999').where(Setting.param == 'haproxy_sock_port', Setting.group_id == 1).execute()
-    def execute(server, port, command):
+    def execute(server, port, command, **_options):
         state.calls.append((server, port, command))
         assert port == 1999
         assert command in ('show stat', 'show info')
@@ -62,6 +62,56 @@ def test_stats_view_fetches_runtime_json(product_client, product, stats_http, st
     assert response.json['rows'][1]['name'] == 'one'
     assert response.headers['Cache-Control'] == 'no-store'
     assert stats_runtime.calls == [(server_ip, 1999, command) for command in ('show info', 'show stat', 'show info')]
+
+
+def stats_form(**overrides):
+    form = dict(serverSettingsSave='11', serverSettingsDockerized='0', serverSettingsRestart='0',
+                stats_transport='ssh', stats_socket='/run/haproxy/overview.sock')
+    return {**form, **overrides}
+
+
+def test_stats_settings_apply_on_next_refresh_without_tcp_fallback(product_client, product, stats_runtime, monkeypatch):
+    settings = '/service/settings/haproxy'
+    view = f'/stats/view/haproxy/{product.server.ip}'
+    assert b'/run/haproxy/stats-read.sock' in product_client.get(settings + '/11').data
+    assert b'stats_socket' not in product_client.get('/service/settings/nginx/11').data
+    assert product_client.post(settings, data=stats_form()).status_code == 200
+    dialog = product_client.get(settings + '/11').text
+    assert 'value="ssh" selected' in dialog and 'value="/run/haproxy/overview.sock"' in dialog
+
+    def refuse(*args, **kwargs):
+        raise OSError('private SSH details')
+
+    monkeypatch.setattr(haproxy_stats.Remote, 'session', refuse)
+    response = product_client.get(view)
+    assert response.status_code == 503
+    assert response.json == {'status': 'error', 'code': 'stats_ssh_unavailable'}
+    assert not stats_runtime.calls
+    assert product_client.post(settings, data=stats_form(stats_transport='tcp')).status_code == 200
+    assert product_client.get(view).status_code == 200
+    assert len(stats_runtime.calls) == 3
+
+
+@pytest.mark.parametrize('override,code', [
+    ({'stats_transport': 'auto'}, 'stats_invalid_method'),
+    ({'stats_socket': '/run/test,ignoreeof'}, 'stats_invalid_socket'),
+    ({'stats_socket': ['/run/a', '/run/b']}, 'stats_invalid_socket'),
+    ({'serverSettingsDockerized': '1'}, 'stats_invalid_method'),
+])
+def test_invalid_stats_settings_are_localized_and_atomic(product_client, product, override, code):
+    product_client.set_cookie('lang', 'fr')
+    messages = product_client.application.jinja_env.get_template('languages/fr.html').module.haproxy_stats
+    response = product_client.post('/service/settings/haproxy', data=stats_form(**override))
+    assert response.status_code == 400
+    assert response.json['error'] == messages[code]
+    assert not list(haproxy_stats.service_sql.select_service_settings(product.server.server_id, 'haproxy'))
+
+
+def test_only_server_admin_can_choose_stats_socket(product_client, product):
+    UserGroups.update(user_role_id=3).where(UserGroups.user_id == product.admin.user_id).execute()
+    assert b'stats_socket' not in product_client.get('/service/settings/haproxy/11').data
+    assert product_client.post('/service/settings/haproxy', data=stats_form()).status_code == 403
+    assert not list(haproxy_stats.service_sql.select_service_settings(product.server.server_id, 'haproxy'))
 
 
 def test_legacy_http_stats_action_is_removed(product_client, product, stats_http):

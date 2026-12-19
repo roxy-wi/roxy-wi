@@ -3,9 +3,16 @@
 import csv
 import io
 import json
+import re
 
 from app.modules.common.time import utc_now, utc_iso
-from app.modules.service.managed_runtime import execute_runtime_command
+from app.modules.db import service as service_sql, sql
+from app.modules.pacemaker.remote import Remote, RemoteError, RemoteOutputLimit, RemoteTimeout
+from app.modules.service import container_settings
+from app.modules.service.managed_runtime import execute_runtime_command, unix_socket_command
+
+
+DEFAULT_STATS_SOCKET = '/run/haproxy/stats-read.sock'
 
 
 class StatsError(Exception):
@@ -125,26 +132,82 @@ def parse_info(response: str) -> dict:
     return info
 
 
-def collect_stats(server: str, port: int) -> dict:
-    """Bracket stats with process info so a reload cannot mix two generations."""
-    def read(command):
-        response = execute_runtime_command(server, port, command)
-        if response.strip().startswith('Permission denied'):
-            raise StatsError('runtime_permissions')
-        return response
+def validate_transport(method, dockerized):
+    if method not in ('tcp', 'ssh') or (method == 'ssh' and dockerized == '1'):
+        raise StatsError('stats_invalid_method', 400)
 
+
+def validate_settings(method, path, dockerized):
+    validate_transport(method, dockerized)
+    # A filesystem path only. In particular do not allow socat address options.
+    if (not isinstance(path, str) or len(path) > 107 or not re.fullmatch(r'/[A-Za-z0-9_./-]+', path)
+            or any(part in ('', '.', '..') for part in path.split('/')[1:])):
+        raise StatsError('stats_invalid_socket', 400)
+
+
+def _ssh_query(run, path, command):
+    if command not in ('show info', 'show stat'):
+        raise StatsError('runtime_permissions')
     try:
-        before = parse_info(read('show info'))
-        rows = parse_stats(read('show stat'))
-        info = parse_info(read('show info'))
+        return unix_socket_command(run, 'UNIX-CONNECT:' + path, command, timeout=6, sudo=False, idle_timeout=3)
+    except RemoteOutputLimit as exc:
+        raise StatsError('response_too_large') from exc
+    except RemoteTimeout as exc:
+        raise StatsError('stats_ssh_timeout', 504) from exc
+    except RemoteError as exc:
+        raise StatsError('stats_socket_unavailable', 503) from exc
+
+
+def collect_overview(node) -> dict:
+    """Only the authorized Stats overview can opt in to a read-only SSH socket."""
+    settings = {row.setting: row.value for row in service_sql.select_service_settings(node.server_id, 'haproxy')}
+    method = settings.get('stats_transport', 'tcp')
+    if method == 'tcp':
+        # Container namespaces may reuse the same PID. Pin the mode, engine,
+        # owner and effective name for all three commands in this snapshot.
+        if settings.get('dockerized') == '1':
+            settings['container_name'] = container_settings.name(node.server_id, 'haproxy', settings=settings)
+        return collect_stats(str(node.ip), sql.get_setting('haproxy_sock_port', group_id=node.group_id),
+                             binding_settings=settings)
+
+    path = settings.get('stats_socket', DEFAULT_STATS_SOCKET)
+    validate_settings(method, path, settings.get('dockerized'))
+    try:
+        with Remote(node).session() as run:
+            return _snapshot(str(node.ip), lambda command: _ssh_query(run, path, command))
+    except StatsError:
+        raise
+    except TimeoutError as exc:
+        raise StatsError('stats_ssh_timeout', 504) from exc
+    except Exception as exc:
+        # Credential lookup, host-key verification and channel errors may carry private details.
+        raise StatsError('stats_ssh_unavailable', 503) from exc
+
+
+def collect_stats(server: str, port: int, *, binding_settings=None) -> dict:
+    """Always use the mutation transport for preflight and verification on every target."""
+    options = {} if binding_settings is None else {'binding_settings': binding_settings}
+    try:
+        return _snapshot(server, lambda command: execute_runtime_command(server, port, command, **options))
     except TimeoutError as exc:
         raise StatsError('runtime_timeout', 504) from exc
     except OSError as exc:
         raise StatsError('runtime_unavailable', 503) from exc
     except RuntimeError as exc:
-        # The shared transport bounds the response size. Never return its raw text.
         raise StatsError('response_too_large') from exc
 
+
+def _snapshot(server, query):
+    """Bracket stats with process info so a reload cannot mix two generations."""
+    def read(command):
+        response = query(command)
+        if response.strip().startswith('Permission denied'):
+            raise StatsError('runtime_permissions')
+        return response
+
+    before = parse_info(read('show info'))
+    rows = parse_stats(read('show stat'))
+    info = parse_info(read('show info'))
     if (before['Pid'] != info['Pid'] or before['Uptime_sec'] > info['Uptime_sec']
             or any(row['metrics'].get('pid') not in (None, info.get('Process_num'))
                    for row in rows if info.get('Process_num') is not None)):

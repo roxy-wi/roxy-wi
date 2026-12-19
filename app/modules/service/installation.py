@@ -21,6 +21,7 @@ import app.modules.db.add as add_sql
 import app.modules.db.ha_cluster as ha_sql
 import app.modules.db.server as server_sql
 from app.modules.service.ha_mutation import guarded_service
+from app.modules.service import haproxy_install_mode
 import app.modules.db.service as service_sql
 import app.modules.service.udp as udp_mod
 import app.modules.service.common as service_common
@@ -689,6 +690,14 @@ def run_ansible_locally(inv: dict, ansible_role: str) -> dict:
 
 
 def service_actions_after_install(server_ips: list[str], service: str, json_data: dict) -> None:
+	engine = installation_engine(json_data['services'][service]) if service != 'keepalived' else 'native'
+	server_ids = [server_sql.get_server_by_ip(ip).server_id for ip in server_ips]
+	with haproxy_install_mode.guard(service, server_ids):
+		haproxy_install_mode.validate_switch(service, server_ids, engine)
+		_service_actions_after_install(server_ips, server_ids, service, engine)
+
+
+def _service_actions_after_install(server_ips, server_ids, service, engine):
 	update_functions = {
 		'haproxy': service_sql.update_haproxy,
 		'nginx': service_sql.update_nginx,
@@ -696,14 +705,12 @@ def service_actions_after_install(server_ips: list[str], service: str, json_data
 		'keepalived': service_sql.update_keepalived,
 	}
 
-	for server_ip in server_ips:
-		server_id = server_sql.get_server_by_ip(server_ip).server_id
+	for server_ip, server_id in zip(server_ips, server_ids):
 		try:
 			update_functions[service](server_ip)
 		except Exception as e:
 			roxywi_common.handle_exceptions(e, 'Roxy-WI server', f'Cannot activate {service} on server {server_ip}')
 		if service != 'keepalived':
-			engine = installation_engine(json_data['services'][service])
 			is_docker = engine != 'native'
 			service_sql.insert_or_update_service_setting(server_id, service, 'restart', '1')
 			if is_docker:
@@ -763,6 +770,22 @@ def _create_default_config_in_db(server_id: int, *, container=False) -> None:
 	add_sql.insert_new_section(server_id, 'listen', 'stats', stats_config)
 
 
+@contextmanager
+def cluster_installation_guard(body: HAClusterRequest):
+	"""Reject incompatible members before any service in the cluster is queued."""
+	data = body.model_dump(mode='json')
+	options = data['services'].get('haproxy', {})
+	engine = installation_engine(options)
+	if not options.get('enabled') or engine == 'native':
+		yield
+		return
+	_authorize_installation_servers(data)
+	server_ids = [server['id'] for server in data.get('servers') or []]
+	with haproxy_install_mode.guard('haproxy', server_ids):
+		haproxy_install_mode.validate_switch('haproxy', server_ids, engine)
+		yield
+
+
 @guarded_service
 def install_service(service: str, json_data: Union[str, ServiceInstall, HAClusterRequest], cluster_id: int = None) -> int:
 	generate_functions = {
@@ -783,25 +806,29 @@ def install_service(service: str, json_data: Union[str, ServiceInstall, HACluste
 	if cluster_id:
 		json_data['cluster_id'] = cluster_id
 	_authorize_installation_servers(json_data)
-	try:
-		inv, server_ips = generate_functions[service](json_data, service)
-		if installation_engine((json_data.get('services') or {}).get(service, {})) == 'podman':
-			inv = podman_inventory(inv, service, json_data)
-	except Exception as e:
-		raise Exception(f'Cannot generate inv {service}: {e}')
-	try:
-		success_action = {
-			'type': 'service-installed',
-			'server_ips': server_ips,
-			'service': service,
-			'request': json_data,
-		}
-		role = 'podman_proxy' if installation_engine((json_data.get('services') or {}).get(service, {})) == 'podman' else service
-		return run_ansible_thread(
-			inv, server_ips, role, service.title(), success_action=success_action
-		)
-	except Exception as e:
-		raise Exception(f'Cannot install {service}: {e}')
+	server_ids = [node['id'] for node in json_data.get('servers') or []]
+	engine = installation_engine((json_data.get('services') or {}).get(service, {}))
+	with haproxy_install_mode.guard(service, server_ids if engine != 'native' else []):
+		haproxy_install_mode.validate_switch(service, server_ids, engine)
+		try:
+			inv, server_ips = generate_functions[service](json_data, service)
+			if engine == 'podman':
+				inv = podman_inventory(inv, service, json_data)
+		except Exception as e:
+			raise Exception(f'Cannot generate inv {service}: {e}')
+		try:
+			success_action = {
+				'type': 'service-installed',
+				'server_ips': server_ips,
+				'service': service,
+				'request': json_data,
+			}
+			role = 'podman_proxy' if engine == 'podman' else service
+			return run_ansible_thread(
+				inv, server_ips, role, service.title(), success_action=success_action
+			)
+		except Exception as e:
+			raise Exception(f'Cannot install {service}: {e}')
 
 
 @contextmanager
@@ -995,12 +1022,25 @@ def run_ansible_workflow(steps: list[dict], service_name: str) -> int:
 	)
 
 
+@contextmanager
+def _installation_mode_reservation(action):
+	if not action or action.get('type') != 'service-installed' or action.get('service') != 'haproxy':
+		yield
+		return
+	server_ids = [server_sql.get_server_by_ip(ip).server_id for ip in action['server_ips']]
+	engine = installation_engine(action['request']['services']['haproxy'])
+	with haproxy_install_mode.guard('haproxy', server_ids):
+		haproxy_install_mode.validate_switch('haproxy', server_ids, engine)
+		yield
+
+
 def run_installations(
 		inv: dict, server_ips: list, service: str, task_id: int,
 		on_success: Callable[[], None] = None,
 		already_running: bool = False,
 		run_locally: bool = False,
 		steps: list[dict] | None = None,
+		success_action: dict | None = None,
 ) -> None:
 	if not already_running:
 		InstallationTasks.update(
@@ -1013,17 +1053,18 @@ def run_installations(
 			'ansible_role': service,
 			'run_locally': run_locally,
 		}]
-		for step in operation_steps:
-			if step.get('run_locally'):
-				output = run_ansible_locally(step['inventory'], step['ansible_role'])
-			else:
-				output = run_ansible(
-					step['inventory'], step['server_ips'], step['ansible_role']
-				)
-			if output.get('failures') or output.get('dark'):
-				raise RuntimeError(_ansible_stats_error(output))
-		if on_success is not None:
-			on_success()
+		with _installation_mode_reservation(success_action):
+			for step in operation_steps:
+				if step.get('run_locally'):
+					output = run_ansible_locally(step['inventory'], step['ansible_role'])
+				else:
+					output = run_ansible(
+						step['inventory'], step['server_ips'], step['ansible_role']
+					)
+				if output.get('failures') or output.get('dark'):
+					raise RuntimeError(_ansible_stats_error(output))
+			if on_success is not None:
+				on_success()
 	except Exception as e:
 		InstallationTasks.update(
 			status='failed', finish_date=utc_now(), updated_at=utc_now(), error=str(e)

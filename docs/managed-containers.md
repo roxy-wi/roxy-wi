@@ -88,6 +88,15 @@ needs `nsenter` from util-linux and the existing noninteractive sudo permission.
 The process identity is checked again before probing. Unverifiable namespaces
 (including deployments hiding their container identity from cgroups) are refused.
 
+For HAProxy, the Tools API (`PUT /api/service/haproxy/<server_id>/install`)
+stores an explicit `container_engine` with the mode and runtime binding in one
+operation. Switching engines keeps the configured name but uses the new engine's
+rootful default without assuming a lifecycle unit. Use Service Settings to adopt
+a different owner or verified lifecycle unit. With TCP selected, the next Stats
+snapshot queries the configured Runtime API port in the selected container's
+network namespace. The native SSH Unix-socket option is not a container
+transport.
+
 HAProxy must run in master-worker mode (`-W`/`-Ws`) as container PID 1 for graceful
 reload. Roxy-WI verifies this and uses `USR2`. NGINX and Apache use their normal
 reload signal. Stop/start actions work with stopped Quadlet containers; restart

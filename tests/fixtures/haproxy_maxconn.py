@@ -28,7 +28,7 @@ def maxconn_host(product, monkeypatch):
     folder = product.root / 'configs'
     folder.mkdir()
     monkeypatch.setattr(stats_config.config_common, 'get_config_dir', lambda _service: str(folder))
-    def read(ip, port, command):
+    def read(ip, port, command, **_options):
         assert int(port) == 1999
         return stats_csv(state.rows[ip]) if command == 'show stat' else state.info[ip]
     def write(ip, port, command):

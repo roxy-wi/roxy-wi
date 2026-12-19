@@ -24,6 +24,8 @@ import app.modules.service.common as service_common
 import app.modules.roxywi.common as roxywi_common
 import app.modules.roxywi.overview as roxy_overview
 from app.modules.service.haproxy_runtime import execute_runtime_command
+from app.modules.service import haproxy_install_mode
+from app.modules.service.stats import haproxy_stats
 from app.views.service.views import ServiceActionView, ServiceBackendView, ServiceView
 from app.views.service.lets_encrypt_views import LetsEncryptView, LetsEncryptsView
 from app.views.service.le_profile_views import LetsEncryptDnsProfilesView, LetsEncryptDnsProfileView
@@ -295,10 +297,13 @@ def cpu_ram_metrics(server_ip: Union[IPvAnyAddress, DomainName], server_id: int,
 
 
 @bp.get('/haproxy/bytes/<server_ip>')
+@get_user_params()
 @validate()
 def show_haproxy_bytes(server_ip: Union[IPvAnyAddress, DomainName]):
     try:
         return roxy_overview.show_haproxy_binout(str(server_ip))
+    except HTTPException:
+        raise
     except Exception as e:
         return f'error: {safe_error_message(e)}'
 
@@ -352,6 +357,8 @@ def show_service_settings(service, server_id):
     from app.modules.service import container_settings
     settings.update({'container_' + key: value for key, value in container_settings.runtime(server_id, service).items()})
     settings['container_name'] = container_settings.name(server_id, service) if settings.get('dockerized') == '1' else settings.get('container_name', '')
+    if service == 'haproxy':
+        settings.setdefault('stats_socket', haproxy_stats.DEFAULT_STATS_SOCKET)
     return render_template('ajax/service_settings.html', settings=settings, service=service,
                            server_id=server_id, lang=g.user_params['lang'])
 
@@ -402,6 +409,14 @@ def show_haproxy_sources(service, server_id):
                            server_id=server_id, lang_code=g.user_params['lang'])
 
 
+def _stats_settings_error(code):
+    language = g.user_params['lang']
+    if language not in app.jinja_env.get_template('languages/languages.html').module.languages:
+        language = 'en'
+    messages = app.jinja_env.get_template(f'languages/{language}.html').module.haproxy_stats
+    return jsonify(status='failed', error=messages[code]), 400
+
+
 @bp.post('/settings/<service>')
 @check_services
 @get_user_params()
@@ -420,6 +435,18 @@ def save_service_settings(service):
         values['multiple_config_files'] = request.form['serverSettingsMultipleConfigs']
     if any(value not in ('0', '1') for value in values.values()):
         return jsonify({'status': 'failed', 'error': 'Invalid service setting'}), 400
+    if 'stats_transport' in request.form or 'stats_socket' in request.form:
+        if service != 'haproxy' or int(g.user_params['role']) > 2:
+            return jsonify(status='failed', error='Forbidden'), 403
+        if len(request.form.getlist('stats_transport')) != 1:
+            return _stats_settings_error('stats_invalid_method')
+        if len(request.form.getlist('stats_socket')) != 1:
+            return _stats_settings_error('stats_invalid_socket')
+        values.update(stats_transport=request.form['stats_transport'], stats_socket=request.form['stats_socket'])
+        try:
+            haproxy_stats.validate_settings(values['stats_transport'], values['stats_socket'], values['dockerized'])
+        except haproxy_stats.StatsError as exc:
+            return _stats_settings_error(exc.code)
     from app.modules.connectors import containers
     try:
         runtime = containers.validate({key:request.form['container_' + key] for key in ('engine','owner','unit') if 'container_' + key in request.form})
@@ -445,7 +472,10 @@ def save_service_settings(service):
         transaction_args = ('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ()
         from app.modules.service.ha_mutation import mutation
         reservation = mutation(server_ids=[server_id]) if service == 'keepalived' else nullcontext()
-        with reservation, database.atomic(*transaction_args):
+        with reservation, haproxy_install_mode.guard(service, [server_id]), database.atomic(*transaction_args):
+            if (service == 'haproxy' and values['dockerized'] == '1' and 'stats_transport' not in values
+                    and service_sql.select_service_setting(server_id, service, 'stats_transport') == 'ssh'):
+                return _stats_settings_error('stats_invalid_method')
             for setting, value in values.items():
                 if not service_sql.insert_or_update_service_setting(server_id, service, setting, value):
                     raise RuntimeError('Cannot save service settings')

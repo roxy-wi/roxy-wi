@@ -103,6 +103,7 @@ def execute_operation(operation_id: str, task_id: int) -> str:
             already_running=True,
             run_locally=bool(payload.get('run_locally')),
             steps=payload.get('steps'),
+            success_action=payload.get('success_action'),
         )
         return InstallationTasks.get_by_id(task.id).status
     except Exception:

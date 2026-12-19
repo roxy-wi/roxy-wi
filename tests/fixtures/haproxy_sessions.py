@@ -38,7 +38,7 @@ def sessions_host(product, monkeypatch):
                             list_override=None)
     Setting.update(value='1999').where(Setting.param == 'haproxy_sock_port', Setting.group_id == 1).execute()
 
-    def execute(server, port, command):
+    def execute(server, port, command, **_options):
         assert int(port) == 1999
         state.calls.append((server, command))
         if command.startswith('shutdown session '):
