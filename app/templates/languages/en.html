@@ -2293,6 +2293,8 @@
 } %}
 
 {% set connection_profiles = {
+    "local_settings": "Use local settings",
+    "missing_revision": "Saved revision unavailable. Choose a connection.",
     "title": "Connection profiles",
     "intro": "Reuse a named connection and its credentials across integrations. TLS is enabled by default.",
     "new": "New connection profile",
@@ -2331,7 +2333,31 @@
     "checking": "Checking connection…",
     "saved": "Connection profile saved.",
     "removed": "Connection profile deleted.",
-    "failed": "The request failed."
+    "failed": "The request failed.",
+    "messages": {
+        "invalid_profile": "Check the destination, transport and credentials.",
+        "identity_changed": "Re-enter or clear credentials before changing the destination.",
+        "tls_required": "Clear TLS credentials before switching to plain transport.",
+        "key_pair_required": "Provide both the client certificate and its private key.",
+        "password_required": "Enter a password.",
+        "token_required": "Enter a token or API key.",
+        "clear_credentials": "Clear the saved credentials before changing authentication.",
+        "invalid_tls": "Check the CA, client certificate and private key.",
+        "not_found": "Connection profile not found.",
+        "forbidden": "You cannot manage this connection profile.",
+        "missing_group": "Group not found.",
+        "immutable_group": "Create a new profile to change groups.",
+        "stale_revision": "The profile changed. Reload the page and try again.",
+        "duplicate_name": "A profile with this name already exists.",
+        "disabled": "This connection profile is disabled.",
+        "in_use": "This profile is in use. You can disable it.",
+        "revision_required": "Provide the current profile revision.",
+        "check_unverified": "UDP delivery cannot be verified. No datagram was sent.",
+        "check_connected": "Connection established. No application data was sent.",
+        "check_accepted": "The receiver accepted the HEAD request.",
+        "check_rejected": "The receiver did not accept the HEAD request.",
+        "check_failed": "Connection failed. Check the destination, TLS and credentials."
+    }
 } %}
 
 {% set external_audit = {
