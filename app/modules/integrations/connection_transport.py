@@ -3,10 +3,13 @@ from contextlib import contextmanager
 import base64
 import http.client
 import ipaddress
+import json
 import os
 from pathlib import Path
 import socket
 import ssl
+import subprocess
+import sys
 import tempfile
 from threading import Event, Timer
 from time import monotonic
@@ -29,9 +32,31 @@ def tls_context(credentials):
     return context
 
 
-def destination_addresses(host, port):
+_GETADDRINFO = (
+    'import json, socket, sys; '
+    'print(json.dumps(socket.getaddrinfo(sys.argv[1], int(sys.argv[2]), type=socket.SOCK_STREAM)))'
+)
+
+
+def destination_addresses(host, port, *, deadline=None):
+    if deadline is None:
+        answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    else:
+        # A subprocess can be cancelled even while the system resolver is blocked.
+        # Keep the OS's address order and complete socket addresses (IPv6 scope).
+        try:
+            completed = subprocess.run(
+                [sys.executable, '-c', _GETADDRINFO, host, str(port)],
+                capture_output=True, text=True, check=True, timeout=_remaining(deadline),
+            )
+        except subprocess.TimeoutExpired as error:
+            raise TimeoutError('DNS resolution deadline reached') from error
+        except subprocess.CalledProcessError:
+            raise OSError('Destination did not resolve') from None
+        answers = json.loads(completed.stdout)
     addresses = []
-    for family, _, _, _, address in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM):
+    for family, _, _, _, address in answers:
+        address = tuple(address)
         ip = ipaddress.ip_address(address[0])
         if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
             raise ValueError('Destination is not permitted')
@@ -45,16 +70,23 @@ def destination_addresses(host, port):
     return addresses
 
 
-def open_socket(settings, credentials):
+def _remaining(deadline):
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError('Connection deadline reached')
+    return remaining
+
+
+def open_socket(settings, credentials, *, addresses=None, deadline=None):
     # Resolve once and connect to that exact address; the TLS name stays the
     # configured host. Check all answers before sending any credentials.
-    deadline = monotonic() + settings['timeout']
-    addresses = destination_addresses(settings['host'], settings['port'])
+    if deadline is None:
+        deadline = monotonic() + settings['timeout']
+    if addresses is None:
+        addresses = destination_addresses(settings['host'], settings['port'], deadline=deadline)
     last_error = None
     for family, address in addresses:
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise TimeoutError('Connection timeout')
+        remaining = _remaining(deadline)
         stream = socket.socket(family, socket.SOCK_STREAM)
         try:
             stream.settimeout(remaining)
@@ -65,17 +97,26 @@ def open_socket(settings, credentials):
             continue
         try:
             if settings['transport'] in {'tcp_tls', 'https'}:
-                stream = tls_context(credentials).wrap_socket(stream, server_hostname=settings['host'])
+                context = tls_context(credentials)
+                _remaining(deadline)
+                stream = context.wrap_socket(
+                    stream, server_hostname=settings['host'], do_handshake_on_connect=False)
+                stream.settimeout(_remaining(deadline))
+                stream.do_handshake()
+            stream.settimeout(_remaining(deadline))
             return stream
         except BaseException:
             stream.close()
             raise
+    _remaining(deadline)
+    if last_error is None:
+        raise ValueError('Destination did not resolve')
     raise last_error
 
 
 @contextmanager
-def bounded_stream(settings, credentials, deadline):
-    stream = open_socket(settings, credentials)
+def bounded_stream(settings, credentials, deadline, *, addresses=None):
+    stream = open_socket(settings, credentials, addresses=addresses, deadline=deadline)
     remaining = deadline-monotonic()
     if remaining <= 0:
         stream.close()
@@ -122,6 +163,8 @@ def http_headers(settings, credentials):
 
 def check_connection(connection):
     settings, credentials = connection.settings, connection.credentials
+    if settings.get('purpose'):
+        return {'status': 'unverified', 'detail': 'Use the provider check'}
     if settings['transport'] == 'udp':
         return {'status': 'unverified', 'detail': 'UDP has no connection or delivery acknowledgement'}
     deadline = monotonic()+settings['timeout']

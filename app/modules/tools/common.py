@@ -332,6 +332,10 @@ def tool_inventory(body, *, stage='install'):
                 raise RoxywiValidationError('invalid_configuration')
             payload['image'] = f'ghcr.io/roxy-wi/roxy-wi-{body.component}:{selected}'
         rabbit = RabbitConnectionSettings.load()
+        if getattr(rabbit, 'tls', None):
+            # External agent installers only accept plaintext AMQP parameters.
+            # Do not export the system profile's secrets or downgrade AMQPS.
+            rabbit = RabbitConnectionSettings.load(local_only=True)
         if server is not None and rabbit.host in ('localhost', '127.0.0.1', '::1'):
             raise RoxywiValidationError('rabbit_remote_host')
         prefix = body.component.upper()
