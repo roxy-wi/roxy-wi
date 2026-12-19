@@ -13,6 +13,7 @@ pytz>=2017.3
 tzlocal>=5.2,<6
 requests==2.34.2
 Authlib==1.9.4
+joserfc>=1.6.8,<2
 pyTelegramBotAPI>=3.6.3 
 future>=0.13.1
 jinja2>=2.10.1

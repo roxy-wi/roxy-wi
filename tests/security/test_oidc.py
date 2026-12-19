@@ -4,7 +4,8 @@ import uuid
 from pathlib import Path
 
 import pytest
-from authlib.jose import JsonWebKey, JsonWebToken
+from joserfc import jwt
+from joserfc.jwk import RSAKey
 from flask_jwt_extended import create_access_token
 from flask import g, render_template
 
@@ -260,12 +261,12 @@ def test_oidc_callback_issues_normal_jwt_cookie(client, monkeypatch):
 @pytest.mark.security
 def test_oidc_signed_id_token_is_verified(monkeypatch):
     provider = make_provider()
-    key = JsonWebKey.generate_key('RSA', 2048, is_private=True, options={'kid': 'test-key'})
+    key = RSAKey.generate_key(parameters={'kid': 'test-key'})
     public_jwks = {'keys': [key.as_dict(is_private=False)]}
     monkeypatch.setattr(oidc_routes, '_load_jwks', lambda *_args: public_jwks)
 
     now = int(time.time())
-    encoded = JsonWebToken(['RS256']).encode(
+    encoded = jwt.encode(
         {'alg': 'RS256', 'kid': 'test-key'},
         {
             'iss': provider.issuer,
@@ -278,8 +279,6 @@ def test_oidc_signed_id_token_is_verified(monkeypatch):
         },
         key,
     )
-    if isinstance(encoded, bytes):
-        encoded = encoded.decode('utf-8')
 
     claims = oidc_routes._validate_id_token(
         provider,
@@ -291,24 +290,23 @@ def test_oidc_signed_id_token_is_verified(monkeypatch):
 
 
 @pytest.mark.security
-def test_oidc_id_token_rejects_wrong_nonce(monkeypatch):
+@pytest.mark.parametrize('case', ['nonce', 'issuer', 'expired', 'algorithm', 'wrong_key', 'bad_jwks'])
+def test_oidc_id_token_rejects_invalid_input(monkeypatch, case):
     provider = make_provider()
-    key = JsonWebKey.generate_key('RSA', 2048, is_private=True, options={'kid': 'test-key'})
-    monkeypatch.setattr(
-        oidc_routes,
-        '_load_jwks',
-        lambda *_args: {'keys': [key.as_dict(is_private=False)]},
-    )
+    key = RSAKey.generate_key(parameters={'kid': 'test-key'})
+    trusted = RSAKey.generate_key(parameters={'kid': 'test-key'}) if case == 'wrong_key' else key
+    jwks = {} if case == 'bad_jwks' else {'keys': [trusted.as_dict(is_private=False)]}
+    monkeypatch.setattr(oidc_routes, '_load_jwks', lambda *_args: jwks)
     now = int(time.time())
-    encoded = JsonWebToken(['RS256']).encode(
+    encoded = jwt.encode(
         {'alg': 'RS256', 'kid': 'test-key'},
         {
-            'iss': provider.issuer,
+            'iss': 'https://other.example.test' if case == 'issuer' else provider.issuer,
             'sub': 'stable-subject',
             'aud': provider.client_id,
-            'exp': now + 300,
+            'exp': now - 300 if case == 'expired' else now + 300,
             'iat': now,
-            'nonce': 'actual-nonce',
+            'nonce': 'wrong' if case == 'nonce' else 'expected-nonce',
         },
         key,
     )
@@ -316,7 +314,7 @@ def test_oidc_id_token_rejects_wrong_nonce(monkeypatch):
     with pytest.raises(OidcLoginError) as error:
         oidc_routes._validate_id_token(
             provider,
-            {'id_token_signing_alg_values_supported': ['RS256']},
+            {'id_token_signing_alg_values_supported': ['RS512' if case == 'algorithm' else 'RS256']},
             {'id_token': encoded},
             'expected-nonce',
         )
