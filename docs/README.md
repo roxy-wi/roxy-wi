@@ -14,6 +14,7 @@ adding a Markdown file here does not publish it to roxy-wi.org.
 - [Shared Keepalived/Pacemaker readiness and evidence](ha-readiness.md)
 - [Personal API tokens](personal-api-tokens.md)
 - [Local authenticator MFA, policy, API login and account recovery](local-authentication.md)
+- [Local account passkeys, policy and recovery](local-passkeys.md)
 - [Managed Docker/Podman components, adoption and witness lifecycle](managed-containers.md)
 - [External certificate providers and CertWarden](certificate-sources.md)
 - [Roxy-WI controller deployment with Podman Quadlet](podman-controller.md)

@@ -7,8 +7,9 @@
         container.find('[data-setup-secret]').val(data.secret);
         container.find('form').off('submit').on('submit', function (event) {event.preventDefault(); submit(container.find('[data-setup-code]').val());});
     }
-    window.roxywiTotpEnrollment = function (initial, step, complete, failed) {
-        request('/auth/enrollment/start', 'POST', {challenge:initial.challenge}).then(function (data) {
+    window.roxywiTotpEnrollment = function (initial, step, complete, failed, started) {
+        return request('/auth/enrollment/start', 'POST', {challenge:initial.challenge}).then(function (data) {
+            if (started) started();
             const panel = $('<div>').appendTo(step);
             $('<img>').attr('alt', t('qr')).appendTo(panel);
             $('<input data-setup-secret readonly>').appendTo($('<label>').text(t('setup_key')).appendTo(panel));

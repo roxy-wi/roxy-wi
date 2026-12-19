@@ -10,7 +10,7 @@ import time
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.hmac import HMAC
 
-from flask import has_request_context, session, request, g
+from flask import current_app, has_request_context, session, request, g
 from flask_jwt_extended import get_jwt
 from app.modules.db import local_authentication as db
 from app.modules.roxy_wi_tools import Tools
@@ -28,6 +28,16 @@ def now():
 
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
+
+
+def operation_token(operation, binding, purpose):
+    """Stable replay key for one browser operation, scoped to a credential session."""
+    key = current_app.config['SECRET_KEY']
+    key = key.encode('utf-8') if isinstance(key, str) else bytes(key)
+    material = json.dumps(['roxywi.local-auth.operation.v1', purpose, binding, operation]).encode()
+    mac = HMAC(key, hashes.SHA256())
+    mac.update(material)
+    return mac.finalize().hex()
 
 
 def password_version(user):
@@ -234,7 +244,7 @@ def validate_session(claims):
                         (not has_request_context() or request.endpoint not in {
                             'local_auth.security_page', 'local_auth.security_status', 'local_auth.reauthenticate',
                             'local_totp.totp_setup', 'local_totp.totp_confirm', 'logout',
-                            'passkeys.page', 'passkeys.register_options', 'passkeys.register_finish'})):
+                            'passkeys.page', 'passkeys.management_check', 'passkeys.register_options', 'passkeys.register_finish'})):
                     return False
             if has_request_context():
                 g.local_auth_principal = dict(jti=claims.get('jti'), snapshot=snapshot)
@@ -262,7 +272,7 @@ def record(user_id, event, outcome='success', external=True, reason_code=None, a
                 'authentication.verified', 'authentication.passkey.login', 'authentication.recovery.used'})
             adapter.record(event, exported, user_id=user_id if actor_verified else None,
                            group_id=int(user.group_id) if user else None, details=details,
-                           use_recovery_reserve=login_result)
+                           **({'use_recovery_reserve': True} if login_result else {}))
         except adapter.AuditStorageUnavailable:
             if outcome not in ('denied', 'failed'):
                 raise
@@ -272,7 +282,7 @@ def record(user_id, event, outcome='success', external=True, reason_code=None, a
                            user_id=user_id, event=event)
 
 
-def issue_challenge(user, purpose, payload=None, binding='', ttl=300):
+def issue_challenge(user, purpose, payload=None, binding='', ttl=300, *, not_after=None, token=None):
     expected = getattr(user, '_authentication_snapshot', None)
     with atomic():
         current, row = _locked_account(user.user_id)
@@ -281,16 +291,35 @@ def issue_challenge(user, purpose, payload=None, binding='', ttl=300):
         if current.username != user.username or password_version(current) != password_version(user):
             raise RoxywiPublicError('Account credentials changed; authenticate again')
         user = current
-        token = secrets.token_urlsafe(32)
+        token = token or secrets.token_urlsafe(32)
         timestamp = now()
+        expires_at = timestamp + min(ttl, 600)
+        if not_after is not None:
+            expires_at = min(expires_at, not_after)
         db.prune_challenges(user.user_id, timestamp)
         if db.live_challenges(user.user_id, timestamp) >= 20:
             raise RoxywiPublicError('Too many pending authentication requests; try again later')
         db.create_challenge(token_hash=digest(token), user_id=user.user_id, purpose=purpose,
             epoch=row.epoch, password_version=password_version(user),
             binding=digest(binding) if binding else '',
-            payload=crypt_password(json.dumps(payload or {})).decode('ascii'), expires_at=timestamp + min(ttl, 600))
+            payload=crypt_password(json.dumps(payload or {})).decode('ascii'), expires_at=expires_at)
         return token
+
+
+def inspect_challenge(user, token, purpose, binding):
+    """Read an unexpired, unspent continuation for this locked account and binding."""
+    if not isinstance(token, str) or not token or len(token) > 256:
+        return None
+    with atomic():
+        current = bind_snapshot(user.user_id, expected_snapshot(user))
+        row = _state_locked(current)
+        if not local_user(current) or row.blocked_until > now():
+            return None
+        challenge = db.lock_live_challenge(digest(token), purpose, digest(binding) if binding else '', now())
+        if (challenge is None or challenge.user_id != current.user_id or challenge.epoch != row.epoch or
+                challenge.password_version != password_version(current)):
+            return None
+        return json.loads(decrypt_password(challenge.payload)), challenge.expires_at
 
 
 def consume_challenge(token, purpose, verify=None, binding='', *, on_verified=None):
@@ -332,6 +361,7 @@ def consume_challenge(token, purpose, verify=None, binding='', *, on_verified=No
         if verified:
             db.consume_challenge(token_hash)
             db.set_failures(user.user_id, 0, 0)
+            payload['_expires_at'] = challenge.expires_at
             payload['_verified_proof'] = dict(_snapshot(user, _state_locked(user)), auth_time=now())
             result = (user, payload)
             if on_verified is not None:
@@ -340,6 +370,37 @@ def consume_challenge(token, purpose, verify=None, binding='', *, on_verified=No
             failures = row.failed_attempts + 1
             db.set_failures(user.user_id, failures if failures < 5 else 0, now() + 300 if failures >= 5 else 0)
     return result
+
+
+def rotate_login_challenge(token, purpose, binding, operation, *, enrollment=False, retain=False):
+    """Offer a factor without renewing or charging the password challenge."""
+    if purpose not in ('login:web', 'login:api') or not isinstance(token, str) or len(token) > 256:
+        return None
+    token_hash = digest(token)
+    candidate = db.challenge(token_hash)
+    if candidate is None:
+        return None
+    with atomic():
+        user = current_user(candidate.user_id)
+        if user is None:
+            return None
+        row = _state_locked(user)
+        user._authentication_snapshot = _snapshot(user, row)
+        db.lock_state_row(user.user_id)
+        if not user.enabled or not local_user(user) or row.blocked_until > now():
+            return None
+        challenge = db.lock_live_challenge(token_hash, purpose, digest(binding) if binding else '', now())
+        if challenge is None or challenge.epoch != row.epoch or challenge.password_version != password_version(user):
+            return None
+        payload = json.loads(decrypt_password(challenge.payload))
+        if bool(payload.get('enrollment')) != enrollment or (enrollment and has_factor(user.user_id)):
+            return None
+        replacement = token if retain else secrets.token_urlsafe(32)
+        if not retain and db.rotate_challenge(token_hash, digest(replacement)) != 1:
+            return None
+        if enrollment:
+            return operation(user, replacement, payload, challenge.expires_at)
+        return operation(user, replacement)
 
 
 def verify_recovery(user, value):
@@ -385,13 +446,23 @@ def session_binding():
         return ''
 
 
-def require_sensitive_action(user, data, purpose='personal_token.create', *, on_verified=None):
+def require_sensitive_action(user, data, purpose='personal_token.create', *, on_verified=None,
+                             before_verify=None, proof_action=None):
     user = bind_snapshot(user.user_id, expected_snapshot(user))
     if not local_user(user):
         raise RoxywiPublicError('Use your identity provider to manage this account')
     if data.get('reauth_token'):
-        result = consume_challenge(data['reauth_token'], 'reauth:' + purpose, binding=session_binding(),
-                                   verify=lambda actual, payload: actual.user_id == user.user_id, on_verified=on_verified)
+        def consume_proof():
+            return consume_challenge(data['reauth_token'], 'reauth:' + purpose, binding=session_binding(),
+                verify=lambda actual, payload: actual.user_id == user.user_id and
+                    (payload.get('action') is None or payload.get('action') == proof_action),
+                on_verified=on_verified)
+        if before_verify is None:
+            result = consume_proof()
+        else:
+            with atomic():
+                before_verify(bind_snapshot(user.user_id, expected_snapshot(user)))
+                result = consume_proof()
         if result:
             return
         raise RoxywiPublicError('Authentication proof expired or was already used')
@@ -402,6 +473,8 @@ def require_sensitive_action(user, data, purpose='personal_token.create', *, on_
     # credential to the original incarnation and epoch again under lock.
     with atomic():
         user = bind_snapshot(user.user_id, expected)
+        if before_verify is not None:
+            before_verify(user)
         token = issue_challenge(user, 'sensitive:' + purpose, ttl=60)
         def verify(actual, _payload):
             return password_matches and (not has_factor(actual.user_id) or verify_factor(actual, data))

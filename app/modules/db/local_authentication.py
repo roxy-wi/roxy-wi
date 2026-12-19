@@ -118,6 +118,26 @@ def charge_challenge(token_hash, purpose, binding, timestamp):
     return None
 
 
+def lock_live_challenge(token_hash, purpose, binding, timestamp):
+    query = AuthenticationChallenge.select().where(
+        AuthenticationChallenge.token_hash == token_hash,
+        AuthenticationChallenge.purpose == purpose, AuthenticationChallenge.binding == binding,
+        AuthenticationChallenge.expires_at >= timestamp, AuthenticationChallenge.used == False,
+        AuthenticationChallenge.attempts < 5)
+    if not isinstance(AuthenticationChallenge._meta.database, SqliteDatabase):
+        query = query.for_update()
+    return query.get_or_none()
+
+
+def rotate_challenge(token_hash, replacement_hash):
+    return AuthenticationChallenge.update(token_hash=replacement_hash).where(
+        AuthenticationChallenge.token_hash == token_hash).execute()
+
+
+def has_recovery(user_id):
+    return RecoveryCode.select().where(RecoveryCode.user_id == user_id).exists()
+
+
 def consume_challenge(token_hash):
     AuthenticationChallenge.update(used=True).where(AuthenticationChallenge.token_hash == token_hash).execute()
 
