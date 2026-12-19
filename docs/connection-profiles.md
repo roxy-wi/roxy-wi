@@ -65,6 +65,10 @@ deletion, checks visibility/enabled state and returns the selected revision.
 Use the consuming group even for a shared profile. The combination of group,
 consumer and consumer ID identifies one reference. Rebinding only moves that
 reference. Release references before retiring their group.
+Call `unbind_use(profile_id, group_id, consumer=..., consumer_id=...)` inside
+the transaction removing the consumer. It returns true when the expected
+reference was removed and false on a retry or after a rebind. It also works
+on disabled profiles. A rollback restores the reference.
 Do not grant callers a public endpoint that simply exposes `resolve()`.
 
 An integration must choose explicitly how queued work uses revisions. Updating
@@ -138,3 +142,8 @@ database. The application initializes the schema at test startup.
 ```sh
 ROXYWI_DATABASE_ENGINE=mysql python -m pytest tests/integration/test_connection_profile_storage.py -q
 ```
+
+For a retryable release, retain the opaque `assignment_id` returned by
+`bind_use()` and pass it to `unbind_use()`. The assignment identity is
+distinct from the profile's revision and changes when the target is reassigned.
+Omitting it is for immediate cleanup inside the owning write transaction only.
