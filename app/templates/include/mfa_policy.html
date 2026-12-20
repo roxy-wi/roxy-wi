@@ -1,0 +1,23 @@
+{% set mfa = lang.local_mfa %}
+<section id="security-policy" class="security-card" hidden>
+    <h3>{{ mfa.local_policy }}</h3>
+    <p>{{ mfa.policy_scope }}</p>
+    <p class="policy-warning">{{ mfa.policy_description }}</p>
+    <p role="status" id="security-feedback" aria-live="polite"></p>
+    <div class="security-policy-fields">
+        <div>
+            <label for="mfa-policy">{{ mfa.require_mfa }}</label>
+            <select id="mfa-policy" class="form-control">
+                <option value="off">{{ mfa.optional }}</option>
+                <option value="admin">{{ mfa.admins }}</option>
+                <option value="all">{{ mfa.local_accounts }}</option>
+            </select>
+        </div>
+        <div>
+            <label for="mfa-grace">{{ mfa.grace }}</label>
+            <input id="mfa-grace" type="number" min="1" max="30" value="7" required class="form-control">
+        </div>
+        <button id="save-mfa-policy" type="button" disabled>{{ mfa.save_policy }}</button>
+    </div>
+    <p id="policy-enroll" hidden>{{ mfa.enroll_first }} <a href="{{ url_for('local_auth.security_page') }}">{{ mfa.account_security }}</a></p>
+</section>

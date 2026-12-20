@@ -105,7 +105,7 @@ function loadSettings() {
 			if (data.indexOf('error:') != '-1') {
 				toastr.error(data);
 			} else {
-				$('#settings').html(data);
+				$('#admin-general-settings').html(data);
 				$.getScript(awesome);
 				$( "input[type=checkbox]" ).checkboxradio();
 				$( "select" ).selectmenu();

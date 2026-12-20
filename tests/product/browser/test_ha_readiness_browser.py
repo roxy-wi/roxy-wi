@@ -51,7 +51,7 @@ def test_native_audit_gui_queues_displays_evidence_and_saves_domains(logged_in,p
     assert 'NeverExposeThisSecret' not in page.content()
     if os.environ.get('ROXYWI_CAPTURE_HA_DOCS')=='1':
         page.wait_for_load_state('networkidle');page.evaluate('window.scrollTo(0,0)')
-        folder=Path(__file__).resolve().parents[3]/'docs/screenshots/ha-readiness';folder.mkdir(parents=True,exist_ok=True)
+        folder=Path(__file__).resolve().parents[3]/'.test-artifacts/ha-readiness';folder.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(folder/'overview.png'))
     page.locator('#ha-readiness-tabs a[href="#ha-readiness-settings"]').click()
     page.get_by_text('Record an external test',exact=True).click()

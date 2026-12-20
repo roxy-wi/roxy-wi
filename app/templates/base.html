@@ -1,6 +1,5 @@
 <html lang="{{lang|default('en')}}">
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
-{% from 'languages/languages.html' import languages %}
 {% from 'include/input_macros.html' import select, checkbox %}
 	<head>
 		<title>{% block title %}{% endblock %}</title>
@@ -73,31 +72,6 @@
 					<a href="{{ url_for('api.swagger_ui') }}" class="footer-link" target="_blank" title="Swagger">Swagger</a>
 				</div>
 			</div>
-		</div>
-		<div id="show-user-settings" style="display: none;">
-			<table class="overview" id="show-user-settings-table" title="{{lang.words.user3|title()}} {{lang.words.settings}}">
-                <tr><td colspan="2"><a href="{{ url_for('user.api_access_page') }}">{{ lang.personal_tokens.title }}</a></td></tr>
-				<tr>
-					<td class="padding20" style="width: 70%">{{lang.words.alerts|title()}}</td>
-					<td>
-						{{ checkbox('disable_alerting') }}
-					</td>
-				</tr>
-				<tr class="padding20">
-					<td class="padding20">{{lang.words.language|title()}}</td>
-					<td>
-						{{ select('lang_select', values=languages, selected=lang.lang_short) }}
-					</td>
-				</tr>
-				<tr id="show-user-settings-group"></tr>
-				<tr id="show-user-settings-them">
-                    <td class="padding20">{{lang.words.theme|title()}}</td>
-					<td>
-                        {% set themes = {'dark': lang.words.dark|title(), 'light': lang.words.light|title()} %}
-						{{ select('theme_select', values=themes) }}
-					</td>
-                </tr>
-			</table>
 		</div>
 		<div id="statistic" style="display: none;">
 			<div style="font-size: 1em;font-weight: bold;padding-top: 10px;" id="statistic-body"></div>

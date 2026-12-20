@@ -98,10 +98,13 @@ def login_complete():
 @jwt_required(locations=['cookies'])
 def security_page():
     from app.modules.roxywi.common import get_users_params, get_user_lang_for_flask
-    from flask import g
-    actor()
+
+    user = actor()
     g.user_params = get_users_params()
-    return render_template('security.html', lang=get_user_lang_for_flask())
+    return render_template(
+        'security.html', lang=get_user_lang_for_flask(), local_account=security.local_user(user),
+        login_method=get_jwt().get('auth_method'),
+    ), {'Cache-Control': 'no-store'}
 
 
 @bp.get('/auth/security')
@@ -109,11 +112,14 @@ def security_page():
 def security_status():
     user = actor()
     rule = security.policy()
-    return jsonify(totp=any(p.__name__.endswith('.totp') and p.has_factor(user.user_id) for p in security.providers()),
-        factors=[p.__name__.split('.')[-1] for p in security.providers() if p.has_factor(user.user_id)], policy=rule.mode,
-        grace_until=rule.grace_until, admin=security.can_manage_policy(user),
+    factors = [p.__name__.split('.')[-1] for p in security.providers() if p.has_factor(user.user_id)]
+    return jsonify(
+        totp='totp' in factors, factors=factors, policy=rule.mode, grace_until=rule.grace_until,
+        admin=security.can_manage_policy(user), local_account=security.local_user(user),
+        mfa_required=security.policy_applies(user, rule),
         enrollment_required=security.enrollment_required(user),
-        recovery_remaining=db.count_recovery(user.user_id))
+        recovery_remaining=db.count_recovery(user.user_id),
+    ), {'Cache-Control': 'no-store'}
 
 
 @bp.post('/auth/recovery-codes')

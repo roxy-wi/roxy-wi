@@ -33,7 +33,7 @@ def test_acl_gui_discovers_lists_and_reviews_version_without_automatic_apply(log
     page.get_by_role('button',name='View content / diff',exact=True).click()
     expect(page.locator('#acl-diff')).to_contain_text('192.0.2.0/24')
     if os.environ.get('ROXYWI_CAPTURE_ACL_DOCS')=='1':
-        page.wait_for_load_state('networkidle');folder=Path(__file__).resolve().parents[3]/'docs/screenshots/managed-acl';folder.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(folder/'feeds.png'))
+        page.wait_for_load_state('networkidle');folder=Path(__file__).resolve().parents[3]/'.test-artifacts/managed-acl';folder.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(folder/'feeds.png'))
     row=ManagedAclVersion.get()
     page.goto(product_url+'/insights/acl-feeds?change='+str(row.change_id))
     expect(page.locator('#acl-selected')).to_contain_text('Reviewed IP feed')

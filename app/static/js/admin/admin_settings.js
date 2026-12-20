@@ -29,14 +29,14 @@ $( function() {
 	$('#mail-section-head').click(function () {
 		hideAndShowSettings('mail');
 	});
-	$( "#settings select" ).on('select2:select',function() {
+	$( "#admin-settings-table select" ).on('select2:select',function() {
 		var id = $(this).attr('id');
 		var val = $(this).val();
 		updateSettings(id, val);
 		let section = $(this).parent().parent().attr('class').split(' ')[1].split('-')[0];
 		updateSettings(id, section, val);
 	});
-	$( "#settings input" ).change(function() {
+	$( "#admin-settings-table input" ).change(function() {
 		var id = $(this).attr('id');
 		var val = $(this).val();
 		if($('#'+id).is(':checkbox')) {

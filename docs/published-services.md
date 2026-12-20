@@ -61,8 +61,6 @@ At most 256 proxy bindings are returned per map query, 128 frontends per binding
 Oversized inventories fail explicitly instead of silently claiming completeness.
 There is no automatic application configuration mutation from this feature.
 
-![Native publication map with synthetic test data](screenshots/service-map/map.png)
-
 ## Verification
 
 Automated database/API tests cover encrypted discovery, confirmation/retraction,
@@ -100,7 +98,3 @@ Confirmation reads and per-snapshot limits use an `assessment_id` database index
 ## Shared interface
 
 The map uses the shared workspace, buttons, status badges and responsive jQuery UI dialog. The shared table supports search, sorting, pagination and mobile column labels. The Actions column is not sortable and reserves space for three compact icon buttons; available actions depend on permissions and confirmation state. Changing the theme uses the existing application theme. Empty results and refresh errors remain distinct, and a failed refresh keeps the last successful map visible.
-
-![Publication map in the dark theme](screenshots/service-map/map-dark-1440.png)
-
-![Responsive confirmation dialog](screenshots/service-map/confirmation-dark-390.png)

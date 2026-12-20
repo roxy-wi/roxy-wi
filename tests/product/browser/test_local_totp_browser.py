@@ -1,6 +1,5 @@
 """Synthetic browser evidence; screenshots never retain setup/recovery secrets."""
 import os
-from pathlib import Path
 
 import pyotp
 import pytest
@@ -14,13 +13,17 @@ pytestmark=[pytest.mark.browser,pytest.mark.skipif(os.environ.get('ROXYWI_TEST_B
 
 
 @pytest.mark.parametrize('theme',['light','dark'])
-def test_totp_enrollment_management_and_login(logged_in,product_url,product,monkeypatch,theme):
+def test_totp_enrollment_management_and_login(logged_in, product_url, product, monkeypatch, theme, tmp_path):
     clock=[1893456000]
     monkeypatch.setattr(security,'now',lambda:clock[0])
     page=logged_in
     page.add_init_script("localStorage.setItem('theme', '"+theme+"')")
     page.goto(product_url+'/security')
     expect(page.locator('#totp-status')).to_have_text('Authenticator not configured')
+    expect(page.locator('#security-login-method')).to_have_text('Local password')
+    expect(page.locator('#regenerate-recovery')).to_be_disabled()
+    expect(page.locator('#recovery-help')).to_contain_text('Set up a second factor')
+    expect(page.locator('#security-policy')).to_have_count(0)
     page.locator('#setup-totp').click()
     dialog=page.locator('.security-reauth')
     expect(dialog).to_be_visible()
@@ -38,15 +41,17 @@ def test_totp_enrollment_management_and_login(logged_in,product_url,product,monk
     assert len(codes)==10 and len(codes[0].replace('-',''))==32
     recovery.locator('..').get_by_role('button',name='I saved my recovery codes').click()
     expect(page.locator('#totp-status')).to_have_text('Authenticator enabled')
+    expect(page.locator('#security-login-method')).to_have_text('Password and authenticator app')
     assert page.locator('#totp-secret').input_value()==''
     assert page.locator('#totp-qr').get_attribute('src') is None
     assert not page.locator('.security-recovery-dialog').count()
     page.reload()
     expect(page.locator('#recovery-count')).to_have_text('10 unused recovery codes')
+    expect(page.locator('#regenerate-recovery')).to_be_enabled()
+    expect(page.locator('#recovery-help')).not_to_contain_text('Set up a second factor')
     expect(page.locator('#totp-status')).to_have_text('Authenticator enabled')
     page.locator('#nprogress').wait_for(state='detached')
-    target=Path('docs/screenshots/local-totp');target.mkdir(parents=True,exist_ok=True)
-    page.screenshot(path=str(target/f'enabled-{theme}.png'))
+    page.screenshot(path=str(tmp_path / f'enabled-{theme}.png'))
     # Fresh anonymous browser: password must show the second-factor step.
     page.context.clear_cookies()
     clock[0]+=30
@@ -59,6 +64,7 @@ def test_totp_enrollment_management_and_login(logged_in,product_url,product,monk
     page.locator('#login-verification-code').fill(pyotp.TOTP(secret).at(clock[0]))
     page.get_by_role('button',name='Verify and sign in').click()
     page.wait_for_url(product_url+'/security')
+    expect(page.locator('#security-login-method')).to_have_text('Password and authenticator app')
     expect(page.locator('#totp-status')).to_have_text('Authenticator enabled')
     # The refreshed CSRF cookie is used for the next protected mutation.
     clock[0]+=30
@@ -95,8 +101,8 @@ def test_required_enrollment_and_login_use_spanish(page, product_url, product, m
     expect(page.get_by_role('dialog', name='Códigos de recuperación')).to_be_visible()
     page.get_by_role('button', name='He guardado mis códigos de recuperación').click()
     page.wait_for_url(product_url + '/security')
-    expect(page.get_by_role('heading', name='Seguridad de la cuenta')).to_be_visible()
-    expect(page.get_by_role('link', name='Seguridad de la cuenta')).to_be_visible()
+    expect(page.locator('.settings-tabs [aria-current]')).to_have_attribute('href', '/security')
+    expect(page.locator('#security-login-method')).to_be_visible()
     expect(page.locator('#totp-status')).to_have_text('Aplicación de autenticación activada')
 
     clock[0] += 30
@@ -138,7 +144,10 @@ def test_last_recovery_code_allows_retry_in_russian(
     sign_in(page, product_url, clock, secret)
     expect(page.locator('#totp-status')).to_have_text(enabled)
     expect(count).to_have_text('Неиспользованные коды восстановления: 1')
+    expect(page.locator('#security-policy')).to_have_count(0)
     if path == '/auth/policy':
+        page.goto(product_url + '/admin#settings')
+        expect(page.locator('#security-policy')).to_be_visible()
         page.locator('#mfa-policy-button').click()
         page.locator('#mfa-policy-menu').get_by_text(all_accounts, exact=True).click()
 
@@ -151,8 +160,9 @@ def test_last_recovery_code_allows_retry_in_russian(
             dialog.locator('..').get_by_role('button', name='Проверить', exact=True).click()
         assert failed.value.status == 503
         expect(page.locator('#security-feedback')).to_have_text('Хранилище аудита недоступно. Повторите попытку.')
-    expect(page.locator('#totp-status')).to_have_text(enabled)
-    expect(count).to_have_text('Неиспользованные коды восстановления: 0')
+    if path != '/auth/policy':
+        expect(page.locator('#totp-status')).to_have_text(enabled)
+        expect(count).to_have_text('Неиспользованные коды восстановления: 0')
     assert page.request.get(product_url + '/auth/security').json()['recovery_remaining'] == 0
     assert not audit_rows(event).exists()
     if path == '/auth/policy':
@@ -174,6 +184,7 @@ def test_last_recovery_code_allows_retry_in_russian(
         sign_in(page, product_url, clock, secret if path == '/auth/policy' else None)
         expect(page.locator('#totp-status')).to_have_text(
             enabled if path == '/auth/policy' else 'Приложение-аутентификатор не настроено')
+        page.goto(product_url + '/admin#settings')
         expect(page.locator('#mfa-policy-button')).to_contain_text(
             all_accounts if path == '/auth/policy' else 'Необязательно')
     assert audit_rows(event, 'succeeded').count() == 1
@@ -215,3 +226,49 @@ def test_last_recovery_code_can_finish_replacement_after_both_audit_failures(
     page.locator('#totp-confirm-form button[type=submit]').click()
     expect(page.locator('.security-recovery-dialog')).to_be_visible()
     assert page.request.get(product_url + '/auth/security').json()['recovery_remaining'] == 10
+
+
+@pytest.mark.parametrize('theme', ['light', 'dark'])
+def test_policy_is_separate_from_general_settings_and_requires_a_factor(logged_in, product_url, theme):
+    page = logged_in
+    writes = []
+
+    def track_settings_write(request):
+        if request.method != 'GET' and ('/admin/settings/' in request.url or '/auth/policy' in request.url):
+            writes.append(request.method)
+
+    page.on('request', track_settings_write)
+    page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    page.goto(product_url + '/admin#settings')
+    expect(page.locator('#admin-settings-table')).to_be_visible()
+    panel = page.locator('#security-policy')
+    expect(panel).to_be_visible()
+    expect(panel).to_contain_text('personal API tokens')
+    expect(page.locator('#save-mfa-policy')).to_be_disabled()
+    page.locator('#mfa-policy-button').click()
+    page.locator('#mfa-policy-menu').get_by_text('All local accounts', exact=True).click()
+    page.locator('#mfa-grace').fill('14')
+    page.locator('#mfa-grace').blur()
+    expect(page.locator('#save-mfa-policy')).to_be_disabled()
+    link = page.locator('#policy-enroll a')
+    expect(link).to_have_attribute('href', '/security')
+    text_color = page.locator('#policy-enroll').evaluate('el => getComputedStyle(el).color')
+    expect(link).to_have_css('color', text_color)
+    expect(link).to_have_css('text-decoration-line', 'underline')
+    assert not writes
+    page.locator('#admin-tabs a[href="#users"]').click()
+    with page.expect_response('**/admin/settings'):
+        page.locator('#admin-tabs a[href="#settings"]').click()
+    expect(page.locator('#security-policy')).to_have_count(1)
+    expect(page.locator('#mfa-grace')).to_have_value('14')
+
+
+def test_group_admin_cannot_manage_instance_policy(logged_in, product_url, product):
+    from app.modules.db.db_model import UserGroups
+
+    UserGroups.update(user_role_id=2).where(UserGroups.user_id == product.admin.user_id).execute()
+    page = logged_in
+    page.goto(product_url + '/admin#settings')
+    expect(page.locator('#admin-settings-table')).to_be_visible()
+    expect(page.locator('#security-policy')).to_have_count(0)
+    assert not page.request.get(product_url + '/auth/security').json()['admin']

@@ -25,7 +25,7 @@ def test_existing_installation_form_queues_the_selected_podman_proxy(logged_in,p
     if service=='haproxy': expect(page.locator('#hapver')).to_have_value('3.3.1-1')
     if os.environ.get('ROXYWI_CAPTURE_CONTAINER_DOCS')=='1' and service=='haproxy':
         page.wait_for_load_state('networkidle')
-        folder=Path(__file__).resolve().parents[3]/'docs/screenshots/managed-containers'
+        folder=Path(__file__).resolve().parents[3]/'.test-artifacts/managed-containers'
         folder.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(folder/'installation.png'))
     with page.expect_response('**/install/'+service+'/192.0.2.11') as response:
@@ -53,7 +53,7 @@ def test_witness_installation_uses_the_same_engine_selector(logged_in,product_ur
     page.get_by_role('option',name='Product witness',exact=False).click()
     if os.environ.get('ROXYWI_CAPTURE_CONTAINER_DOCS')=='1':
         page.wait_for_load_state('networkidle')
-        folder=Path(__file__).resolve().parents[3]/'docs/screenshots/managed-containers'
+        folder=Path(__file__).resolve().parents[3]/'.test-artifacts/managed-containers'
         folder.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(folder/'witness.png'))
     page.locator('#pcmk-witness-install').click()

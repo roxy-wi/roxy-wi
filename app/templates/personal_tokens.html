@@ -1,35 +1,105 @@
-{% extends 'base.html' %}
+{% extends 'user_settings.html' %}
 {% block title %}{{ lang.personal_tokens.title }}{% endblock %}
-{% block h2 %}{{ lang.personal_tokens.title }}{% endblock %}
-{% block content %}
+{% block settings_content %}
 {% set t = lang.personal_tokens %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css') }}">
+{% set group_id = g.user_params.group_id|int %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css', v='10.2-2') }}">
 <script id="personal-token-translations" type="application/json">{{ t|tojson }}</script>
+<script id="personal-token-groups" type="application/json">{{ group_names|tojson }}</script>
 <div class="personal-tokens-page">
-<p>{{ t.intro }}</p>
-<p id="personal-token-status" role="status" aria-live="polite"></p>
-<table class="overview" id="personal-token-table"><thead><tr>
-<th>{{ t.name }}</th><th>{{ t.group }}</th><th>{{ t.scopes }}</th><th>{{ t.expires }}</th><th>{{ t.used }}</th><th>{{ t.state }}</th><th>{{ lang.words.actions|title }}</th>
-</tr></thead><tbody></tbody></table>
-<form id="personal-token-form" data-group="{{ g.user_params.group_id }}">
-<h3>{{ t.create }}</h3>
-<label>{{ t.name }}<input class="form-control" name="name" required maxlength="128" autocomplete="off"></label>
-<label>{{ t.days }}<input class="form-control" name="expires_days" type="number" min="1" max="365" value="90" required></label>
-<p>{{ t.fixed_group }}: {{ g.user_params.group_id }}</p>
-<fieldset><legend>{{ t.scopes }}</legend><p>{{ t.least_privilege }}</p>
-{% for name in scopes %}<label class="personal-token-scope"><input type="checkbox" name="scope" value="{{ name }}">{{ t.scope_labels[name] }} <code>{{ name }}</code></label>{% endfor %}
-</fieldset>
-<label>{{ t.password }}<input class="form-control" name="password" type="password" autocomplete="current-password" maxlength="4096"></label>
-<label>{{ t.otp }}<input class="form-control" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="32"></label>
-{% if security_available %}<button type="button" id="personal-token-passkey" hidden>{{ t.use_passkey }}</button>{% endif %}
-<button type="submit">{{ t.create }}</button>
-</form>
-<section id="personal-token-created" hidden>
-<h3>{{ t.once }}</h3><p>{{ t.copy_now }}</p>
-<label>{{ t.value }}<textarea class="form-control" id="personal-token-value" readonly rows="5" autocomplete="off" spellcheck="false"></textarea></label>
-<button type="button" id="personal-token-hide">{{ t.hide }}</button>
-</section>
+    <p>{{ t.intro }}</p>
+    <p id="personal-token-status" role="status" aria-live="polite"></p>
+    <table class="overview" id="personal-token-table">
+        <thead><tr class="overviewHead">
+            <th scope="col">{{ t.name }}</th><th scope="col">{{ t.group }}</th>
+            <th scope="col">{{ t.scopes }}</th><th scope="col">{{ t.expires }}</th>
+            <th scope="col">{{ t.used }}</th><th scope="col">{{ t.state }}</th>
+            <th scope="col">{{ lang.words.actions|title }}</th>
+        </tr></thead>
+        <tbody></tbody>
+    </table>
+    {% if can_create %}
+    <div class="token-add">
+        <button type="button" class="add-button" id="personal-token-new">+ {{ t.create }}</button>
+    </div>
+    {% else %}
+    <p>{{ t.local_only }}</p>
+    {% endif %}
 </div>
-{% if security_available %}<script src="{{ url_for('static', filename='js/security.js') }}"></script>{% endif %}
-<script src="{{ url_for('static', filename='js/personal_tokens.js') }}"></script>
+<template id="personal-token-row">
+    <tr>
+        <td class="token-name">
+            <span></span>
+            <button type="button" class="token-disclosure" aria-expanded="false">
+                {{ t.details }} <i class="fas fa-chevron-down" aria-hidden="true"></i>
+            </button>
+        </td>
+        <td class="token-group"></td>
+        <td class="token-scopes"></td>
+        <td class="token-expiry"></td>
+        <td class="token-used"></td>
+        <td class="token-state"><span class="rw-status-badge"></span></td>
+        <td class="token-actions"><button type="button" class="rw-button rw-button-secondary">{{ t.revoke }}</button></td>
+    </tr>
+</template>
+{% if can_create %}
+<template id="personal-token-editor">
+    <div class="token-editor">
+        <form id="personal-token-form" data-group="{{ group_id }}" autocomplete="off">
+            <div class="token-editor-body">
+                <div class="token-fields">
+                    <label class="rw-form-field">{{ t.name }}
+                        <input name="name" required maxlength="128" pattern=".*\S.*">
+                    </label>
+                    <label class="rw-form-field">{{ t.days }}
+                        <input name="expires_days" type="number" min="1" max="365" value="90" required>
+                    </label>
+                </div>
+                <p class="token-bound-group">{{ t.fixed_group }} <strong>{{ group_names.get(group_id, group_id) }}</strong></p>
+                <fieldset>
+                    <legend>{{ t.scopes }}</legend>
+                    <p>{{ t.least_privilege }}</p>
+                    {% for title, keys in [
+                        (t.read_access, ['inventory.read', 'services.read', 'config.read', 'changes.read']),
+                        (t.changes_access, ['changes.write', 'changes.approve', 'changes.deploy']),
+                        (t.service_access, ['services.control'])
+                    ] %}
+                    <div class="token-permissions">
+                        <h4>{{ title }}</h4>
+                        {% for name in keys if name in scopes %}
+                        <label class="personal-token-scope" title="{{ name }}">
+                            <input type="checkbox" name="scope" value="{{ name }}">
+                            {{ t.scope_labels[name] }}
+                        </label>
+                        {% endfor %}
+                    </div>
+                    {% endfor %}
+                </fieldset>
+                {% if not security_available %}
+                <label class="rw-form-field">{{ t.password }}
+                    <input name="password" type="password" autocomplete="current-password" maxlength="4096" required>
+                </label>
+                {% endif %}
+            </div>
+            <div class="token-editor-footer">
+                <div role="alert"></div>
+                <button type="submit" class="rw-button rw-button-primary">{{ t.create }}</button>
+                <button type="button" id="personal-token-cancel" class="rw-button rw-button-secondary">{{ lang.words.cancel|title }}</button>
+            </div>
+        </form>
+        <section id="personal-token-created" hidden>
+            <p>{{ t.copy_now }}</p>
+            <label class="rw-form-field">{{ t.value }}
+                <textarea id="personal-token-value" readonly rows="6" autocomplete="off" spellcheck="false"></textarea>
+            </label>
+            <div role="status" aria-live="polite"></div>
+            <div class="token-editor-footer">
+                <button type="button" id="personal-token-copy" class="rw-button rw-button-primary">{{ t.copy }}</button>
+                <button type="button" id="personal-token-hide" class="rw-button rw-button-secondary">{{ t.hide }}</button>
+            </div>
+        </section>
+    </div>
+</template>
+{% endif %}
+<script src="{{ url_for('static', filename='js/personal_tokens.js', v='10.2-2') }}"></script>
 {% endblock %}

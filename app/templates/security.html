@@ -1,30 +1,42 @@
-{% extends 'base.html' %}
+{% extends 'user_settings.html' %}
 {% import 'languages/'+lang|default('en')+'.html' as mfa_lang %}
-{% from 'languages/en.html' import local_mfa as mfa_en %}
-{% set mfa = mfa_lang.local_mfa|default(mfa_en) %}
-{% block title %}{{mfa.account_security}}{% endblock %}
-{% block h2 %}{{mfa.account_security}}{% endblock %}
-{% block content %}
-<link href="{{url_for('static', filename='css/security.css')}}" rel="stylesheet">
+{% set mfa = mfa_lang.local_mfa %}
+{% block title %}{{ mfa.account_security }}{% endblock %}
+{% block settings_content %}
 <div class="account-security" id="account-security">
-  <p>{{mfa.account_intro}}</p>
-  <p role="status" id="security-feedback" aria-live="polite"></p>
-  {% include 'include/security_totp.html' ignore missing %}
-  {% if local_passkeys_installed %}
-  <section class="security-card"><h3>{{mfa.passkeys}}</h3><p>{{mfa.passkey_description}}</p>
-  <a class="ui-button ui-widget ui-corner-all" href="/security/passkeys">{{mfa.manage_passkeys}}</a></section>
-  {% endif %}
-  <section class="security-card"><h3>{{mfa.recovery_codes}}</h3>
-    <p>{{mfa.recovery_offline}}</p>
-    <p id="recovery-count"></p><button id="regenerate-recovery" type="button">{{mfa.regenerate}}</button>
-  </section>
-  <section class="security-card" id="security-policy" hidden><h3>{{mfa.local_policy}}</h3>
-    <p>{{mfa.policy_description}}</p>
-    <label for="mfa-policy">{{mfa.require_mfa}}</label><select id="mfa-policy" class="form-control">
-      <option value="off">{{mfa.optional}}</option><option value="admin">{{mfa.admins}}</option><option value="all">{{mfa.local_accounts}}</option>
-    </select>
-    <label for="mfa-grace">{{mfa.grace}}</label><input id="mfa-grace" type="number" min="1" max="30" value="7" class="form-control">
-    <button id="save-mfa-policy" type="button">{{mfa.save_policy}}</button>
-  </section>
+    <p role="status" id="security-feedback" aria-live="polite"></p>
+    <section class="security-card">
+        <div class="security-row">
+            <div>
+                <h3>{{ mfa.sign_in_method }}</h3>
+                <p id="security-login-method">{{ {
+                    'oidc': 'OpenID Connect', 'ldap': 'LDAP', 'passkey': mfa.passkeys,
+                    'recovery': mfa.method_recovery, 'totp': mfa.method_totp,
+                    'password': mfa.method_password
+                }.get(login_method, mfa.method_password if local_account else mfa.managed) }}</p>
+            </div>
+            {% if local_account %}
+            <button type="button" id="account-change-password" onclick="changePassword()">{{ lang.user_settings.password }}</button>
+            {% endif %}
+        </div>
+        {% if not local_account and login_method in ('oidc', 'ldap') %}<p>{{ mfa.managed }}</p>{% endif %}
+    </section>
+    {% if local_account %}
+    {% if local_totp_installed %}{% include 'include/security_totp.html' %}{% endif %}
+    {% if local_passkeys_installed %}
+    <section class="security-card security-row">
+        <div><h3>{{ mfa.passkeys }}</h3><p>{{ mfa.passkey_description }}</p></div>
+        <a class="ui-button ui-widget ui-corner-all" href="/security/passkeys">{{ mfa.manage_passkeys }}</a>
+    </section>
+    {% endif %}
+    <section class="security-card security-row">
+        <div>
+            <h3>{{ mfa.recovery_codes }}</h3>
+            <p id="recovery-count">{{ mfa.loading }}</p>
+            <p id="recovery-help" class="security-help"></p>
+        </div>
+        <button id="regenerate-recovery" type="button" aria-describedby="recovery-help" disabled>{{ mfa.regenerate }}</button>
+    </section>
+    {% endif %}
 </div>
 {% endblock %}

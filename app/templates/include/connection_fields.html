@@ -1,0 +1,73 @@
+{% macro secret_field(prefix, t, key, label, multiline=false) %}
+    <div class="profile-secret rw-form-field" data-secret="{{ key }}">
+        <div class="profile-secret-heading">
+            <label for="{{ prefix }}-{{ key }}">{{ label }}</label>
+            <span data-configured="{{ key }}" hidden>{{ t.configured }}</span>
+        </div>
+        {% if multiline %}
+        <textarea id="{{ prefix }}-{{ key }}" name="{{ key }}" rows="3" maxlength="65536" spellcheck="false" autocomplete="off"></textarea>
+        {% else %}
+        <input type="password" id="{{ prefix }}-{{ key }}" name="{{ key }}" autocomplete="new-password" maxlength="65536">
+        {% endif %}
+        <label class="profile-check" hidden>
+            <input type="checkbox" name="clear_{{ key }}">{{ t.clear_secret if multiline else t.clear_auth }}
+        </label>
+    </div>
+{% endmacro %}
+
+{% macro connection_fields(prefix, t, show_enabled=false) %}
+    <div class="profile-fields">
+        <label class="rw-form-field">{{ t.transport }}
+            <select id="{{ prefix }}-transport" name="transport">
+                <option value="tcp_tls">TCP + TLS</option>
+                <option value="tcp">TCP</option>
+                <option value="udp">UDP</option>
+                <option value="https">HTTPS</option>
+            </select>
+        </label>
+        <label class="rw-form-field">{{ t.timeout }}
+            <input name="timeout" type="number" min="1" max="10" value="5" required>
+        </label>
+        <label class="rw-form-field">{{ t.host }}
+            <input name="host" maxlength="253" required>
+        </label>
+        <label class="rw-form-field">{{ t.port }}
+            <input name="port" type="number" min="1" max="65535" value="6514" required>
+        </label>
+        <label class="rw-form-field profile-wide">{{ t.url }}
+            <input name="url" type="url" maxlength="2048" placeholder="https://" required>
+        </label>
+        <label class="rw-form-field">{{ t.framing }}
+            <select id="{{ prefix }}-framing" name="framing">
+                <option value="octet_counting">Octet counting</option>
+                <option value="newline">Newline</option>
+            </select>
+        </label>
+        <label class="rw-form-field">{{ t.auth }}
+            <select id="{{ prefix }}-auth" name="auth">
+                <option value="none">{{ t.none }}</option>
+                <option value="basic">Basic</option>
+                <option value="bearer">Bearer</option>
+                <option value="api_key">API key</option>
+            </select>
+        </label>
+        {% if show_enabled %}
+        <label class="profile-check"><input name="enabled" type="checkbox" checked>{{ t.enabled }}</label>
+        {% endif %}
+        <label class="rw-form-field">{{ t.username }}<input name="username" maxlength="256" required></label>
+        <label class="rw-form-field">{{ t.header }}<input name="header_name" maxlength="128" value="X-API-Key" required></label>
+        {{ secret_field(prefix, t, 'password', t.password) }}
+        {{ secret_field(prefix, t, 'token', t.token) }}
+    </div>
+    <p class="profile-hint" hidden>{{ t.keep_secret }}</p>
+    <label class="profile-check profile-clear-unused" hidden>
+        <input type="checkbox" name="clear_unused" required>
+        <span>{{ t.clear_unused }} <strong></strong></span>
+    </label>
+    <details class="profile-tls">
+        <summary>{{ t.tls }} <span hidden>{{ t.configured }}</span></summary>
+        {{ secret_field(prefix, t, 'ca_pem', t.ca, true) }}
+        {{ secret_field(prefix, t, 'client_cert_pem', t.client_certificate, true) }}
+        {{ secret_field(prefix, t, 'client_key_pem', t.client_key, true) }}
+    </details>
+{% endmacro %}

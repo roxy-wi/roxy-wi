@@ -1,8 +1,6 @@
-{% from 'languages/en.html' import local_mfa as mfa_en %}
-{% set mfa = lang.local_mfa|default(mfa_en) %}
 {% if g.user_params['user'] %}
-    <a href="/security" title="{{mfa.account_security}}" aria-label="{{mfa.account_security}}" style="margin-left: 12px; font-size: 16px; vertical-align: middle;"><i class="fas fa-shield-alt" aria-hidden="true"></i></a>
-	<span id="show-user-settings-button" class="user-circle login" title="{{lang.words.user3|title()}} {{lang.words.settings}}" style="margin-top: 5px;" onclick="openUserSettings('{{g.user_params['user_id']}}')">{{g.user_params['user']}}</span>
+	<a href="{{ url_for('user.settings_page') }}" id="show-user-settings-button" class="user-circle login"
+	   title="{{ lang.user_settings.title }}" style="margin-top: 5px;">{{ g.user_params['user'] }}</a>
 {% else %}
 	<a href=/login title="Login" class="login"> Login</a>
 {% endif %}

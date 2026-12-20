@@ -161,7 +161,3 @@ The implementation follows the native [collective resource](https://clusterlabs.
 [rule](https://clusterlabs.org/projects/pacemaker/doc/2.1/Pacemaker_Explained/html/rules.html)
 and [fencing topology](https://clusterlabs.org/projects/pacemaker/doc/2.1/Pacemaker_Explained/html/fencing.html)
 semantics. The target's installed schema and tools remain authoritative.
-
-![Bundle fields in the native Roxy-WI layout](screenshots/pacemaker-guided/bundle.png)
-
-![Bundle fields in mobile dark mode](screenshots/pacemaker-guided/bundle-mobile-dark.png)

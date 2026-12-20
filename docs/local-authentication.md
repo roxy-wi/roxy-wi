@@ -5,7 +5,7 @@ subscriptions and external authentication services. Existing OIDC sessions remai
 provider-owned; their identity provider remains responsible for their MFA policy.
 The licensed API operations retain their existing subscription checks.
 
-Open **Account security** using the shield beside the signed-in account. Set up
+Click your username and open the **Security** tab in **User settings**. Set up
 an authenticator, scan the locally generated QR or enter the setup key, then
 confirm a current six-digit code. Nothing is activated until confirmation.
 Save the ten recovery codes offline when shown. They are shown once, contain
@@ -21,7 +21,8 @@ worker. Keep the host clock synchronized. QR rendering uses the installed
 
 ## Policy and enrollment
 
-A super administrator can choose Optional, Local administrators, or All local
+In **Admin area → Settings → Local account policy**, a super administrator
+can choose Optional, Local administrators, or All local
 accounts. The administrator policy includes role 1 or 2 in **any current group
 membership**, including inactive groups. The policy editor uses the current
 active group's role-1 membership, like other instance administration controls.

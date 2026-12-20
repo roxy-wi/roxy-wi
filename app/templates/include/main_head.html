@@ -25,7 +25,7 @@
 <script defer src="{{ url_for('static', filename='js/fontawesome.min.js', v='493894a') }}"></script>
 <script defer src="/static/js/ion.sound.min.js"></script>
 <link href="{{ url_for('static', filename='css/awesome-6.3.9.css') }}" rel="stylesheet">
-<link href="{{ url_for('static', filename='css/styles.css') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/styles.css', v='10.2-1') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/nprogress.css') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/jquery-ui.min.css') }}" rel="stylesheet">
 <link href="{{ url_for('static', filename='css/jquery-ui.structure.min.css') }}" rel="stylesheet">
@@ -39,15 +39,15 @@
 <script src="/static/js/select2.js"></script>
 <script src="/static/js/variables.js"></script>
 <script src="{{ url_for('static', filename='js/element.js') }}"></script>
-<script src="{{ url_for('static', filename='js/script.js', v='10.1-3') }}"></script>
+<script src="{{ url_for('static', filename='js/script.js', v='10.2-2') }}"></script>
 <script src="/static/js/nprogress.js"></script>
 <link href="{{ url_for('static', filename='css/toastr-6.3.9.css') }}" rel="stylesheet"/>
 <script src="/static/js/toastr.js"></script>
 <script src="{{ url_for('static', filename='js/ui-components.js', v='10.0-1') }}"></script>
 
-<link href="{{ url_for('static', filename='css/security.css') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/security.css', v='10.2-3') }}" rel="stylesheet">
 {% from 'languages/en.html' import local_mfa as mfa_en %}
 <script type="application/json" id="local-mfa-messages">{{ lang.local_mfa|default(mfa_en)|tojson }}</script>
-<script src="{{ url_for('static', filename='js/security.js') }}"></script>
-{% if local_totp_installed %}<script src="{{ url_for('static', filename='js/totp.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/security.js', v='10.2-2') }}"></script>
+{% if local_totp_installed %}<script src="{{ url_for('static', filename='js/totp.js', v='10.2-2') }}"></script>{% endif %}
 {% if local_passkeys_installed %}<script src="{{ url_for('static', filename='js/passkeys.js') }}"></script>{% endif %}

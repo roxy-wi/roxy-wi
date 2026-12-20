@@ -86,12 +86,12 @@ h3 {
 .alert-info {
     color: #f0f0f0 !important;
 }
-.form-login {
-    background-color: #1b1b1b !important;
+.login-page {
+    --login-link: #75cfe1;
+    --login-error: #ffacab;
 }
-#enter {
-    color: #F0F0F0;
-	background-color: #171717 !important;
+.login-page .oidc-login-button:hover {
+    background: var(--rw-border) !important;
 }
 .ui-widget-header {
     background-color: #797878 !important;
@@ -104,6 +104,12 @@ h3 {
 }
 .ui-dialog .ui-dialog-title {
     color: #f0f0f0;
+}
+.login-page .ui-dialog .ui-dialog-title {
+    color: #fff !important;
+}
+.login-page .ui-dialog .ui-dialog-titlebar {
+    background: var(--rw-surface-muted) !important;
 }
 .ui-dialog .ui-dialog-content, .ui-widget-content {
     background-color: #1f1f1f !important;

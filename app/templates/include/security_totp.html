@@ -1,15 +1,31 @@
-{% from 'languages/en.html' import local_mfa as mfa_en %}
-{% set mfa = lang.local_mfa|default(mfa_en) %}
-<section class="security-card"><h3>{{mfa.authenticator}}</h3>
-<p>{{mfa.authenticator_intro}}</p>
-<p id="totp-status">{{mfa.loading}}</p>
-<button id="setup-totp" type="button">{{mfa.setup}}</button>
-<button id="remove-totp" type="button" hidden>{{mfa.remove}}</button>
-<div id="totp-setup" hidden>
-  <p>{{mfa.setup_description}}</p>
-  <img id="totp-qr" alt="{{mfa.qr}}" width="220" height="220">
-  <label for="totp-secret">{{mfa.setup_key}}</label><input id="totp-secret" readonly class="form-control" autocomplete="off">
-  <form id="totp-confirm-form"><label for="totp-confirm-code">{{mfa.verification_code}}</label>
-  <input id="totp-confirm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required class="form-control">
-  <button type="submit">{{mfa.confirm}}</button><button id="cancel-totp" type="button">{{mfa.cancel_setup}}</button></form>
-</div></section>
+<section class="security-card">
+    <div class="security-row">
+        <div>
+            <h3>{{ mfa.authenticator }}</h3>
+            <p id="totp-status" class="rw-status-badge">{{ mfa.loading }}</p>
+        </div>
+        <div class="security-actions">
+            <button id="setup-totp" type="button" disabled>{{ mfa.setup }}</button>
+            <button id="remove-totp" type="button" hidden>{{ mfa.remove }}</button>
+        </div>
+    </div>
+    <p class="security-help" id="totp-help">{{ mfa.authenticator_intro }}</p>
+    <div id="totp-setup" hidden>
+        <p>{{ mfa.setup_description }}</p>
+        <div class="totp-setup-grid">
+            <img id="totp-qr" alt="{{ mfa.qr }}" width="220" height="220">
+            <div>
+                <label for="totp-secret">{{ mfa.setup_key }}</label>
+                <input id="totp-secret" readonly class="form-control" autocomplete="off">
+                <form id="totp-confirm-form">
+                    <label for="totp-confirm-code">{{ mfa.verification_code }}</label>
+                    <input id="totp-confirm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required class="form-control">
+                    <div class="security-actions">
+                        <button type="submit">{{ mfa.confirm }}</button>
+                        <button id="cancel-totp" type="button">{{ mfa.cancel_setup }}</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>

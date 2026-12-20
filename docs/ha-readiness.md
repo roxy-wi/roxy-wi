@@ -7,8 +7,6 @@ that cluster; older audits can be loaded without leaving the dialog. Jobs run in
 the existing Operations worker and remain in assessment history. A second audit of the same cluster is refused while one is
 queued/running. Refreshing or closing the browser does not cancel it.
 
-![Shared HA audit](screenshots/ha-readiness/overview.png)
-
 ## Evidence states
 
 | State | Meaning |
@@ -96,8 +94,7 @@ HTTP 202 means queued; inspect Operations/history for completion.
 Authenticated API/database and Chromium tests cover zero witness votes despite
 quorum, endpoint/TLS mismatch, unavailable members, duplicate VIP ownership,
 shared domains, drift, stale revisions, duplicate queues, revoked permissions,
-changed SSH identities, group isolation and safe rendering. Screenshots use
-synthetic hosts.
+changed SSH identities, group isolation and safe rendering.
 
 On 29 October 2026, real audits completed for Debian 13.7 / Pacemaker 3.0.0 and
 Rocky Linux 9.8 / Pacemaker 2.1.10 lab clusters. They observed the actual quorum,

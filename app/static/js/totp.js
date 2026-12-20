@@ -15,39 +15,77 @@
             const form = $('<form>').appendTo(panel);
             $('<input data-setup-code autocomplete="one-time-code" inputmode="numeric" maxlength="6" required>')
                 .appendTo($('<label>').text(t('verification_code')).appendTo(form));
-            $('<button type="submit">').text(t('confirm')).appendTo(form);
+            $('<button type="submit" class="rw-button rw-button-primary">').text(t('confirm')).appendTo(form);
             setup(panel,data,code => request('/auth/enrollment/confirm','POST',{challenge:data.challenge,otp:code}).then(complete,failed));
         },failed);
     };
-    $(function () {
-        if (!$('#account-security').length) return;
+    window.roxywiInitTotp = function (status) {
         let challenge = '';
-        function feedback(error) {if (error?.code === 'auth_cancelled') return; $('#security-feedback').text(message(error, 'request_failed'));}
-        function clear() {challenge=''; $('#totp-setup').prop('hidden',true); $('#totp-qr').removeAttr('src'); $('#totp-secret,#totp-confirm-code').val('');}
-        request('/auth/security','GET').then(function (status) {
-            $('#totp-status').text(status.totp ? t('enabled') : t('not_configured'));
-            $('#setup-totp').text(status.totp ? t('replace') : t('setup')); $('#remove-totp').prop('hidden',!status.totp);
-        });
+        const confirm = $('#totp-confirm-form [type="submit"]');
+        const cancel = $('#cancel-totp');
+        const setup = $('#setup-totp');
+        const remove = $('#remove-totp');
+        const otherFactor = status.factors.some(factor => factor !== 'totp');
+
+        function feedback(error) {
+            if (error?.code !== 'auth_cancelled') $('#security-feedback').text(message(error, 'request_failed'));
+        }
+
+        function render(enabled) {
+            $('#totp-status').text(t(enabled ? 'enabled' : 'not_configured'))
+                .toggleClass('rw-status-running', enabled).toggleClass('rw-status-stale', !enabled);
+            setup.text(t(enabled ? 'replace' : 'setup')).button('enable');
+            const required = enabled && status.mfa_required && !otherFactor;
+            remove.prop('hidden', !enabled || required);
+            $('#totp-help').text(t(required ? 'required_factor' : 'authenticator_intro'));
+        }
+
+        function clear() {
+            challenge = '';
+            $('#totp-setup').prop('hidden', true);
+            $('#totp-qr').removeAttr('src');
+            $('#totp-secret,#totp-confirm-code').val('');
+            setup.closest('.security-actions').prop('hidden', false);
+        }
+
+        render(status.totp);
         window.roxywiBindSensitiveAction('#setup-totp', 'totp.setup', async token => {
             const data = await request('/auth/totp/setup', 'POST', {reauth_token: token});
             $('#security-feedback').empty();
             challenge = data.challenge;
+            setup.closest('.security-actions').prop('hidden', true);
             $('#totp-qr').attr('src', data.qr);
             $('#totp-secret').val(data.secret);
             $('#totp-setup').prop('hidden', false);
             $('#totp-confirm-code').trigger('focus');
         }, feedback);
-        $('#cancel-totp').on('click',clear);
-        $('#totp-confirm-form').on('submit',function (event) {
-            event.preventDefault(); request('/auth/totp/confirm','POST',{challenge:challenge,otp:$('#totp-confirm-code').val()}).then(function (data) {
-                clear(); $('#totp-status').text(t('enabled')); $('#setup-totp').text(t('replace')); $('#remove-totp').prop('hidden',false);
-                $('#regenerate-recovery').prop('disabled',false); $('#recovery-count').text(countCodes(data.recovery_codes.length));
+        cancel.on('click', clear);
+        window.addEventListener('pagehide', clear);
+        $('#totp-confirm-form').on('submit', async function (event) {
+            event.preventDefault();
+            if (!challenge || confirm.prop('disabled')) return;
+            const code = $('#totp-confirm-code').val();
+            $('#totp-confirm-code').val('');
+            confirm.add(cancel).prop('disabled', true);
+            try {
+                const data = await request('/auth/totp/confirm', 'POST', {challenge, otp: code});
+                clear();
+                render(true);
+                $('#security-login-method').text(t('method_totp'));
+                $('#security-feedback').empty();
+                $('#regenerate-recovery').button('enable');
+                $('#recovery-help').text(t('recovery_offline'));
+                $('#recovery-count').text(countCodes(data.recovery_codes.length));
                 window.roxywiSecurityCodes(data.recovery_codes);
-            },feedback); $('#totp-confirm-code').val('');
+            } catch (error) {
+                feedback(error);
+            } finally {
+                confirm.add(cancel).prop('disabled', false);
+            }
         });
         window.roxywiBindSensitiveAction('#remove-totp', 'totp.remove', async token => {
             await request('/auth/totp', 'DELETE', {reauth_token: token});
             window.location = '/login';
         }, feedback);
-    });
+    };
 }());

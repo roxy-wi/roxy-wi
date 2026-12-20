@@ -35,6 +35,30 @@ def profile_receiver_body(profile, **changes):
     return data
 
 
+def test_receiver_choices_only_expose_scoped_endpoint_metadata(product_client, product):
+    """Offer the reviewed address without exposing authentication fields."""
+    actor = dict(group_id=1, role=1, actor_id=product.admin.user_id)
+    https = profiles.save(dict(
+        name='Secure receiver', group_id=1, transport='https', url='https://audit.example.test/events',
+        auth='basic', username='private-username', secrets={'password': 'SyntheticPrivatePassword'},
+    ), **actor)
+    tcp = profiles.save(dict(
+        name='Shared receiver', group_id=0, transport='tcp_tls', host='syslog.example.test', port=16514,
+    ), **actor)
+    other = receiver_profile(product, scope=2, name='Other team')
+    m.UserGroups.update(user_role_id=2).where(m.UserGroups.user_id == product.admin.user_id).execute()
+
+    response = product_client.get(URL)
+    assert response.status_code == 200
+    choices = {item['id']: item for item in response.json['profiles']}
+    assert other['id'] not in choices
+    assert choices[https['id']]['endpoint'] == {'transport': 'https', 'url': 'https://audit.example.test/events'}
+    assert choices[tcp['id']]['endpoint'] == {'transport': 'tcp_tls', 'host': 'syslog.example.test', 'port': 16514}
+    assert set(choices[https['id']]) == {'id', 'revision', 'name', 'enabled', 'group_id', 'endpoint'}
+    assert 'private-username' not in response.text
+    assert 'SyntheticPrivatePassword' not in response.text
+
+
 def test_snapshot_keeps_quota_available_for_an_audited_mutation(product_client, product, monkeypatch,
                                                                  service_worker_controls):
     receiver(product, group_id=0)

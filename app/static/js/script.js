@@ -585,7 +585,7 @@ $( function() {
 		$("#show").css("cursor", "not-allowed");
 	}
 	$( "#tabs" ).tabs();
-	$( "select" ).not('#log-viewer-form select, .haproxy-stats select').selectmenu();
+	$( "select" ).not('#user-settings-form select, #log-viewer-form select, .haproxy-stats select').selectmenu();
 
     $( "[title]" ).tooltip({
 		"content": function(){
@@ -593,8 +593,8 @@ $( function() {
 		},
 		show: {"delay": 1000}
 	});
-	$( "input[type=submit], button" ).not('#log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button').button();
-	$( "input[type=checkbox]" ).not('#log-viewer-form input, .config-viewer input, #haproxy-stats input').checkboxradio();
+	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button').button();
+	$( "input[type=checkbox]" ).not('#user-settings-form input, #personal-token-form input, #log-viewer-form input, .config-viewer input, #haproxy-stats input').checkboxradio();
 	$( ".controlgroup" ).controlgroup();
 	initializeAppNavigation();
 
@@ -612,13 +612,7 @@ $( function() {
 			type: "POST",
 			statusCode: {
 				401: function (xhr) {
-					$('.alert').show();
-					if (xhr.responseText.indexOf('disabled') != '-1') {
-						$('.alert').html('Your login is disabled')
-					} else {
-						$('.alert').html('Login or password is incorrect');
-						ban();
-					}
+					showLoginError(xhr.responseText.includes('disabled') ? 'Your login is disabled' : '');
 				}
 			},
 			success: function (data) {
@@ -627,14 +621,7 @@ $( function() {
 					return;
 				}
 				if (data.status === 'failed') {
-					if (data.error.indexOf('disabled') != '-1') {
-						$('.alert').show();
-						$('.alert').html(data.error);
-					} else {
-						$('.alert').show();
-						$('.alert').html(data.error);
-						ban();
-					}
+					showLoginError(data.error);
 				} else {
 					sessionStorage.removeItem('check-service');
 					window.location.replace(data.next_url);
@@ -741,35 +728,27 @@ function activeSubMenu(sub_menu, sub_menu_class) {
 		activateNavigationLink(activeLink);
 	}
 }
-function saveUserSettings(user_id){
-	if ($('#disable_alerting').is(':checked')) {
-		localStorage.removeItem('disabled_alert');
-	} else {
-		localStorage.setItem('disabled_alert', '1');
-	}
-	changeCurrentGroupF(user_id);
-	changeTheme($('#theme_select').val());
-	Cookies.set('lang', $('#lang_select').val(), { expires: 365, path: '/', secure: 'true' });
-}
 function sleep(ms) {
 	return new Promise(resolve => setTimeout(resolve, ms));
 }
 function changeTheme(theme) {
 	localStorage.setItem('theme', theme);
 	if (theme === 'dark') {
+		$('#login-logo').attr('src', '/static/images/logo_white.png');
 		$('#menu-overview').children('img').attr('src', '/static/images/roxy_icon_white.png');
 		$('#menu-haproxy').children('img').attr('src', '/static/images/HAProxy_icon_white.png');
 		$('#menu-nginx').children('img').attr('src', '/static/images/NGINX_icon_white.png');
 		$('#menu-keepalived').children('img').attr('src', '/static/images/keepalived_icon_white.png');
 		$('.menu-logo').attr('src', '/static/images/logo_menu_white.png');
-		$('head').append('<link rel="stylesheet" href="/static/css/dark.css" type="text/css" />');
+		$('head').append('<link rel="stylesheet" href="/static/css/dark.css?v=10.2-1" type="text/css" />');
 	} else {
+		$('#login-logo').attr('src', '/static/images/logo_login.png');
 		$('#menu-overview').children('img').attr('src', '/static/images/roxy_icon.png');
 		$('#menu-haproxy').children('img').attr('src', '/static/images/HAProxy_icon.png');
 		$('#menu-nginx').children('img').attr('src', '/static/images/NGINX_icon.png');
 		$('#menu-keepalived').children('img').attr('src', '/static/images/keepalived_icon.png');
 		$('.menu-logo').attr('src', '/static/images/logo_menu.png');
-		$('link[rel=stylesheet][href~="/static/css/dark.css"]').remove();
+		$('link[rel=stylesheet][href^="/static/css/dark.css"]').remove();
 	}
 }
 function checkTheme() {
@@ -779,12 +758,15 @@ function checkTheme() {
 function getRandomArbitrary(min, max) {
     return Math.random() * (max - min) + min;
 }
-async function ban() {
-	$('#login').attr('disabled', 'disabled');
-	$('#pass').attr('disabled', 'disabled');
-	$("input[type=submit], button").button('disable');
-	$('#wrong-login').show();
-	$('#ban_10').show();
+async function showLoginError(message) {
+	const error = $('#login-error-message');
+	error.text(message || error.attr('data-default'));
+	$('#wrong-login').prop('hidden', false);
+	if (message?.includes('disabled') || !$('#ban_10').prop('hidden')) return;
+
+	const controls = $('#auth input, #auth button');
+	controls.prop('disabled', true);
+	$('#ban_10').prop('hidden', false);
 	$('#ban_timer').text(10);
 
 	let i = 10;
@@ -794,10 +776,8 @@ async function ban() {
 		$('#ban_timer').text(i);
 	}
 
-	$('#login').removeAttr('disabled');
-	$('#pass').removeAttr('disabled');
-	$("input[type=submit], button").button('enable');
-	$('#ban_10').hide();
+	controls.prop('disabled', false);
+	$('#ban_10').prop('hidden', true);
 }
 // function replace_text(id_textarea, text_var) {
 // 	var str = $(id_textarea).val();
@@ -865,21 +845,6 @@ $(document).ready(function() {
     createHistory();
 });
 
-function changeCurrentGroupF(user_id) {
-	$.ajax({
-		url: "/user/" + user_id + "/groups/" + $('#newCurrentGroup').val(),
-		contentType: "application/json; charset=utf-8",
-		type: "PATCH",
-		success: function (data) {
-			if (data.error === 'failed') {
-				toastr.error(data.error);
-			} else {
-				toastr.clear();
-				location.reload();
-			}
-		}
-	});
-}
 function updateTips( t ) {
 	let tips = $( ".validateTips" );
 	tips.text( t ).addClass( "alert-warning" );
@@ -993,7 +958,12 @@ function changePassword() {
 		height: "auto",
 		width: 600,
 		modal: true,
-		title: "Change password",
+		title: $('#account-change-password').text().trim(),
+		classes: {'ui-dialog': 'rw-dialog-responsive account-password-dialog'},
+		close: function () {
+			$('#change-password, #change2-password').val('');
+			$('#missmatchpass').hide();
+		},
 		show: {
 			effect: "fade",
 			duration: 200
@@ -1004,7 +974,7 @@ function changePassword() {
 		},
 		buttons: [
 			{
-				text: $('#translate').attr('data-change'),
+				text: $('#translate').attr('data-save'),
 				click: function () {
 					changeUserPasswordItOwn($(this));
 				}
@@ -1233,10 +1203,6 @@ function showPassword(input, toggleButton) {
 		toggleButton.setAttribute('aria-pressed', String(showPassword));
 		toggleButton.setAttribute('aria-label', label);
 		toggleButton.setAttribute('title', label);
-		let showIcon = toggleButton.querySelector('.login-password-show-icon');
-		let hideIcon = toggleButton.querySelector('.login-password-hide-icon');
-		if (showIcon) showIcon.hidden = showPassword;
-		if (hideIcon) hideIcon.hidden = !showPassword;
 	}
 }
 function removeData() {
@@ -1267,57 +1233,6 @@ function getAllGroups() {
 		}
 	});
 	return groups;
-}
-function openUserSettings(user_id) {
-	if (localStorage.getItem('disabled_alert') === '1') {
-		$('#disable_alerting').prop('checked', false).checkboxradio('refresh');
-	} else {
-		$('#disable_alerting').prop('checked', true).checkboxradio('refresh');
-	}
-	let theme = 'light';
-	if (localStorage.getItem('theme') != null) {
-		theme = localStorage.getItem('theme');
-	}
-	$('#theme_select').val(theme).change();
-	$('#theme_select').selectmenu('refresh');
-	$.ajax({
-		url: "/user/group",
-		success: function (data) {
-			if (data.indexOf('danger') != '-1') {
-				$("#ajax").html(data);
-			} else {
-				$('#show-user-settings-group').html(data);
-				$("select").not('#log-viewer-form select, .haproxy-stats select').selectmenu();
-			}
-		}
-	});
-	let user_settings_tabel_title = $("#show-user-settings-table").attr('title');
-	let change_pass_word = $('#translate').attr('data-change') + ' ' + $('#translate').attr('data-password')
-	let showUserSettings = $("#show-user-settings").dialog({
-		autoOpen: false,
-		width: 600,
-		modal: true,
-		title: user_settings_tabel_title,
-		buttons: [{
-			text: save_word,
-			click: function () {
-				saveUserSettings(user_id);
-				$(this).dialog("close");
-			}
-		}, {
-			text: change_pass_word,
-			click: function () {
-				changePassword();
-				$(this).dialog("close");
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
-	showUserSettings.dialog('open');
 }
 function generateSelect(select_id, option_value, option_name, is_selected='') {
 	$(select_id).append('<option value="' + option_value + '" '+is_selected+'>' + option_name + '</option>');

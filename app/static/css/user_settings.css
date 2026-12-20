@@ -1,0 +1,242 @@
+.user-settings {
+	padding: 0 var(--indent) 24px;
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+
+.settings-tabs {
+	display: flex;
+	gap: 6px;
+	border-bottom: 1px solid var(--rw-border);
+	margin-bottom: 20px;
+}
+
+.settings-tabs a {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 10px 16px;
+	border-bottom: 3px solid transparent;
+	color: inherit;
+	text-decoration: none;
+	font-weight: 600;
+}
+
+.settings-tabs a:hover {
+	background: var(--rw-surface-muted);
+}
+
+.settings-tabs [aria-current] {
+	border-color: var(--rw-primary);
+	border-radius: var(--rw-radius) var(--rw-radius) 0 0;
+	background: var(--rw-surface);
+}
+
+.settings-tabs [aria-current] svg {
+	color: var(--rw-primary);
+}
+
+#user-settings-form {
+	max-width: 700px;
+	padding: 0 22px;
+}
+
+.preference-row {
+	display: grid;
+	grid-template-columns: minmax(140px, 1fr) minmax(0, 2fr);
+	align-items: center;
+	gap: 16px;
+	padding: 16px 0;
+	border-bottom: 1px solid var(--rw-border);
+}
+
+.preference-row label {
+	margin: 0;
+	padding: 0;
+}
+
+.preference-row select {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	height: 38px;
+	padding: 0 10px;
+	background: var(--rw-surface);
+	color: inherit;
+	font: inherit;
+	border: 1px solid var(--rw-border);
+	border-radius: 6px;
+}
+
+.preference-alerts {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	font-weight: 400;
+	cursor: pointer;
+}
+
+.preference-alerts input,
+.personal-token-scope input {
+	flex: none;
+	margin: 0;
+	width: 18px;
+	height: 18px;
+	accent-color: var(--color-blue);
+}
+
+.preference-actions {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding: 18px 0;
+}
+
+.preference-actions [role="status"] {
+	flex: 1;
+}
+
+.preference-actions .settings-error {
+	border-left: 3px solid var(--rw-danger);
+	padding-left: 10px;
+}
+
+.preference-actions button.rw-button {
+	min-height: 38px;
+	padding: 7px 18px;
+}
+
+.user-settings .ui-button {
+	min-height: 34px;
+	white-space: normal;
+}
+
+body:has(.user-settings) .ui-dialog .ui-dialog-titlebar {
+	background: var(--rw-surface-muted) !important;
+	color: inherit !important;
+}
+
+body:has(.user-settings) .ui-dialog .ui-dialog-title {
+	color: inherit !important;
+}
+
+.account-password-dialog #user-change-password-table {
+	padding: 14px 18px;
+}
+
+.account-password-dialog .validateTips {
+	width: auto;
+}
+
+.account-password-dialog input.form-control {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 38px;
+	padding: 8px;
+	background: var(--rw-surface);
+	border: 1px solid var(--rw-border);
+	border-radius: 6px;
+}
+
+.account-password-dialog .ui-dialog-buttonpane button {
+	min-height: 38px;
+}
+
+@media (max-width: 900px) {
+	.container:has(.user-settings) > h2 {
+		font-size: 24px;
+		margin-right: var(--indent);
+		overflow-wrap: anywhere;
+	}
+
+	.container:has(.user-settings) #show-user-settings-button {
+		position: absolute;
+		top: 5px;
+		right: 52px;
+		margin: 0;
+		max-width: calc(100% - 110px);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	body:has(.user-settings) .ui-dialog {
+		z-index: 1003 !important;
+	}
+}
+
+@media (max-width: 620px) {
+	.settings-tabs {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0;
+		margin-bottom: 14px;
+	}
+
+	.settings-tabs a {
+		flex-direction: column;
+		padding: 10px 1px;
+		font-size: 12px;
+		text-align: center;
+	}
+
+	.settings-tabs svg {
+		font-size: 16px;
+	}
+
+	#user-settings-form,
+	.user-settings .security-card {
+		padding-inline: 14px;
+	}
+
+	.preference-row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 6px;
+		padding: 12px 0;
+	}
+
+	.preference-actions {
+		flex-wrap: wrap;
+	}
+
+	.preference-actions [role="status"] {
+		flex-basis: 100%;
+	}
+
+	.preference-actions [role="status"]:empty {
+		display: none;
+	}
+
+	.preference-actions button.rw-button {
+		flex: 1;
+		padding-inline: 8px;
+	}
+
+	.preference-actions button.rw-button,
+	.preference-row select,
+	.user-settings .ui-button {
+		min-height: 44px;
+	}
+
+	.preference-row select,
+	.user-settings input.form-control {
+		font-size: 16px;
+	}
+
+	.account-password-dialog .overview {
+		width: 100% !important;
+		table-layout: fixed;
+	}
+
+	.account-password-dialog td {
+		display: block;
+		width: auto;
+		padding: 4px 0;
+	}
+
+	.account-password-dialog input.form-control {
+		min-height: 44px;
+		font-size: 16px;
+	}
+}

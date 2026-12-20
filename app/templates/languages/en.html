@@ -2293,6 +2293,11 @@
 } %}
 
 {% set connection_profiles = {
+    "clear_auth": "Disable HTTPS authentication and clear this value",
+    "empty": "No connection profiles yet. Add a profile to reuse a destination and its credentials across integrations.",
+    "disabled": "Disabled",
+    "tls": "TLS certificates",
+    "clear_unused": "Remove the saved values that no longer apply —",
     "title": "Connection profiles",
     "intro": "Reuse a named connection and its credentials across integrations. TLS is enabled by default.",
     "new": "New connection profile",
@@ -2374,10 +2379,17 @@
     "saved": "Audit receiver saved.",
     "removed": "Audit receiver deleted.",
     "failed": "The request failed.",
-    "events": "Event types, separated by commas (* for all)",
-    "profile": "Shared connection profile",
-    "inline": "Inline connection settings",
-    "profile_help": "A selected profile supplies all connection settings; inline fields are ignored. Re-save to adopt a new profile revision.",
+    "empty": "No audit receivers yet. Add a receiver to export events.",
+    "disabled": "Disabled",
+    "events": "Event types",
+    "all_events": "All events",
+    "custom_events": "Other event types, separated by commas",
+    "select_events": "Select at least one event type or choose All events.",
+    "profile": "Connection profile",
+    "inline": "Enter manually",
+    "choose_profile": "Select a profile",
+    "no_profiles": "No enabled profiles in this scope",
+    "profile_help": "The selected revision stays in use until you choose a different one.",
     "queue": "Delivery queue",
     "delivery_note": "TCP/TLS handoff and UDP send do not confirm archival. HTTPS confirms receiver acceptance only.",
     "retry": "Requeue undelivered",
@@ -2394,7 +2406,29 @@
     }
 } %}
 
+{% set user_settings = {
+    "title": "User settings",
+    "general": "General",
+    "security": "Security",
+    "tokens": "API tokens",
+    "group": "Current group",
+    "alerts": "Show notifications in this browser",
+    "password": "Change password",
+    "saved": "Settings saved.",
+    "failed": "Could not save your settings. Try again."
+} %}
+
 {% set personal_tokens = {
+    "empty": "No personal API tokens yet.",
+    "details": "Details",
+    "local_only": "Creating tokens requires a local account with a password.",
+    "read_access": "Read access",
+    "changes_access": "Configuration changes",
+    "service_access": "Service management",
+    "select_scope": "Select at least one permission.",
+    "copy": "Copy",
+    "copied": "Token copied.",
+    "copy_failed": "Copy the selected token manually.",
     "title": "Personal API tokens",
     "intro": "Create a separate credential for each script or integration. Tokens use the API only and cannot sign in to the web interface.",
     "name": "Name",
@@ -2438,6 +2472,16 @@
 } %}
 
 {% set local_mfa = {
+    "sign_in_method": "Sign-in method",
+    "method_password": "Local password",
+    "method_totp": "Password and authenticator app",
+    "method_recovery": "Password and recovery code",
+    "managed": "Your identity provider manages sign-in and security.",
+    "recovery_code": "Recovery code",
+    "recovery_disabled": "Set up a second factor to generate recovery codes.",
+    "required_factor": "Your administrator requires MFA. Set up another factor before removing this one.",
+    "enroll_first": "Set up a second factor on your own account before requiring MFA.",
+    "policy_scope": "This rule applies across all groups. Administrators include roles 1 and 2 in any group. The grace period gives users time to set up a second factor.",
     "account_security": "Account security",
     "account_intro": "Protect your local Roxy-WI account. Authentication works without an identity provider or subscription.",
     "passkeys": "Passkeys",
@@ -2447,7 +2491,7 @@
     "recovery_offline": "Store these single-use codes offline. Each new set replaces all previous codes.",
     "regenerate": "Generate new recovery codes",
     "local_policy": "Local account policy",
-    "policy_description": "Requiring MFA signs everyone out. Accounts without a factor have a limited enrollment grace period.",
+    "policy_description": "Saving this policy signs everyone out and invalidates existing personal API tokens.",
     "require_mfa": "Require MFA",
     "optional": "Optional",
     "admins": "Local administrators",

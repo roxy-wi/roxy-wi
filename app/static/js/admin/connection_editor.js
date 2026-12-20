@@ -1,0 +1,121 @@
+/* Transport-specific inputs shared by connection profiles and inline audit receivers. */
+function createConnectionEditor(form) {
+    'use strict';
+    const fields = form.elements;
+    const tls = form.querySelector('.profile-tls');
+    const secretFields = Array.from(form.querySelectorAll('[data-secret]'));
+    const defaultPorts = {tcp_tls: 6514, tcp: 514, udp: 514};
+    let previous;
+    let configured;
+    let unused = [];
+
+    function load(settings = {}, saved = {}) {
+        previous = settings;
+        configured = saved;
+        tls.open = false;
+        for (const [name, value] of Object.entries(settings)) {
+            if (fields[name]) fields[name].value = value;
+        }
+        updateFields();
+    }
+
+    function showField(name, visible) {
+        fields[name].closest('.rw-form-field').hidden = !visible;
+        fields[name].disabled = !visible;
+    }
+
+    function updateFields() {
+        const transport = fields.transport.value;
+        const https = transport === 'https';
+        const auth = https ? fields.auth.value : 'none';
+        const secure = https || transport === 'tcp_tls';
+        showField('host', !https);
+        showField('port', !https);
+        showField('url', https);
+        showField('framing', transport === 'tcp' || transport === 'tcp_tls');
+        showField('auth', https);
+        showField('username', auth === 'basic');
+        showField('header_name', auth === 'api_key');
+        tls.hidden = !secure;
+
+        const active = {
+            password: auth === 'basic',
+            token: auth === 'bearer' || auth === 'api_key',
+            ca_pem: secure, client_cert_pem: secure, client_key_pem: secure
+        };
+        unused = [];
+        for (const field of secretFields) {
+            const key = field.dataset.secret;
+            const clear = fields['clear_' + key];
+            const saved = !!configured[key];
+            if (saved && !active[key]) unused.push(key);
+            field.hidden = !active[key];
+            field.querySelector('[data-configured]').hidden = !saved;
+            clear.parentElement.hidden = !saved;
+            clear.disabled = !saved || !active[key];
+            fields[key].disabled = !active[key] || clear.checked;
+            fields[key].required = !saved && (key === 'password' || key === 'token');
+        }
+        // Switching protocols must never silently erase a saved credential.
+        const removal = fields.clear_unused;
+        removal.disabled = unused.length === 0;
+        removal.parentElement.hidden = removal.disabled;
+        removal.parentElement.querySelector('strong').textContent = unused.map(key => fields[key].labels[0].textContent).join(', ');
+        form.querySelector('.profile-hint').hidden = !Object.keys(configured).some(key => configured[key] && active[key]);
+        tls.querySelector('summary span').hidden = !tls.querySelector('[data-configured]:not([hidden])');
+    }
+
+    form.addEventListener('change', event => {
+        // Basic, Bearer and API key cannot be saved without their credential.
+        if (event.target === fields.clear_password || event.target === fields.clear_token) {
+            fields.auth.value = 'none';
+            fields.clear_unused.checked = true;
+            event.target.checked = false;
+            updateFields();
+            fields.clear_unused.focus();
+            return;
+        }
+        if (event.target === fields.transport) {
+            const port = Number(fields.port.value);
+            if ([6514, 514, 443].includes(port) && defaultPorts[fields.transport.value]) {
+                fields.port.value = defaultPorts[fields.transport.value];
+            }
+        }
+        if (event.target === fields.transport || event.target === fields.auth) {
+            fields.clear_unused.checked = false;
+        }
+        if (event.target === fields.auth) {
+            // Bearer and API key share the same control but not the same credentials.
+            fields.token.value = '';
+            fields.clear_token.checked = false;
+        }
+        if (event.target.tagName === 'SELECT' || event.target.type === 'checkbox') updateFields();
+    });
+
+    function payload() {
+        const data = {
+            transport: fields.transport.value,
+            timeout: Number(fields.timeout.value), secrets: {},
+            clear_secrets: fields.clear_unused.checked ? [...unused] : []
+        };
+        for (const key of ['host', 'port', 'url', 'framing', 'auth', 'username', 'header_name']) {
+            if (!fields[key].disabled) data[key] = key === 'port' ? Number(fields[key].value) : fields[key].value;
+        }
+        // Older forms saved inactive identity fields. Dropping those on a rename
+        // would force the user to replace otherwise unchanged credentials.
+        if (previous?.transport === data.transport && previous.auth === (data.auth || 'none')) {
+            for (const key of ['url', 'username', 'header_name']) {
+                if (fields[key].disabled) data[key] = previous[key];
+            }
+        }
+        for (const field of secretFields) {
+            const key = field.dataset.secret;
+            const clear = fields['clear_' + key];
+            if (!clear.disabled && clear.checked) data.clear_secrets.push(key);
+            if (!fields[key].disabled && fields[key].value) data.secrets[key] = fields[key].value;
+        }
+        return data;
+    }
+
+    return {load, payload};
+}

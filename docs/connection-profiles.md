@@ -1,6 +1,11 @@
 # Shared connection profiles
 
-Open **Admin area → Connection profiles** to create a named outbound connection.
+Open **Admin area → Connection profiles** and choose **+ Add** below the list.
+Choose a transport, then enter an HTTPS URL or a host and port. Expand
+**TLS certificates** to configure a custom CA or a client certificate and key.
+Use the **⋮** menu on a saved profile to edit it, test an enabled connection
+or delete an unused profile.
+
 Profiles belong to one group; a super administrator can also create a profile
 shared across groups. Operators can list profiles available to their group.
 Group administrators can manage their group's profiles, while shared profiles
@@ -28,9 +33,11 @@ Credential and PEM fields are encrypted with the same configured Fernet key
 used by Roxy-WI credentials. Every process consuming a profile must have the
 correct deployment key. Secrets are never returned by the profile API. The UI
 shows only whether each field is configured. Leave a field empty when editing
-to preserve its value; select **Clear saved value** to remove it explicitly.
-Changing authentication or turning off TLS requires explicitly clearing
-incompatible saved credentials. Changing the destination or authentication identity
+to preserve its value. Use **Clear saved value** to remove a saved PEM value.
+Removing a required password or token also turns off the corresponding HTTPS
+authentication method. If you change authentication or turn off TLS, review
+and confirm the list of incompatible saved credentials before saving.
+Changing the destination or authentication identity
 (host, port, full HTTPS URL, transport, username or API-key header) also requires
 re-entering or clearing retained passwords, tokens and client certificate/key
 material; a hidden credential cannot be silently redirected to a new target.

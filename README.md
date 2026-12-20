@@ -181,17 +181,8 @@ Operations requirements and recovery boundaries. The
 installation profiles, Docker workflows and SYN-flood settings. All repository
 guides are indexed in [docs](docs/README.md).
 
-<details>
-<summary>See the Corosync/Pacemaker workspace</summary>
-
-[![Corosync/Pacemaker cluster health, quorum, nodes and resources](docs/screenshots/corosync-pacemaker/overview.png)](docs/screenshots/corosync-pacemaker/overview.png)
-
-*Running lab interface with example addresses and names. See the
-[screenshot notes](docs/screenshots/corosync-pacemaker/README.md) and
-[verification record](docs/corosync-pacemaker-verification.md) for capture details,
-tested Debian/Rocky versions and qualification limits.*
-
-</details>
+See the [verification record](docs/corosync-pacemaker-verification.md) for
+tested Debian/Rocky versions and qualification limits.
 
 ### HAProxy configuration files
 

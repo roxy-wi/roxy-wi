@@ -5,7 +5,7 @@
 {% include 'include/service_diagnostics.html' %}
 {% from 'include/input_macros.html' import input, select, copy_to_clipboard, checkbox %}
 {% from 'include/admin_action_menu.html' import admin_action_menu %}
-<script src="{{ url_for('static', filename='js/admin/common.js', v='10.1-tools-4') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/common.js', v='10.2-1') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/group.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/host-keys.js') }}"></script>
 <script id="ssh-host-key-translations" type="application/json">{{ lang.ssh_host_keys|tojson }}</script>
@@ -121,7 +121,12 @@
 		{% include 'include/admin_ssh.html' %}
 	</div>
 	
-	<div id="settings"></div>
+	<div id="settings">
+		{% if g.user_params.role == 1 and (local_totp_installed or local_passkeys_installed) %}
+			{% include 'include/mfa_policy.html' %}
+		{% endif %}
+		<div id="admin-general-settings"></div>
+	</div>
 
     <div id="backup"></div>
     {% if g.user_params['role'] == 1 %}

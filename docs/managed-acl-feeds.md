@@ -128,8 +128,6 @@ Oversized evidence fails explicitly. Downloads and changes
 run through Operations; the UI supplies discovery, source policy, approval links,
 full content, version selection and recovery without requiring an SSH terminal.
 
-![Native managed-feed review with synthetic source/host data](screenshots/managed-acl/feeds.png)
-
 ## Verification
 
 Database/API tests cover source approval/revocation, download-only behavior,

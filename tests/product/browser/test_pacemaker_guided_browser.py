@@ -54,7 +54,7 @@ def test_bundle_controls_and_existing_collection_layout_use_shared_components(lo
     page.locator('#pcmk-guided-form').get_by_label('Bundle ID',exact=True).fill('web-bundle');page.locator('#pcmk-guided-form').get_by_label('Image',exact=True).fill('example.test/web:1')
     if os.environ.get('ROXYWI_CAPTURE_GUIDED_DOCS')=='1':
         page.wait_for_load_state('networkidle')
-        folder=Path(__file__).resolve().parents[3]/'docs/screenshots/pacemaker-guided';folder.mkdir(parents=True,exist_ok=True)
+        folder=Path(__file__).resolve().parents[3]/'.test-artifacts/pacemaker-guided';folder.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(folder/'bundle.png'),full_page=True)
     page.set_viewport_size(dict(width=390,height=844));page.wait_for_function("getComputedStyle(document.querySelector('.container')).marginLeft === '0px'")
     assert page.locator('main').evaluate('(node)=>node.scrollWidth<=node.clientWidth+1')
@@ -173,7 +173,7 @@ def test_guided_tasks_share_panel_layout_in_both_themes(logged_in, product_url, 
         page.locator('h2').click()
         page.screenshot(path=str(image), full_page=True, animations='disabled')
         if os.environ.get('ROXYWI_CAPTURE_GUIDED_DOCS') == '1':
-            folder = Path(__file__).resolve().parents[3] / 'docs/screenshots/pacemaker-guided'
+            folder = Path(__file__).resolve().parents[3] / '.test-artifacts/pacemaker-guided'
             folder.mkdir(parents=True, exist_ok=True)
             (folder / ('bundle.png' if theme == 'light' else 'bundle-mobile-dark.png')).write_bytes(image.read_bytes())
 

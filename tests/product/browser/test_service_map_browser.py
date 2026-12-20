@@ -94,7 +94,7 @@ def test_publication_map_discovery_confirmation_and_impact_use_native_controls(l
     page.get_by_role('button',name='Record confirmation',exact=True).click()
     expect(page.locator('#map-rows')).to_contain_text('confirmed')
     if os.environ.get('ROXYWI_CAPTURE_MAP_DOCS')=='1':
-        page.wait_for_load_state('networkidle');folder=Path(__file__).resolve().parents[3]/'docs/screenshots/service-map';folder.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(folder/'map.png'))
+        page.wait_for_load_state('networkidle');folder=Path(__file__).resolve().parents[3]/'.test-artifacts/service-map';folder.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(folder/'map.png'))
     page.set_viewport_size(dict(width=390,height=844));page.wait_for_function("getComputedStyle(document.querySelector('.container')).marginLeft === '0px'")
     assert page.locator('main').evaluate('(node)=>node.scrollWidth<=node.clientWidth+1')
     page.get_by_role('button',name='Retract confirmation',exact=True).click()
@@ -140,7 +140,7 @@ def test_map_uses_compact_actions_dialog_and_responsive_layout(logged_in, produc
     bounds = dialog.bounding_box()
     assert bounds['x'] >= 0 and bounds['x'] + bounds['width'] <= width + 1
     if os.environ.get('ROXYWI_CAPTURE_MAP_DOCS') == '1':
-        folder = Path(__file__).resolve().parents[3]/'docs/screenshots/service-map'
+        folder = Path(__file__).resolve().parents[3]/'.test-artifacts/service-map'
         folder.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(folder/f'confirmation-{theme}-{width}.png'), full_page=True, animations='disabled')
     page.get_by_role('button', name='Cancel', exact=True).click()

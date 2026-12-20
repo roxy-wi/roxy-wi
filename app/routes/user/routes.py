@@ -1,6 +1,6 @@
 import json
 
-from flask import request, jsonify, g
+from flask import g, jsonify, render_template, request
 from flask_jwt_extended import jwt_required, get_jwt
 
 from app.routes.user import bp
@@ -37,6 +37,17 @@ register_api_with_group(UserGroupView, 'user_group', '', 'groups')
 def before_request():
     """ Protect all the admin endpoints. """
     pass
+
+
+@bp.get('/settings')
+@jwt_required(locations=['cookies'])
+@get_user_params()
+def settings_page():
+    """Render the account preferences with the current user's group memberships."""
+    groups = user_sql.select_user_groups_with_names(g.user_params['user_id'])
+    return render_template(
+        'user_preferences.html', lang=g.user_params['lang'], groups=groups,
+    ), {'Cache-Control': 'no-store'}
 
 
 @bp.route('/ldap/<username>')

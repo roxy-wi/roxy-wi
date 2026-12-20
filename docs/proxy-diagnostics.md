@@ -13,8 +13,6 @@ Viewing an old report does not change the next request's frontend. Temporary
 status failures are retried, and a Retry status button recovers a failed read.
 Legacy diagnostics page links redirect to the corresponding service page.
 
-![Request-path evidence](screenshots/proxy-diagnostics/path.png)
-
 ## What is checked
 
 | Stage | Evidence |
@@ -121,8 +119,7 @@ Authenticated API/browser tests cover refused backends, wrong TLS, configuration
 drift, unregistered DNS destinations, invalid URLs, group/role/runtime changes,
 duplicate jobs and mobile layout. Real local HTTP/TLS tests verify SNI/private CA,
 untrusted handshakes, no redirect/auth/cookie behavior and blocked addresses.
-Include-context regressions cover NGINX and Apache. Screenshots use synthetic
-registered hosts.
+Include-context regressions cover NGINX and Apache.
 
 On 29 October 2026, real HAProxy paths on Debian 13.7 / Podman 5.4.2 and Rocky
 Linux 9.8 / Podman 5.8.2 (SELinux enforcing) returned HTTP 200 for HTTP and verified

@@ -1,116 +1,55 @@
-{% from 'include/input_macros.html' import input %}
-<html lang="{{lang|default('en')}}">
+<!doctype html>
+<html lang="{{ lang|default('en') }}">
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
 <head>
-    {% include 'include/main_head.html' %}
+	{% include 'include/main_head.html' %}
+	<title>{{ lang.words.login2|title }} · Roxy-WI</title>
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
 </head>
-<body>
-<style>
-.fontuser {
-	position: relative;
-}
-.fontuser .form-login {
-	padding-left: 40px;
-}
-.login-leading-icon {
-	position: absolute;
-	left: 13px;
-	top: 10px;
-}
-.fontpassword {
-	position: relative;
-	margin-bottom: 15px;
-}
-.fontpassword .form-login {
-	padding-left: 40px;
-	padding-right: 42px;
-}
-.login-password-toggle,
-.login-password-toggle.ui-button {
-	position: absolute;
-	right: 7px;
-	top: 50%;
-	transform: translateY(-50%);
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	box-sizing: border-box;
-	width: 30px;
-	height: 30px;
-	min-width: 30px;
-	padding: 0 !important;
-	border: 0 !important;
-	background: transparent !important;
-	color: #036bb0 !important;
-	font-size: 17px;
-	cursor: pointer;
-}
-.login-password-toggle i { position: static; }
-.login-password-toggle [hidden] { display: none; }
-</style>
-<script>
-$( function() {
-    let theme = localStorage.getItem('theme');
-    if (theme === 'dark') {
-        $('#logo_span').children().attr('src', '/static/images/logo_white.png');
-    }
-});
-</script>
-<div id="main_div">
-	<div id="login-form">
-		<span id="logo_span">
-			<img src="{{ url_for('static', filename='images/logo_login.png')}}">
-		</span>
-		<div class="login-auth-column">
-			<form class="form-horizontal" id="auth" method="post">
-				<div class="fontuser">
-					{{ input('login', class='form-login', placeholder=lang.words.login|title(), required='required', autofocus='autofocus') }}
-					<i class="fa fa-user fa-lg login-leading-icon" aria-hidden="true"></i>
-				</div>
-				<br>
-				<div class="fontpassword">
-					{{ input('pass', type='password', class='form-login', placeholder=lang.words.password|title(), required='required') }}
-					{{ input('ref', type='hidden', value=ref) }}
-					<i class="fa fa-key fa-lg login-leading-icon" aria-hidden="true"></i>
-					<button type="button" class="login-password-toggle" onclick="showPassword('pass', this)"
-						data-show-label="{{lang.words.show|title()}} {{lang.words.password}}"
-						data-hide-label="{{lang.words.hide|title()}} {{lang.words.password}}"
-						title="{{lang.words.show|title()}} {{lang.words.password}}"
-						aria-label="{{lang.words.show|title()}} {{lang.words.password}}" aria-pressed="false">
-						<i class="fas fa-eye login-password-show-icon" aria-hidden="true"></i>
-						<i class="fas fa-eye-slash login-password-hide-icon" aria-hidden="true" hidden></i>
-					</button>
-				</div>
-				<button type="submit" name="Login" value="Enter" id="enter">{{lang.words.login2|title()}}</button>
-			</form>
-			{% if oidc_providers %}
-			<div class="oidc-login-separator"><span>{{ lang.oidc_page.or }}</span></div>
-			<div class="oidc-login-providers">
-				{% for provider in oidc_providers %}
-				<a class="oidc-login-button" href="{{ url_for('oidc.oidc_login', slug=provider.slug, next=request.args.get('next', '')) }}">
-					<i class="fa fa-sign-in-alt"></i>
-					{{ lang.oidc_page.sign_in_with }} {{ provider.label }}
-				</a>
-				{% endfor %}
+<body class="login-page">
+<main id="login-form">
+	<img id="login-logo" src="{{ url_for('static', filename='images/logo_login.png') }}" alt="Roxy-WI">
+	<div class="login-auth-column">
+		<form id="auth" method="post">
+			<div class="login-field">
+				<i class="fa fa-user login-leading-icon" aria-hidden="true"></i>
+				<input id="login" name="login" type="text" autocomplete="username" autocapitalize="none"
+					aria-label="{{ lang.words.login|title }}" placeholder="{{ lang.words.login|title }}" required autofocus>
 			</div>
+			<div class="login-field">
+				<i class="fa fa-key login-leading-icon" aria-hidden="true"></i>
+				<input id="pass" name="pass" type="password" autocomplete="current-password"
+					aria-label="{{ lang.words.password|title }}" placeholder="{{ lang.words.password|title }}" required>
+				{% set show_password = lang.words.show|title ~ ' ' ~ lang.words.password %}
+				<button type="button" class="login-password-toggle" onclick="showPassword('pass', this)"
+					data-show-label="{{ show_password }}" data-hide-label="{{ lang.words.hide|title }} {{ lang.words.password }}"
+					title="{{ show_password }}" aria-label="{{ show_password }}" aria-pressed="false">
+					<i class="fas fa-eye login-password-show-icon" aria-hidden="true"></i>
+					<i class="fas fa-eye-slash login-password-hide-icon" aria-hidden="true"></i>
+				</button>
+			</div>
+			<input id="ref" name="ref" type="hidden" value="{{ ref }}">
+			<button class="rw-button rw-button-primary" type="submit" name="Login" value="Enter" id="enter">
+				{{ lang.words.login2|title }}
+			</button>
+			<div id="wrong-login"{% if not (error_log or error) %} hidden{% endif %}>
+				<span id="login-error-message" role="alert" data-default="{{ lang.phrases.login_or_pass_incorrect }}">{{ error_log }} {{ error }}</span>
+				<div id="ban_10" hidden>
+					{{ lang.phrases.can_try_again }} <span id="ban_timer">10</span> {{ lang.words.seconds2 }}
+				</div>
+			</div>
+			{% if oidc_providers %}
+			<div class="oidc-login-separator">{{ lang.oidc_page.or }}</div>
+			{% for provider in oidc_providers %}
+			<a class="rw-button rw-button-secondary oidc-login-button"
+				href="{{ url_for('oidc.oidc_login', slug=provider.slug, next=request.args.get('next', '')) }}">
+				<i class="fa fa-sign-in-alt" aria-hidden="true"></i>
+				<span>{{ lang.oidc_page.sign_in_with }} {{ provider.label }}</span>
+			</a>
+			{% endfor %}
 			{% endif %}
-		</div>
-    </div>
-		{% if error_log or error %}
-		<div class="alert alert-danger wrong-login alert-one-row" style="display: block; float: left;">
-			{{error_log}}
-			{{error}}
-		</div>
-		{% endif %}
-		<div class="alert alert-danger wrong-login alert-one-row" id="wrong-login" style="float: left;">
-			{{lang.phrases.login_or_pass_incorrect}}
-			<br />
-			<span id="ban_10">
-				{{lang.phrases.can_try_again}} <span id="ban_timer">10</span> {{lang.words.seconds2}}
-			</span>
-		</div>
-		<br /><br />
+		</form>
 	</div>
-</div>
+</main>
 </body>
 </html>

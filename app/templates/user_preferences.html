@@ -1,0 +1,46 @@
+{% extends 'user_settings.html' %}
+{% from 'languages/languages.html' import languages %}
+{% block settings_content %}
+{% set t = lang.user_settings %}
+<form id="user-settings-form" class="rw-panel" data-user-id="{{ g.user_params.user_id }}"
+      data-saved="{{ t.saved }}" data-failed="{{ t.failed }}">
+    <div class="preference-row">
+        <label for="newCurrentGroup">{{ t.group }}</label>
+        <select id="newCurrentGroup" name="group" required>
+            {% for membership in groups %}
+            <option value="{{ membership.user_group_id }}"{% if membership.user_group_id == g.user_params.group_id|int %} selected{% endif %}>
+                {{ membership.groups.name }}
+            </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="preference-row">
+        <label for="lang_select">{{ lang.words.language|title }}</label>
+        <select id="lang_select" name="language">
+            {% for code, name in languages.items() %}
+            <option value="{{ code }}"{% if code == lang.lang_short %} selected{% endif %}>{{ name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="preference-row">
+        <label for="theme_select">{{ lang.words.theme|title }}</label>
+        <select id="theme_select" name="theme">
+            <option value="light">{{ lang.words.light|title }}</option>
+            <option value="dark">{{ lang.words.dark|title }}</option>
+        </select>
+    </div>
+    <div class="preference-row">
+        <label for="disable_alerting">{{ lang.words.alerts|title }}</label>
+        <label class="preference-alerts">
+            <input id="disable_alerting" name="alerts" type="checkbox" checked>
+            {{ t.alerts }}
+        </label>
+    </div>
+    <div class="preference-actions">
+        <span role="status" aria-live="polite"></span>
+        <button type="submit" class="rw-button rw-button-primary">{{ lang.words.save|title }}</button>
+        <button type="reset" class="rw-button rw-button-secondary">{{ lang.words.cancel|title }}</button>
+    </div>
+</form>
+<script src="{{ url_for('static', filename='js/user_settings.js', v='10.2-1') }}"></script>
+{% endblock %}

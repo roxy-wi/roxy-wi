@@ -15,8 +15,6 @@ Open **Installation → Proxy service**, select the registered server and choose
 **Runtime: Native / Docker / Podman**. The Keepalived HA wizard offers the same
 runtime choice for its HAProxy, NGINX and Apache components.
 
-![Proxy installation runtime selection](screenshots/managed-containers/installation.png)
-
 | Selection | Result |
 | --- | --- |
 | Native | Existing distribution-package installation |
@@ -121,8 +119,6 @@ must not compete with its resource agents.
 
 Open **HA cluster → Create Corosync cluster → Quorum witness**, select an
 independent registered host and choose **Native / Docker / Podman**.
-
-![Standalone witness runtime selection](screenshots/managed-containers/witness.png)
 
 Docker and Podman build the same fixed Debian qnetd image and retain its NSS
 database under `/var/lib/roxy-wi/qnetd/data`. Podman uses a managed systemd

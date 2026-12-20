@@ -264,35 +264,6 @@ pre {
 	float: left;
 	margin-left: 10px;
 }
-#main_div {
-    margin-top: 10%;
-    margin-left: 35%;
-	@media (max-width: 1900px) {
-		margin-top: 7%;
-    	margin-left: 26%;
-	}
-	@media (max-width: 1500px) {
-		margin-left: 25%;
-	}
-	@media (max-width: 1024px) {
-		margin-left: 16%;
-	}
-	@media (max-width: 430px) {
-		margin-left: 12%;
-    	margin-top: 20%;
-	}
-}
-#logo_span {
-	height: 270px;
-	float: left;
-	@media (max-width: 1900px) {
-		margin-left: 12%;
-	}
-}
-#logo_span img {
-	margin: auto 40px auto 100px;
-	width: 330px;
-}
 .login {
 	float: right;
 	margin-top: 3px;
@@ -307,20 +278,6 @@ pre {
 }
 .logs_link, .accordion-link, .link, .alert a {
     color: var(--color-wanring) !important;
-}
-.login-auth-column {
-	margin-top: 260px;
-	margin-left: -310px;
-	float: left;
-	@media (max-width: 1900px) {
-		margin-left: -260px;
-	}
-	@media (width <= 1900px) {
-		margin-left: -310px;
-	}
-}
-#auth {
-	margin: 0;
 }
 .param {
 	font-weight: bold;
@@ -827,14 +784,6 @@ ul{
     border-right: none;
     border-bottom: 1px solid var(--color-secondary);
 }
-.form-login {
-	background-color: var(--color-gray);
-	padding: 10px 10px 10px 30px;
-    width: 220px;
-    background-size: 0 !important;
-    border: none;
-    border-radius: var(--border-radius);
-}
 .ui-selectmenu-open, .ui-selectmenu-menu {
 	z-index: 1010 !important;
 }
@@ -1058,14 +1007,6 @@ textarea {
 .alert-warning {
     color: #000;
     background-color: rgba(255, 149, 1, 0.15);
-}
-.wrong-login {
-	display: none; 
-	margin-top: 450px;
-	margin-right: 50px;
-	width: 300px;
-	text-align: center;
-    margin-left: 44%;
 }
 .validateTips {
 	width: 540px;
@@ -1317,11 +1258,6 @@ label {
 .minus-style {
 	cursor: pointer;
 }
-@media (max-width: 1920px) {
-	.wrong-login {
-		margin-left: -360px;
-	}
-}
 @media (max-width: 1600px) {
 	.ajax-server {
 		clear: both !important;
@@ -1374,9 +1310,6 @@ label {
 	}
 }
 @media (max-width: 1024px) {
-	.wrong-login {
-		margin-right: -150px;
-	}
 	.haproxy-info {
 		width: 120px;
 		padding-left: 10px;
@@ -1401,9 +1334,6 @@ label {
 		width: 95%;
 		max-width: 95%;
 	}
-	.wrong-login {
-		margin-right: -50px;
-	}
 	.ajax-server {
 		min-width: 680px !important;
 	}
@@ -1416,9 +1346,6 @@ label {
 	}
 }
 @media (max-width: 768px) {
-	.wrong-login {
-		margin-right: -260px;
-	}
 	.overview {
 		width: 90% !important;
 	}
@@ -1443,9 +1370,6 @@ label {
 	}
 }
 @media (max-width: 667px) {
-	.wrong-login {
-		margin-right: -210px;
-	}
 	.haproxy-info {
 		width: 120px;
 		padding-left: 10px;
@@ -1574,53 +1498,6 @@ label {
 	word-wrap: break-word;
 	background-color: #f5f5f5;
 	border: 1px solid #ccc;
-}
-#enter {
-    width: 220px;
-    padding: 10px;
-    background-color: var(--background);
-    font-weight: bold;
-    color: var(--color-wanring);
-    border: 1px solid var(--color-wanring);
-    border-radius: var(--border-radius);
-}
-.oidc-login-separator {
-    display: flex;
-    align-items: center;
-    width: 220px;
-    margin: 16px 0 12px;
-    color: #8a8a8a;
-}
-.oidc-login-separator::before,
-.oidc-login-separator::after {
-    content: '';
-    flex: 1;
-    border-top: 1px solid #c8c8c8;
-}
-.oidc-login-separator span {
-    padding: 0 10px;
-}
-.oidc-login-providers {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    width: 220px;
-}
-.oidc-login-button {
-    box-sizing: border-box;
-    display: block;
-    width: 220px;
-    padding: 10px;
-    border: 1px solid var(--color-wanring);
-    border-radius: var(--border-radius);
-    background: var(--background);
-    color: var(--color-wanring);
-    font-weight: bold;
-    text-align: center;
-    text-decoration: none;
-}
-.oidc-login-button:hover {
-    filter: brightness(0.96);
 }
 .oidc-table {
     width: 100%;

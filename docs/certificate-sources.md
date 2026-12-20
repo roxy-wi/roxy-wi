@@ -4,7 +4,6 @@ Open **Services → HAProxy → SSL certificates → External certificate source
 A source downloads a certificate and key from a provider and uses Roxy-WI's
 existing durable certificate deployment, runtime update and rollback workflow.
 The first provider is [CertWarden](https://www.certwarden.com/docs/using_certificates/api_calls/).
-[Native UI example](screenshots/certificate-sources/README.md).
 
 No provider client needs to be installed on the HAProxy nodes. Existing manual
 certificate uploads and Let's Encrypt issuance remain available.

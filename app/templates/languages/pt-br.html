@@ -2229,6 +2229,11 @@
 } %}
 
 {% set connection_profiles = {
+    "clear_auth": "Desativar a autenticação HTTPS e remover este valor",
+    "empty": "Nenhum perfil. Adicione um perfil para reutilizar o destino e as credenciais em várias integrações.",
+    "disabled": "Desativado",
+    "tls": "Certificados TLS",
+    "clear_unused": "Remover os valores salvos que não são mais usados —",
     "title": "Perfis de conexão",
     "intro": "Reutilize uma conexão e suas credenciais nas integrações. TLS é ativado por padrão.",
     "new": "Novo perfil de conexão",
@@ -2310,10 +2315,17 @@
     "saved": "Receptor salvo.",
     "removed": "Destinatário de auditoria excluído.",
     "failed": "A solicitação falhou.",
-    "events": "Tipos separados por vírgulas (* para todos)",
-    "profile": "Perfil de conexão compartilhado",
-    "inline": "Configuração de conexão",
-    "profile_help": "O perfil substitui a configuração. Salve novamente para adotar uma nova revisão.",
+    "empty": "Adicione um receptor para exportar eventos de auditoria.",
+    "disabled": "Desativado",
+    "events": "Tipos de eventos",
+    "all_events": "Todos os eventos",
+    "custom_events": "Outros tipos de eventos separados por vírgulas",
+    "select_events": "Selecione pelo menos um tipo ou marque “Todos os eventos”.",
+    "profile": "Perfil de conexão",
+    "inline": "Configurar manualmente",
+    "choose_profile": "Selecione um perfil",
+    "no_profiles": "Nenhum perfil ativo neste escopo",
+    "profile_help": "A versão selecionada será usada até que você escolha outra.",
     "queue": "Fila de entrega",
     "delivery_note": "TCP/TLS e UDP não confirmam arquivamento. HTTPS confirma apenas a aceitação.",
     "retry": "Reenfileirar não entregues",
@@ -2330,7 +2342,29 @@
     }
 } %}
 
+{% set user_settings = {
+    "title": "Configurações do usuário",
+    "general": "Geral",
+    "security": "Segurança",
+    "tokens": "Tokens de API",
+    "group": "Grupo atual",
+    "alerts": "Mostrar notificações neste navegador",
+    "password": "Alterar senha",
+    "saved": "Configurações salvas.",
+    "failed": "Não foi possível salvar as configurações. Tente novamente."
+} %}
+
 {% set personal_tokens = {
+    "empty": "Nenhum token pessoal de API.",
+    "details": "Detalhes",
+    "local_only": "É preciso ter uma conta local com senha para criar tokens.",
+    "read_access": "Leitura",
+    "changes_access": "Alterações de configuração",
+    "service_access": "Gerenciamento de serviços",
+    "select_scope": "Selecione pelo menos uma permissão.",
+    "copy": "Copiar",
+    "copied": "Token copiado.",
+    "copy_failed": "Copie o token selecionado manualmente.",
     "title": "Tokens API pessoais",
     "intro": "Crie uma credencial diferente para cada script. Tokens permitem apenas acesso à API.",
     "name": "Nome",
@@ -2374,6 +2408,16 @@
 } %}
 
 {% set local_mfa = {
+    "sign_in_method": "Método de acesso",
+    "method_password": "Senha local",
+    "method_totp": "Senha e aplicativo autenticador",
+    "method_recovery": "Senha e código de recuperação",
+    "managed": "Seu provedor de identidade gerencia o acesso e a segurança.",
+    "recovery_code": "Código de recuperação",
+    "recovery_disabled": "Configure um segundo fator para gerar códigos de recuperação.",
+    "required_factor": "O segundo fator é obrigatório. Configure outro antes de remover este.",
+    "enroll_first": "Configure um segundo fator na sua conta antes de exigir MFA.",
+    "policy_scope": "A regra vale para todos os grupos. Administradores têm função 1 ou 2 em pelo menos um grupo. O prazo permite configurar o segundo fator.",
     "account_security": "Segurança da conta",
     "account_intro": "Proteja sua conta local do Roxy-WI. A autenticação funciona sem provedor de identidade nem assinatura.",
     "passkeys": "Chaves de acesso",
@@ -2383,7 +2427,7 @@
     "recovery_offline": "Guarde estes códigos de uso único offline. Cada novo conjunto substitui todos os anteriores.",
     "regenerate": "Gerar novos códigos de recuperação",
     "local_policy": "Política de contas locais",
-    "policy_description": "Exigir MFA encerra todas as sessões. Contas sem um fator têm um prazo limitado para configurá-lo.",
+    "policy_description": "Salvar esta política encerra todas as sessões e invalida os tokens pessoais de API existentes.",
     "require_mfa": "Exigir MFA",
     "optional": "Opcional",
     "admins": "Administradores locais",

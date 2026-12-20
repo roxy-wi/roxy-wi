@@ -48,6 +48,12 @@
 						</a>
 					</li>
 					{% endif %}
+					<li class="nav-item" data-nav-search="{{ lang.user_settings.security }} {{ lang.user_settings.tokens }} {{ lang.user_settings.password }} {{ lang.words.theme }} {{ lang.words.language }} TOTP">
+						<a href="{{ url_for('user.settings_page') }}" title="{{ lang.user_settings.title }}" id="menu-user-settings"
+						   class="nav-link{% if request.endpoint in ('user.settings_page', 'local_auth.security_page', 'user.api_access_page') %} menu-active{% endif %}">
+							<span class="fas fa-user-cog nav-icon" aria-hidden="true"></span><span class="nav-label">{{ lang.user_settings.title }}</span>
+						</a>
+					</li>
 				</ul>
 			</li>
 

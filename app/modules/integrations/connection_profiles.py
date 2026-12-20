@@ -43,12 +43,19 @@ def list_profiles(group_id):
 
 
 def receiver_choices(active_group, *, all_groups=False):
-    """Minimal profile metadata for the receiver scope selector; never credentials."""
+    """Expose the destination of the offered revision without authentication settings."""
     query = ConnectionProfile.select(ConnectionProfile.id, ConnectionProfile.group_id,
-                                    ConnectionProfile.name, ConnectionProfile.revision, ConnectionProfile.enabled)
+                                    ConnectionProfile.name, ConnectionProfile.revision,
+                                    ConnectionProfile.enabled, ConnectionProfile.settings)
     if not all_groups:
         query = query.where(_visible(active_group))
-    return list(query.order_by(ConnectionProfile.name).dicts())
+    choices = []
+    for profile in query.order_by(ConnectionProfile.name).dicts():
+        settings = json.loads(profile.pop('settings'))
+        keys = ('transport', 'url') if settings['transport'] == 'https' else ('transport', 'host', 'port')
+        profile['endpoint'] = {key: settings[key] for key in keys}
+        choices.append(profile)
+    return choices
 
 
 def _may_manage(profile_group, active_group, role):

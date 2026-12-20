@@ -115,5 +115,4 @@ ROXYWI_TEST_CONTAINER_INVENTORY=1 ROXYWI_TEST_INVENTORY_ENGINE=podman \
 
 Use `docker` for Docker. The test owns uniquely named fixtures and removes only
 those fixtures; it does not change existing containers. The Linux CI job runs
-the Docker qualification automatically. See the [screenshot qualification
-notes](screenshots/update-overview/README.md) for live UI evidence and its limits.
+the Docker qualification automatically.

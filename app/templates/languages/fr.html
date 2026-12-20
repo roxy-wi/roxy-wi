@@ -2231,6 +2231,11 @@
 } %}
 
 {% set connection_profiles = {
+    "clear_auth": "Désactiver l’authentification HTTPS et effacer cette valeur",
+    "empty": "Aucun profil. Ajoutez un profil pour réutiliser la destination et les identifiants dans plusieurs intégrations.",
+    "disabled": "Désactivé",
+    "tls": "Certificats TLS",
+    "clear_unused": "Supprimer les valeurs enregistrées qui ne sont plus utilisées —",
     "title": "Profils de connexion",
     "intro": "Réutilisez une connexion nommée et ses identifiants dans les intégrations. TLS est activé par défaut.",
     "new": "Nouveau profil de connexion",
@@ -2312,10 +2317,17 @@
     "saved": "Destinataire enregistré.",
     "removed": "Destinataire d’audit supprimé.",
     "failed": "La requête a échoué.",
-    "events": "Types séparés par des virgules (* pour tous)",
-    "profile": "Profil de connexion partagé",
-    "inline": "Paramètres de connexion",
-    "profile_help": "Le profil remplace les paramètres de connexion. Enregistrer à nouveau pour adopter une nouvelle révision.",
+    "empty": "Aucun destinataire. Ajoutez-en un pour exporter les événements.",
+    "disabled": "Désactivé",
+    "events": "Types d’événements",
+    "all_events": "Tous les événements",
+    "custom_events": "Autres types d’événements séparés par des virgules",
+    "select_events": "Sélectionnez un type ou cochez « Tous les événements ».",
+    "profile": "Profil de connexion",
+    "inline": "Saisie manuelle",
+    "choose_profile": "Sélectionner un profil",
+    "no_profiles": "Aucun profil actif pour ce périmètre",
+    "profile_help": "La version choisie reste active jusqu’à ce que vous en sélectionniez une autre.",
     "queue": "File de livraison",
     "delivery_note": "TCP/TLS et UDP ne confirment pas l’archivage. HTTPS confirme uniquement l’acceptation.",
     "retry": "Remettre les non-livrés en file",
@@ -2332,7 +2344,29 @@
     }
 } %}
 
+{% set user_settings = {
+    "title": "Paramètres utilisateur",
+    "general": "Général",
+    "security": "Sécurité",
+    "tokens": "Jetons API",
+    "group": "Groupe actuel",
+    "alerts": "Afficher les notifications dans ce navigateur",
+    "password": "Changer le mot de passe",
+    "saved": "Paramètres enregistrés.",
+    "failed": "Impossible d’enregistrer les paramètres. Réessayez."
+} %}
+
 {% set personal_tokens = {
+    "empty": "Aucun jeton API personnel.",
+    "details": "Détails",
+    "local_only": "Un compte local avec mot de passe est requis pour créer des jetons.",
+    "read_access": "Lecture",
+    "changes_access": "Modifications de configuration",
+    "service_access": "Gestion des services",
+    "select_scope": "Sélectionnez au moins une autorisation.",
+    "copy": "Copier",
+    "copied": "Jeton copié.",
+    "copy_failed": "Copiez manuellement le jeton sélectionné.",
     "title": "Jetons API personnels",
     "intro": "Créer un identifiant distinct pour chaque script. Les jetons donnent accès uniquement à l’API.",
     "name": "Nom",
@@ -2376,6 +2410,16 @@
 } %}
 
 {% set local_mfa = {
+    "sign_in_method": "Méthode de connexion",
+    "method_password": "Mot de passe local",
+    "method_totp": "Mot de passe et application d’authentification",
+    "method_recovery": "Mot de passe et code de récupération",
+    "managed": "Votre fournisseur d’identité gère la connexion et la sécurité.",
+    "recovery_code": "Code de récupération",
+    "recovery_disabled": "Configurez un deuxième facteur pour obtenir des codes de récupération.",
+    "required_factor": "Un deuxième facteur est obligatoire. Configurez-en un autre avant de retirer celui-ci.",
+    "enroll_first": "Configurez un deuxième facteur pour votre compte avant d’imposer la MFA.",
+    "policy_scope": "Cette règle concerne tous les groupes. Les rôles 1 et 2 dans au moins un groupe sont administrateurs. Le délai permet de configurer un deuxième facteur.",
     "account_security": "Sécurité du compte",
     "account_intro": "Protégez votre compte Roxy-WI local. L’authentification fonctionne sans fournisseur d’identité ni abonnement.",
     "passkeys": "Clés d’accès",
@@ -2385,7 +2429,7 @@
     "recovery_offline": "Conservez ces codes à usage unique hors ligne. Chaque nouvelle série remplace les codes précédents.",
     "regenerate": "Générer de nouveaux codes de récupération",
     "local_policy": "Politique des comptes locaux",
-    "policy_description": "Rendre l’authentification multifacteur obligatoire déconnecte tout le monde. Les comptes sans facteur disposent d’un délai limité pour le configurer.",
+    "policy_description": "Enregistrer cette règle déconnecte tout le monde et invalide les jetons API personnels existants.",
     "require_mfa": "Exiger l’authentification multifacteur",
     "optional": "Facultative",
     "admins": "Administrateurs locaux",

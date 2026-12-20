@@ -1,16 +1,240 @@
-.account-security {max-width: 890px; padding: 6px 20px 40px; box-sizing: border-box;}
-.security-card {border: 1px solid #bbc4ce; border-radius: 5px; margin: 20px 0; padding: 20px;}
-.security-card h3 {margin: 0 0 15px; padding: 0; background: transparent;}
-.security-card p {line-height: 1.6;}
-.security-card label, .security-reauth label {display: block; margin: 14px 0 6px;}
-.security-card .form-control, .security-reauth input {display:block; width: min(100%, 390px); box-sizing:border-box; padding:9px; color:inherit; background:transparent; border:1px solid #8995a3; border-radius:3px;}
-.security-card button {margin: 14px 8px 0 0;}
-.security-card [hidden], #local-auth-step [hidden] {display:none !important;}
-#totp-qr {display:block; background:#fff; padding:8px; margin:16px 0; width:220px; height:220px;}
-#totp-secret {font-family:monospace;}
-.security-recovery {font-family:monospace; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.7;}
-.security-recovery-dialog p {line-height:1.5;}
-.security-error {color:#c73737;}
-#local-auth-step {max-width:340px; margin:15px auto; line-height:1.5;}
-#local-auth-step input {box-sizing:border-box; width:100%; padding:10px; margin:12px 0; color:inherit; background:transparent; border:1px solid #8995a3;}
-#local-auth-step img {background:#fff; max-width:220px;}
+.account-security {
+    max-width: 930px;
+    box-sizing: border-box;
+}
+
+.security-card {
+    border: 1px solid var(--rw-border);
+    border-radius: var(--rw-radius);
+    background: var(--rw-surface);
+    margin-bottom: 14px;
+    padding: 18px 20px;
+    color: inherit;
+}
+
+.security-card h3 {
+    font-size: 16px;
+    margin: 0 0 8px;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+}
+
+.security-card p {
+    line-height: 1.5;
+    margin: 6px 0 0;
+}
+
+.security-card[hidden],
+.security-card [hidden],
+#local-auth-step [hidden] {
+    display: none !important;
+}
+
+.security-row,
+.security-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.security-row > div:first-child {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.security-actions {
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+.security-help {
+    color: var(--rw-text-muted);
+}
+
+#security-feedback:not(:empty) {
+    padding: 10px 12px;
+    border-left: 3px solid var(--rw-danger);
+    margin: 10px 0;
+    background: var(--rw-surface);
+}
+
+.security-card label,
+.security-reauth label {
+    display: block;
+    margin: 12px 0 6px;
+    padding: 0;
+}
+
+.security-card .form-control,
+.security-reauth input {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px;
+    color: inherit;
+    background: var(--rw-surface);
+    border: 1px solid var(--rw-border);
+    border-radius: 6px;
+    min-height: 38px;
+}
+
+#totp-setup {
+    border-top: 1px solid var(--rw-border);
+    margin-top: 16px;
+    padding-top: 10px;
+}
+
+.totp-setup-grid {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 20px;
+    margin-top: 12px;
+    align-items: center;
+}
+
+#totp-qr {
+    box-sizing: border-box;
+    max-width: 100%;
+    height: auto;
+    background: #fff;
+    padding: 8px;
+    margin: auto;
+}
+
+#totp-secret {
+    font-family: monospace;
+}
+
+#totp-confirm-form .security-actions {
+    margin-top: 14px;
+}
+
+.security-recovery {
+    font-family: monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.7;
+}
+
+.security-recovery-dialog p {
+    line-height: 1.5;
+}
+
+.security-error {
+    color: var(--rw-danger);
+}
+
+.security-confirm-dialog.ui-dialog {
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+}
+
+.security-confirm-dialog .ui-dialog-buttonpane button {
+    min-height: 36px;
+}
+
+.security-confirm-dialog .ui-dialog-titlebar {
+    background: var(--rw-surface-muted) !important;
+    color: inherit !important;
+}
+
+.security-confirm-dialog .ui-dialog-title {
+    color: inherit !important;
+}
+
+#security-policy {
+    margin: 12px 0 18px;
+    box-sizing: border-box;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+#security-policy .policy-warning {
+    border-left: 3px solid var(--color-wanring);
+    background: var(--rw-surface-muted);
+    padding: 8px 12px;
+    margin-top: 12px;
+}
+
+.security-policy-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    column-gap: 16px;
+}
+
+.security-policy-fields > div {
+    min-width: 0;
+}
+
+#security-policy .ui-selectmenu-button {
+    width: 100% !important;
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 8px 10px;
+}
+
+#security-policy .ui-button {
+    min-height: 38px;
+    white-space: normal;
+}
+
+#security-policy #policy-enroll {
+    margin-top: 12px;
+}
+
+#policy-enroll a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+@media (max-width: 690px) {
+    .security-row,
+    .security-policy-fields {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .security-row > div:first-child {
+        flex-basis: auto;
+    }
+
+    .security-actions button {
+        flex: 1 1 auto;
+    }
+
+    .security-card {
+        padding: 14px;
+    }
+
+    .totp-setup-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+
+    .security-card .form-control,
+    .security-reauth input {
+        min-height: 44px;
+        font-size: 16px;
+    }
+
+    .security-card .ui-button,
+    .security-confirm-dialog .ui-dialog-buttonpane button {
+        min-height: 44px;
+        white-space: normal;
+    }
+
+    #save-mfa-policy {
+        margin-top: 14px;
+    }
+
+    .security-confirm-dialog.ui-dialog.rw-dialog-responsive {
+        inset: 8px !important;
+        margin: auto;
+        height: fit-content !important;
+    }
+}

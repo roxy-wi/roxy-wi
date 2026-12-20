@@ -1,6 +1,6 @@
 # Personal API tokens
 
-Open **your user name → Personal API tokens** to create a separate credential for
+Open **User settings → API tokens** to create a separate credential for
 each integration. This feature uses existing local accounts and does not require
 an identity provider. A token is a JWT carried as `Authorization: Bearer <token>`
 **over HTTPS**, but is a separate API credential checked against its own database
@@ -10,12 +10,15 @@ Unmapped endpoints/methods are denied by default.
 
 ## Create, use and revoke
 
-Select only required permissions, enter your current password and choose an expiry
-from 1 to 365 days (default 90). No permissions are selected by default. Each token
-has one fixed group where its owner must remain a member. Switch the GUI's active
-group before creating a token for another group; the resulting token continues to
-use its fixed group when you later switch the web session. Tokens never change
-the owner's web group.
+Choose **Create personal token**, enter a name and select an expiry from 1 to 365
+days (default 90). Check the group name and select only the permissions the
+integration needs. No permissions are selected by default. Confirm your identity
+when prompted.
+
+Each token stays in its original group. To create one for a different group,
+first switch groups in **User settings → General**. Switching groups later
+leaves the token unchanged. Its owner must remain a member of its group.
+On a phone, expand **Details** to see permissions, last use and the revoke action.
 
 Copy the token on creation into your integration's protected secret store. The
 application displays its value only once, never lists it again, and does not put
@@ -50,12 +53,12 @@ key rotation does not invalidate personal API tokens.
 
 Current implementation requires a **local account with a stored password**.
 LDAP-only and OIDC-only accounts without a local password cannot create these
-credentials. The existing OIDC login flow remains unchanged. With the local
-security feature installed, creation delegates to its sensitive-action proof:
-password plus configured TOTP, or a one-use reauthentication proof from a passkey.
-The feature also checks the security epoch on each token use, so MFA recovery or
-security reset can revoke old credentials. These are optional integration
-contracts; this PR works independently without either MFA PR.
+credentials. When local security is installed, the editor asks for confirmation
+once and sends a one-use proof with the creation request. The prompt offers
+only the account's available methods, including an authenticator or a remaining
+recovery code when applicable. Without that module the editor asks for the
+current local password directly. The server checks the security epoch on each
+token use, so MFA recovery or a security reset can revoke old credentials.
 
 ## Permissions
 
@@ -150,6 +153,5 @@ owner-only metadata, independent approval, concurrent credential reset and
 optional security-epoch integration. Migration is idempotent and
 retention cannot reactivate credentials. Browser tests create a token, use it for
 a real API request, hide/revoke it, check reload and test HTML-safe names.
-[UI screenshots](screenshots/personal-tokens/README.md) use synthetic data with the
-actual credential hidden. Real Debian/EL qualification follows draft publication;
+Real Debian/EL qualification follows draft publication;
 it is not implied by these local tests.

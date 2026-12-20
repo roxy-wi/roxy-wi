@@ -5,6 +5,7 @@ from flask_jwt_extended import jwt_required
 from app.middleware import get_user_params
 from app.modules.api_tokens import service
 from app.modules.api_tokens.scopes import SCOPES
+from app.modules.db import user as user_sql
 from app.modules.roxywi.exception import RoxywiPublicError, RoxywiPermissionError, RoxywiResourceNotFound
 from app.routes.user import bp
 
@@ -39,7 +40,18 @@ def result(call, status=200, *, credential_write=False):
 @interactive_session
 @get_user_params()
 def api_access_page():
-    response = render_template('personal_tokens.html', lang=g.user_params['lang'], scopes=SCOPES, security_available=service.security_provider() is not None)
+    """Show group names only for the signed-in user's current memberships."""
+    user_id = g.user_params['user_id']
+    user = user_sql.get_user_id(user_id)
+    groups = {
+        row.user_group_id: row.groups.name
+        for row in user_sql.select_user_groups_with_names(user_id)
+    }
+    response = render_template(
+        'personal_tokens.html', lang=g.user_params['lang'], scopes=SCOPES,
+        group_names=groups, can_create=not user.ldap_user and bool(user.password),
+        security_available=service.security_provider() is not None,
+    )
     return response, {'Cache-Control': 'no-store'}
 
 

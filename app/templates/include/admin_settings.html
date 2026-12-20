@@ -13,8 +13,8 @@
     'ldap': 'LDAP',
     }
 %}
-<script defer src="/static/js/admin/admin_settings.js"></script>
-<table id="settings">
+<script defer src="{{ url_for('static', filename='js/admin/admin_settings.js', v='10.2-1') }}"></script>
+<table id="admin-settings-table">
     <tbody>
         {% set section = namespace(section='') %}
         {% for set in settings %}

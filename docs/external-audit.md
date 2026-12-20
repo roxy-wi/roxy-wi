@@ -7,6 +7,15 @@ required. Keep Scheduler running in container and package deployments.
 
 ## Receivers and credentials
 
+Choose **Add** below the receiver list. **Enter manually** shows the fields
+for the selected transport. **Connection profile** shows the selected revision,
+transport and destination. The receiver uses only the selected source.
+
+Leave **All events** checked to send every event in scope. To filter events,
+clear it and select individual types. Enter additional exact event names
+separated by commas. Use the row menu to edit, test or requeue deliveries.
+Requeueing pending or failed deliveries can duplicate events at the destination.
+
 The default is RFC 5424 syslog over **TCP + TLS**, port 6514, TLS 1.2 or newer,
 with hostname and certificate validation. A custom CA and client certificate/key
 can be supplied for mutual TLS. Administrators can explicitly select plain TCP
@@ -203,7 +212,6 @@ writers, failed-delivery repair, quota and retention, stale worker recovery,
 operation results, safe configuration digests, login and idempotent migration.
 Loopback tests use real TCP/TLS/UDP/HTTPS receivers, validate RFC framing and
 JSON, Basic/Bearer/API-key headers, redirect isolation and sanitized HTTP errors.
-The optional browser scenarios verify the real page and light/dark screenshots.
-See [screenshots](screenshots/external-audit/README.md) for their exact scope.
+The optional browser scenarios exercise the receiver editor and delivery queue.
 Lab/SELinux and hosted CI results belong in the PR after draft publication; local
 checks alone do not establish them.

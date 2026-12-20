@@ -1,17 +1,356 @@
-#connection-profile-status { margin: 12px 0; min-height: 20px; }
-#connection-profile-form { margin-top: 20px; max-width: 900px; }
-.connection-profile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.connection-profile-fields > label { display: flex; flex-direction: column; gap: 5px; }
-.connection-profile-fields input, .connection-profile-fields select { width: 100%; box-sizing: border-box; }
-.connection-profile-fields .connection-profile-inline, .connection-profile-inline { display: flex; flex-direction: row; align-items: center; gap: 6px; }
-.connection-profile-inline input { width: auto; }
-.connection-profile-secret { display: grid; gap: 5px; margin: 12px 0; }
-.connection-profile-secret textarea, .connection-profile-secret > input { width: 100%; box-sizing: border-box; }
-.connection-profile-secret textarea.form-control { min-height: 75px; }
-#connection-profile-form fieldset { margin: 20px 0; }
-#connection-profile-table button { margin: 3px; }
-@media (max-width: 650px) { .connection-profile-fields { grid-template-columns: 1fr; } }
-.connection-profiles-page { padding: 0 15px 15px; }
+.connection-profiles-page {
+	padding: 0 var(--indent) 24px;
+	overflow-wrap: anywhere;
+}
 
-#connection-profile-form input.form-control, #connection-profile-form textarea.form-control { color: inherit; background-color: transparent; }
-#connection-profile-form h3 { background: transparent; color: inherit; border-bottom: 1px solid #888; }
+.connection-profiles-page > p {
+	margin: 0 0 16px;
+}
+
+.profile-status:not(:empty) {
+	margin: 0 0 12px;
+	padding: 10px 12px;
+	background: var(--rw-surface);
+	border-left: 3px solid var(--rw-primary);
+	border-radius: 4px;
+}
+
+.profile-status.profile-error {
+	border-color: var(--rw-danger);
+}
+
+.connection-profiles-page .profile-table {
+	width: 100% !important;
+	table-layout: fixed;
+}
+
+.connection-profiles-page .profile-table th,
+.connection-profiles-page .profile-table td {
+	padding: 8px 12px;
+	vertical-align: middle;
+}
+
+.connection-profiles-page .profile-table th:first-child {
+	width: 31%;
+}
+
+.connection-profiles-page .profile-table .admin-actions-cell {
+	width: 100px;
+}
+
+.connection-profiles-page .profile-table tbody tr {
+	border-bottom: 1px solid var(--rw-border);
+}
+
+.connection-profiles-page .profile-table .profile-empty {
+	padding: 28px 12px;
+	text-align: center;
+	color: var(--rw-text-muted);
+}
+
+.profile-add {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 12px;
+}
+
+body:has(.connection-profiles-page) .ui-dialog {
+	z-index: 1003 !important;
+}
+
+.profile-dialog.ui-dialog {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	max-height: calc(100dvh - 32px);
+	border-radius: var(--rw-radius);
+	box-shadow: 0 8px 32px rgba(0, 0, 0, .22);
+}
+
+/* Keep the editor centred when the selected transport changes its height. */
+@media (min-width: 901px) {
+	.profile-dialog.ui-dialog {
+		position: fixed;
+		inset: 0 !important;
+		margin: auto;
+		height: fit-content !important;
+	}
+}
+
+body:has(.connection-profiles-page) .ui-dialog-titlebar {
+	background: var(--rw-surface-muted) !important;
+	color: inherit !important;
+	padding: 10px 16px;
+}
+
+body:has(.connection-profiles-page) .ui-dialog-title {
+	color: inherit !important;
+}
+
+.profile-dialog form.profile-form.ui-dialog-content {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	min-height: 0 !important;
+	max-height: none !important;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+}
+
+form.profile-form [hidden] {
+	display: none !important;
+}
+
+.profile-editor-body {
+	padding: 18px 20px;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.profile-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: start;
+	gap: 14px 18px;
+}
+
+.profile-fields + .profile-fields {
+	margin-top: 14px;
+}
+
+.profile-wide {
+	grid-column: 1 / -1;
+}
+
+form.profile-form label {
+	margin: 0;
+	padding: 0;
+}
+
+form.profile-form input:not([type="checkbox"], [type="radio"]),
+form.profile-form select,
+form.profile-form textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	min-height: 36px;
+	border: 1px solid var(--rw-border);
+	border-radius: 6px;
+	padding: 7px 10px;
+	background: var(--rw-surface);
+	color: inherit;
+	font: inherit;
+	font-weight: 400;
+}
+
+form.profile-form textarea {
+	font-family: monospace;
+	resize: vertical;
+}
+
+form.profile-form :disabled {
+	opacity: .68;
+}
+
+form.profile-form .profile-check {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-weight: normal;
+	cursor: pointer;
+}
+
+.profile-fields > .profile-check {
+	align-self: end;
+	min-height: 36px;
+}
+
+.profile-check input {
+	width: 16px;
+	height: 16px;
+	margin: 0;
+	flex: none;
+	accent-color: var(--color-blue);
+}
+
+.profile-hint {
+	margin: 14px 0 0;
+	color: var(--rw-text-muted);
+}
+
+form.profile-form .profile-clear-unused {
+	margin-top: 14px;
+	padding: 10px;
+	border-left: 3px solid var(--color-wanring);
+	background: var(--rw-surface);
+}
+
+.profile-secret-heading {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.profile-secret [data-configured],
+.profile-tls summary span {
+	color: var(--rw-text-muted);
+	font-weight: normal;
+}
+
+.profile-tls {
+	margin-top: 16px;
+	border-top: 1px solid var(--rw-border);
+}
+
+.profile-tls summary {
+	padding: 14px 0 2px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.profile-tls summary span {
+	margin-left: 8px;
+}
+
+.profile-tls .profile-secret {
+	margin-top: 14px;
+}
+
+.profile-editor-footer {
+	display: flex;
+	flex: none;
+	justify-content: flex-end;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 12px 20px;
+	border-top: 1px solid var(--rw-border);
+}
+
+.profile-editor-footer [role="alert"]:not(:empty) {
+	width: 100%;
+	border-left: 3px solid var(--rw-danger);
+	padding-left: 10px;
+}
+
+.profile-editor-footer .rw-button {
+	min-height: 36px;
+	padding: 7px 18px;
+}
+
+@media (max-width: 900px) {
+	.container:has(.connection-profiles-page) > h2 {
+		font-size: 24px;
+		margin-right: var(--indent);
+		overflow-wrap: anywhere;
+	}
+
+	.container:has(.connection-profiles-page) #show-user-settings-button {
+		position: absolute;
+		top: 5px;
+		right: 52px;
+		margin: 0;
+	}
+
+	.profile-dialog.ui-dialog.rw-dialog-responsive {
+		max-height: calc(100dvh - 16px);
+	}
+
+	.profile-editor-body {
+		flex: 1;
+	}
+
+	.profile-add .add-button,
+	.profile-editor-footer .rw-button,
+	.connection-profiles-page .profile-table .admin-action-item {
+		min-height: 44px;
+	}
+}
+
+@media (max-width: 690px) {
+	.connection-profiles-page .profile-table,
+	.connection-profiles-page .profile-table tbody {
+		display: block;
+	}
+
+	.connection-profiles-page .profile-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.connection-profiles-page .profile-table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		padding: 8px 12px;
+		margin-bottom: 12px;
+		border: 1px solid var(--rw-border);
+		border-radius: var(--rw-radius);
+		background: var(--rw-surface);
+	}
+
+	.connection-profiles-page .profile-table td {
+		grid-column: 1 / -1;
+		padding: 5px 0;
+		font-size: 14px;
+	}
+
+	.connection-profiles-page .profile-table .profile-name {
+		grid-column: 1;
+		font-size: 16px;
+		font-weight: bold;
+	}
+
+	.connection-profiles-page .profile-table .admin-actions-cell {
+		grid-column: 2;
+		grid-row: 1;
+		min-width: 0;
+		width: auto;
+		padding: 0 !important;
+	}
+
+	.connection-profiles-page .profile-table .admin-actions-toggle {
+		width: 44px !important;
+		height: 44px;
+	}
+
+	.connection-profiles-page .profile-table [data-label] {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		text-align: right;
+	}
+
+	.connection-profiles-page .profile-table [data-label]::before {
+		content: attr(data-label);
+		color: var(--rw-text-muted);
+		text-align: left;
+	}
+
+	.profile-fields {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.profile-editor-body,
+	.profile-editor-footer {
+		padding: 12px 14px;
+	}
+
+	form.profile-form input:not([type="checkbox"], [type="radio"]),
+	form.profile-form select,
+	form.profile-form textarea {
+		min-height: 44px;
+		font-size: 16px;
+	}
+
+	.profile-editor-footer .rw-button {
+		flex: 1;
+		padding-inline: 8px;
+	}
+}
