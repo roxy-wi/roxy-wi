@@ -110,9 +110,7 @@ def show_stats(service: Literal['haproxy', 'apache', 'nginx'], server_ip: Union[
         abort(404)
     try:
         if service == 'haproxy':
-            data = haproxy_stats.collect_stats(
-                str(server.ip), sql.get_setting('haproxy_sock_port', group_id=server.group_id)
-            )
+            data = haproxy_stats.collect_overview(server)
         else:
             data = proxy_stats.collect_stats(server, service)
         response = jsonify(data)

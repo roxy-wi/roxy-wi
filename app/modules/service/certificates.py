@@ -196,18 +196,20 @@ def remote(server, data):
 
 
 def deployment_settings(server, pem_name, *, verify_startup=True):
+    binding = container_settings.settings_snapshot(server.server_id, 'haproxy')
     settings = {
-        'pem_name': pem_name, 'cert_dir': container_settings.certificate_directory(server, 'haproxy'),
+        'pem_name': pem_name,
+        'cert_dir': container_settings.certificate_directory(server, 'haproxy', settings=binding),
         'config_path': sql.get_setting('haproxy_config_path', group_id=server.group_id),
-        'docker': service_sql.select_service_setting(server.server_id, 'haproxy', 'dockerized') == '1',
-        'container': container_settings.name(server.server_id, 'haproxy'),
+        'docker': binding.get('dockerized') == '1',
+        'container': container_settings.name(server.server_id, 'haproxy', settings=binding),
         'runtime_port': int(sql.get_setting('haproxy_sock_port', group_id=server.group_id)),
         'apply_mode': 'auto',
     }
     from app.modules.service.common import get_correct_service_name
     settings['service_unit']=get_correct_service_name('haproxy',server.server_id)
     settings['root']=sql.get_setting('haproxy_dir',group_id=server.group_id)
-    settings.update(container_settings.context(server.server_id, 'haproxy'))
+    settings.update(container_settings.context(server.server_id, 'haproxy', settings=binding))
     if verify_startup:
         try:
             with group_settings(server.group_id):
