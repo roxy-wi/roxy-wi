@@ -62,8 +62,9 @@ class Console:
                     self.node.ip, int(self.setting('haproxy_sock_port')), wire,
                 )
             else:
-                output = Remote(self.node).run(['socat', 'stdio', self.setting('haproxy_sock')],
-                                               data=wire + '\n', timeout=10)
+                output = managed_runtime.unix_socket_command(
+                    Remote(self.node).run, self.setting('haproxy_sock'), wire,
+                )
         except Exception as exc:
             if isinstance(exc, TimeoutError) or isinstance(exc, RemoteError) and 'timed out' in str(exc):
                 raise ConsoleError('timeout', 504) from exc

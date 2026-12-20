@@ -12,7 +12,7 @@ from tests.fixtures.haproxy_stats import INFO, ROWS, stats_csv
 def action_host(product, monkeypatch):
     state = SimpleNamespace(rows=[dict(row) for row in ROWS], info=INFO, writes=[], reply='', failure=None)
     Setting.update(value='1999').where(Setting.param == 'haproxy_sock_port', Setting.group_id == 1).execute()
-    def read(server, port, command):
+    def read(server, port, command, **_options):
         assert (server, int(port)) == (product.server.ip, 1999)
         assert command in ('show stat', 'show info')
         return stats_csv(state.rows) if command == 'show stat' else state.info

@@ -184,6 +184,30 @@ guides are indexed in [docs](docs/README.md).
 See the [verification record](docs/corosync-pacemaker-verification.md) for
 tested Debian/Rocky versions and qualification limits.
 
+### HAProxy Stats over SSH
+
+Open the HAProxy service settings for a server. **Stats connection method** defaults to **TCP**.
+For a native HAProxy installation, select **SSH**, set **Stats Unix socket path** to the absolute
+path on that host and save. Each server can use a different path. The next Stats refresh uses
+the saved settings without a Roxy-WI restart.
+
+Install `socat` on the managed host. For example, create a dedicated `haproxy-stats` group, add the
+managed SSH account to it and configure this socket in HAProxy's `global` section:
+
+```haproxy
+stats socket /run/haproxy/stats-read.sock mode 660 group haproxy-stats level user
+```
+
+On Linux the SSH account needs **write permission** on the Unix stream socket to connect and
+search permission on the parent directories. HAProxy's `level user` limits the CLI commands.
+Roxy-WI reuses the server's SSH credentials and host-key verification. Each snapshot uses one
+SSH connection and runs only `show info`, `show stat`, then `show info` without `sudo`.
+An SSH or socket failure is reported directly. There is no automatic TCP fallback.
+
+Only the Stats overview uses this setting. Runtime changes and persistent edits that require TCP
+still check TCP on all targets before writing. Sessions, stick tables and the Runtime console
+keep their existing transports and permissions.
+
 ### HAProxy configuration files
 
 Enable **Use multiple configuration files** in the settings of the HAProxy service

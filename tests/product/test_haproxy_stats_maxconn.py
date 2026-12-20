@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from pathlib import Path
 from copy import deepcopy
 import hashlib
@@ -5,8 +6,8 @@ import hashlib
 import pytest
 
 from app.modules.db import add as add_sql
-from app.modules.db.db_model import ActionHistory, HaproxySection, Setting, UserGroups
-from app.modules.service.stats import haproxy_stats_maxconn as maxconn
+from app.modules.db.db_model import ActionHistory, HaproxySection, ServiceSetting, Setting, UserGroups
+from app.modules.service.stats import haproxy_stats, haproxy_stats_maxconn as maxconn
 from app.modules.service.stats.haproxy_stats import parse_stats
 from tests.fixtures.haproxy_stats import stats_csv
 from tests.fixtures.haproxy_maxconn import maxconn_host  # noqa: F401
@@ -39,6 +40,50 @@ def test_maxconn_updates_runtime_config_and_history_on_all_nodes(product_client,
     assert [entry[2].get('record_version', True) for entry in maxconn_host.saves] == [True, True]
     assert Path(maxconn_host.saves[0][1]).is_file(), 'Saved version must remain readable'
     assert ActionHistory.select().where(ActionHistory.action == f'HAProxy Stats: {command}; configuration saved').count() == 2
+
+
+@pytest.mark.parametrize('after_validation', [False, True])
+def test_ssh_overview_cannot_mask_unavailable_replica_tcp_before_maxconn(
+    product_client, product, maxconn_host, monkeypatch, after_validation,
+):
+    primary, replica = product.server, maxconn_host.linked
+    before = deepcopy((maxconn_host.configs, maxconn_host.rows))
+    ssh_reads, tcp_reads = [], []
+    read = haproxy_stats.execute_runtime_command
+
+    @contextmanager
+    def session(remote):
+        ip = remote.server.ip
+
+        def run(argv, *, data, timeout, sudo):
+            assert not sudo
+            ssh_reads.append((ip, argv[-1]))
+            return read(ip, 1999, data.strip())
+        yield run
+
+    def tcp(ip, port, command, **_options):
+        tcp_reads.append(ip)
+        if ip == replica.ip and (not after_validation or maxconn_host.validations):
+            raise ConnectionRefusedError()
+        return read(ip, port, command)
+
+    monkeypatch.setattr(haproxy_stats.Remote, 'session', session)
+    monkeypatch.setattr(haproxy_stats, 'execute_runtime_command', tcp)
+    for node in (primary, replica):
+        path = f'/run/haproxy/stats-{node.server_id}.sock'
+        for key, value in [('stats_transport', 'ssh'), ('stats_socket', path)]:
+            ServiceSetting.create(server_id=node.server_id, service='haproxy', setting=key, value=value)
+        assert product_client.get(f'/stats/view/haproxy/{node.ip}').status_code == 200
+        assert ssh_reads[-3:] == [(node.ip, 'UNIX-CONNECT:' + path)] * 3
+    assert not tcp_reads
+
+    response = post(product_client, product, body())
+    assert response.status_code == 503 and response.json['code'] == 'runtime_unavailable'
+    initial_reads = [primary.ip] * 3 + [replica.ip] * 3 if after_validation else []
+    assert tcp_reads == initial_reads + [primary.ip] * 3 + [replica.ip]
+    assert len(ssh_reads) == 6
+    assert not maxconn_host.writes and not maxconn_host.saves
+    assert (maxconn_host.configs, maxconn_host.rows) == before
 
 
 def test_preview_resolves_authorized_topology_without_writes(product_client, product, maxconn_host):

@@ -17,6 +17,15 @@ pytestmark = [pytest.mark.browser, pytest.mark.skipif(
 def test_service_checkbox_discovers_retries_and_persists(
     logged_in, product_url, product, host_metrics, last_config_edit, monkeypatch, locale,
 ):
+    # The settings page also polls the synthetic host for traffic counters.
+    # Supply the wire response so an unrelated connection error cannot cover Save.
+    from tests.fixtures.haproxy_stats import INFO, stats_csv
+
+    def read_runtime(server, port, command, **kwargs):
+        assert str(server) == product.server.ip
+        return {'show stat': stats_csv(), 'show info': INFO}[command]
+
+    monkeypatch.setattr('app.modules.service.haproxy_runtime.execute_runtime_command', read_runtime)
     monkeypatch.setattr('app.routes.service.routes.server_mod.subprocess_execute', lambda command: (['0'], ''))
 
     # Keep the real counters route without contacting the synthetic HAProxy host.
@@ -46,6 +55,12 @@ def test_service_checkbox_discovers_retries_and_persists(
     card.locator('.service-settings-command').click()
     dialog = page.locator('#dialog-settings-service')
     expect(dialog).to_be_visible()
+    method = dialog.locator('[name="stats_transport"]')
+    path = dialog.locator('[name="stats_socket"]')
+    expect(method).to_have_value('tcp')
+    expect(path).to_have_value('/run/haproxy/stats-read.sock')
+    method.select_option('ssh')
+    path.fill('/run/haproxy/custom.sock')
     expect(dialog.locator('#haproxy_multiple_config_files')).not_to_be_checked()
     expect(dialog.locator('#haproxy-sources-settings')).to_be_hidden()
     dialog.locator('label.haproxy_multiple_config_files').click()
@@ -78,7 +93,31 @@ def test_service_checkbox_discovers_retries_and_persists(
     card.locator('.service-actions-toggle').click()
     card.locator('.service-settings-command').click()
     expect(page.locator('#haproxy_multiple_config_files')).to_be_checked()
+    expect(method).to_have_value('ssh')
+    expect(path).to_have_value('/run/haproxy/custom.sock')
     expect(page.locator('.haproxy-sources-list')).to_be_visible()
     assert pending_last_edit
     for route in pending_last_edit:
         route.fulfill(body=last_config_edit)
+
+
+@pytest.mark.parametrize('locale, message', [
+    ('en', 'Traffic counters require TCP. The Stats overview can still use SSH.'),
+    ('ru', 'Для счётчиков трафика требуется TCP. Обзор статистики по-прежнему доступен через SSH.'),
+])
+def test_ssh_stats_leaves_tcp_counters_intentionally_unavailable(
+        logged_in, product_url, product, host_metrics, last_config_edit, monkeypatch, locale, message):
+    ServiceSetting.create(server_id=11, service='haproxy', setting='stats_transport', value='ssh')
+
+    def offline(*args, **kwargs):
+        raise ConnectionRefusedError('Synthetic TCP listener not running')
+
+    monkeypatch.setattr(haproxy_runtime, 'execute_runtime_command', offline)
+    page = logged_in
+    page.context.add_cookies([{'name': 'lang', 'value': locale, 'url': product_url}])
+    page.route('**/service/haproxy/statuses', lambda route: route.fulfill(json={'data': []}))
+    page.route('**/overview/server/**', lambda route: route.fulfill(body=''))
+    page.route('**/service/haproxy/*/backend', lambda route: route.fulfill(json={'data': ''}))
+    assert page.goto(product_url + '/service/haproxy').status == 200
+    expect(page.locator('#bin_bout [data-traffic-counters="unavailable"]')).to_have_text(message)
+    expect(page.locator('.toast-error')).to_have_count(0)

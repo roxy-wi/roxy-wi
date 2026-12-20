@@ -86,6 +86,15 @@ needs `nsenter` from util-linux and the existing noninteractive sudo permission.
 The process identity is checked again before probing. Unverifiable namespaces
 (including deployments hiding their container identity from cgroups) are refused.
 
+For HAProxy, the Tools API (`PUT /api/service/haproxy/<server_id>/install`)
+stores an explicit `container_engine` with the mode and runtime binding in one
+operation. Switching engines keeps the configured name but uses the new engine's
+rootful default without assuming a lifecycle unit. Use Service Settings to adopt
+a different owner or verified lifecycle unit. With TCP selected, the next Stats
+snapshot queries the configured Runtime API port in the selected container's
+network namespace. The native SSH Unix-socket option is not a container
+transport.
+
 HAProxy must run in master-worker mode (`-W`/`-Ws`) as container PID 1 for graceful
 reload. Roxy-WI verifies this and uses `USR2`. NGINX and Apache use their normal
 reload signal. Stop/start actions work with stopped Quadlet containers; restart
@@ -103,8 +112,11 @@ Center versions retain the original selected path, including spaces/Unicode.
 
 New Podman proxies mount `/var/lib/roxy-wi/certificates/SERVICE` and store that
 service-specific directory in their settings. SSL catalogs/uploads and HAProxy
-certificate operations use it. Existing installations retain their configured
-certificate directory. Global `/etc/ssl/certs` is not relabeled as a private
+certificate operations use it. For HAProxy, switching temporarily to Native uses
+the group certificate path and leaves the managed mount dormant. Returning to the
+same Podman binding restores it. Docker and manually adopted bindings use the
+group path; matching a managed container or unit name is not enough to select
+the managed mount. Existing installations retain their configured certificate directory. Global `/etc/ssl/certs` is not relabeled as a private
 container volume. Atomic certificate replacement preserves existing extended
 attributes, including SELinux labels; label-copy failure on a SELinux host fails
 the operation rather than being accepted as success.

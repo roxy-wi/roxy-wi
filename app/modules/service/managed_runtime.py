@@ -36,17 +36,27 @@ def managed_server(address):
     return matches[0]
 
 
-def namespace_probe(server, service, source, payload, *, timeout=20):
-    data = dict(runtime=container_settings.runtime(server.server_id, service),
-                name=container_settings.name(server.server_id, service), payload=payload)
+def namespace_probe(server, service, source, payload, *, timeout=20, settings=None):
+    if settings is None:
+        settings = container_settings.settings_snapshot(server.server_id, service)
+    data = dict(runtime=container_settings.runtime(server.server_id, service, settings=settings),
+                name=container_settings.name(server.server_id, service, settings=settings), payload=payload)
     script = containers.embedded() + ('import json,sys\ndata=json.load(sys.stdin)\n'
         'print(module.in_network(data["runtime"],data["name"],'+repr(source)+',data["payload"]),end="")\n')
     return Remote(server).run(['python3', '-c', script], data=json.dumps(data), timeout=timeout)
 
 
-def execute_runtime_command(server, port, command, **options):
+def unix_socket_command(run, address, command, *, timeout=10, sudo=True, idle_timeout=None):
+    """Send one CLI request on stdin, without interpolating it into the SSH command."""
+    options = ['-T', str(idle_timeout)] if idle_timeout else []
+    return run(['socat', *options, 'stdio', address], data=command + '\n', timeout=timeout, sudo=sudo)
+
+
+def execute_runtime_command(server, port, command, *, binding_settings=None, **options):
     node = managed_server(server)
-    if service_sql.select_service_setting(node.server_id, 'haproxy', 'dockerized') != '1':
+    settings = (container_settings.settings_snapshot(node.server_id, 'haproxy')
+                if binding_settings is None else binding_settings)
+    if settings.get('dockerized') != '1':
         return haproxy_runtime.execute_runtime_command(server, port, command, **options)
     # Validate the same protocol envelope before crossing SSH. Private payloads
     # are handled by the separate certificate transport, never this stats path.
@@ -55,7 +65,7 @@ def execute_runtime_command(server, port, command, **options):
     source = Path(haproxy_runtime.__file__).read_text() + '\nimport json,sys\nprint(execute_runtime_command(**json.load(sys.stdin)),end="")\n'
     data = dict(server='127.0.0.1', port=int(port), command=command, timeout=min(float(options.get('timeout', 5)), 10),
                 response_limit=min(int(options.get('response_limit', 1024*1024)), 1024*1024))
-    return namespace_probe(node, 'haproxy', source, data)
+    return namespace_probe(node, 'haproxy', source, data, settings=settings)
 
 
 def http_stats(server, service, port, path, user, password):

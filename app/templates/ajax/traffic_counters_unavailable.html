@@ -1,0 +1,4 @@
+{% import 'languages/'+lang|default('en')+'.html' as lang %}
+<div class="bin_bout" id="show_bin_bout" role="status" data-traffic-counters="unavailable">
+    {{lang.haproxy_stats.traffic_counters_require_tcp}}
+</div>
