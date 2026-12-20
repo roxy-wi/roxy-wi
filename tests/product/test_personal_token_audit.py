@@ -10,6 +10,7 @@ from app.modules.api_tokens import service
 from app.modules.audit import destinations, events
 from app.modules.common.time import utc_now
 from app.modules.db import db_model as m
+from app.modules.roxywi import auth
 from tests.product.test_personal_tokens import URL, body
 
 
@@ -107,6 +108,11 @@ def test_http_completion_failure_rolls_back_issuance_then_retry_delivers_one_tok
 
 
 def test_list_select_count_stays_constant_with_retained_tokens(product_client, product, monkeypatch):
+    # Keep both measurements in the same login-activity interval. The
+    # periodic activity refresh reads settings independently of token count.
+    monkeypatch.setattr(auth, 'monotonic', lambda: 60)
+    monkeypatch.setattr(auth, '_last_activity_updates', {})
+    assert product_client.get(URL).status_code == 200
     database = m.PersonalAccessToken._meta.database
     execute_sql = database.execute_sql
     reads = []
