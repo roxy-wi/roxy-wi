@@ -1,0 +1,23 @@
+.passkeys-panel { max-width: 1050px; margin: 25px 0; }
+.passkeys-panel h3 { background: transparent; }
+.passkeys-panel p { line-height: 1.6; }
+.passkeys-table { width: 100%; margin: 25px 0; }
+.passkeys-table td, .passkeys-table th { padding: 14px; text-align: left; }
+.passkeys-add { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.passkeys-add input { width: 300px; color: inherit; }
+#passkey-status { min-height: 26px; }
+#passkey-recovery { margin: 25px 0; padding: 20px; border: 1px solid #7794ac; border-radius: 4px; }
+#passkey-recovery pre { white-space: pre-wrap; color: inherit; background: transparent; }
+#passkey-login { margin-top: 15px; width: 100%; }
+
+.passkey-mobile-label { display: none; }
+@media (max-width: 700px) {
+    .passkeys-panel { min-width: 0; }
+    .passkeys-table, .passkeys-table tbody, .passkeys-table tr, .passkeys-table td { display: block; width: auto; }
+    .passkeys-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .passkeys-table tbody tr { margin-bottom: 12px; }
+    .passkeys-table td { padding: 8px 12px; overflow-wrap: anywhere; word-break: normal; }
+    .passkey-mobile-label { display: block; font-weight: bold; margin-bottom: 4px; }
+    .passkeys-table td button { white-space: nowrap; width: auto; max-width: 100%; }
+    .passkeys-add input { max-width: 100%; box-sizing: border-box; }
+}

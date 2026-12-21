@@ -47,3 +47,4 @@ python3-nmap<=1.5.1
 
 PyOTP==2.10.0
 qrcode[pil]==8.2
+webauthn==3.0.1

@@ -14,6 +14,7 @@ from app.modules.roxywi import logger
 _READ_ONLY_POST_ENDPOINTS = frozenset({
     'metric.chart_snapshot', 'metric.metrics_cpu', 'metric.metrics_ram',
     'metric.show_metric', 'metric.show_http_metric',
+    'passkeys.management_check', 'passkeys.register_status',
 })
 
 
@@ -42,9 +43,14 @@ def _personal_token_write():
 
 def _local_credential_write():
     return (request.endpoint, request.method) in {
-        ('local_auth.reauthenticate', 'POST'), ('local_totp.totp_setup', 'POST'),
-        ('local_totp.totp_remove', 'DELETE'), ('local_auth.policy_update', 'POST'),
-        ('local_totp.totp_confirm', 'POST'), ('local_auth.recovery_regenerate', 'POST'),
+        ('passkeys.register_finish', 'POST'), ('passkeys.register_options', 'POST'),
+        ('passkeys.remove', 'POST'), ('passkeys.reauth_finish', 'POST'),
+        ('passkeys.factor_options', 'POST'), ('passkeys.login_finish', 'POST'),
+        ('passkeys.enrollment_options', 'POST'), ('passkeys.enrollment_finish', 'POST'),
+        ('local_auth.recovery_regenerate', 'POST'),
+        ('local_auth.reauthenticate', 'POST'), ('local_auth.policy_update', 'POST'),
+        ('local_totp.totp_setup', 'POST'), ('local_totp.totp_remove', 'DELETE'),
+        ('local_totp.totp_confirm', 'POST'), ('local_totp.enrollment_start', 'POST'),
     }
 
 

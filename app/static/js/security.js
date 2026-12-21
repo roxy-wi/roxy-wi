@@ -4,11 +4,35 @@
     const dict = JSON.parse(document.getElementById('local-mfa-messages').textContent);
     const t = key => dict[key];
     const countCodes = count => t('unused_codes').replace('{count}', String(count));
-    const message = (error, fallback) => error?.status === 503 ? t('audit_unavailable') : t(fallback);
+    const message = (error, fallback) => ['passkey_invalid_name', 'passkey_saved_sign_in', 'passkey_added'].includes(error?.code) ? t(error.code)
+        : error?.code === 'passkey_storage' ? t('passkey_storage')
+        : error?.code === 'passkey_cancelled' ? t('passkey_cancelled') : error?.status === 503 ? t('audit_unavailable') : t(fallback);
     window.roxywiMfaText = {t, countCodes, message};
     function request(url, method, data) {
-        return $.ajax({url: url, type: method, contentType: 'application/json', headers: {'X-CSRF-TOKEN': Cookies.get('csrf_access_token') || ''}, data: data ? JSON.stringify(data) : undefined});
+        return $.ajax({url: url, type: method, contentType: 'application/json',
+            headers: {'X-CSRF-TOKEN': Cookies.get('csrf_access_token') || ''},
+            data: data ? JSON.stringify(data) : undefined}).fail((xhr, textStatus) => {
+            if (textStatus === 'parsererror') xhr.uncertain = true;
+        });
     }
+    function uncertainResult(error) {
+        return error?.uncertain || error?.status === 0 || error?.status >= 500;
+    }
+    async function refreshRecoveryCount() {
+        try {
+            const status = await request('/auth/security', 'GET');
+            if (!Number.isInteger(status?.recovery_remaining) || status.recovery_remaining < 0) {
+                $('#recovery-count').empty();
+                return false;
+            }
+            $('#recovery-count').text(countCodes(status.recovery_remaining));
+            return true;
+        } catch (_) {
+            $('#recovery-count').empty();
+            return false;
+        }
+    }
+    window.roxywiRefreshRecoveryCount = refreshRecoveryCount;
     window.roxywiSecurityRequest = request;
     window.roxywiSecurityCodes = function (codes, finished) {
         const dialog = $('<div class="security-recovery-dialog">');
@@ -26,12 +50,11 @@
             buttons: [{text: t('codes_saved'), click: function () {dialog.dialog('close');}}]});
     };
     const proofLifetimeMs = 120000; // Matches the server's reauthentication challenge TTL.
-    function reauthenticate(purpose, includeExpiry = false) {
+    function reauthenticate(purpose, includeExpiry = false, action = {}) {
         return new Promise(function (resolve, reject) {
             request('/auth/security', 'GET').then(function (status) {
-                let done = false;
+                let done = false, busy = false;
                 const dialog = $('<form class="security-reauth">');
-                let pending = false;
                 const password = $('<input type="password" autocomplete="current-password" required>').attr('id', 'reauth-password');
                 $('<label for="reauth-password">').text(t('password')).appendTo(dialog); password.appendTo(dialog);
                 const otp = $('<input autocomplete="one-time-code">').attr('id', 'reauth-code');
@@ -53,47 +76,66 @@
                 function finish(token, requestedAt) {
                     if (done) return;
                     done = true;
-                    pending = false;
+                    busy = false;
                     dialog.dialog('close');
                     resolve(includeExpiry ? {token, expiresAt: requestedAt + proofLifetimeMs} : token);
                 }
+                function setBusy(value) {
+                    busy = value;
+                    dialog.dialog('widget').find('button, input').prop('disabled', value);
+                }
                 function failed(xhr) {
                     if (done) return;
-                    pending = false;
+                    setBusy(false);
                     error.text(message(xhr, 'auth_failed'));
-                    password.val(''); otp.val('');
+                    if (!uncertainResult(xhr)) {password.val(''); otp.val('');}
                     password.trigger('focus');
                 }
-                function submit(event) {
+                async function submit(event) {
                     if (event) event.preventDefault();
-                    if (!passwordAllowed || pending || !dialog[0].reportValidity()) return;
-                    pending = true;
+                    if (!passwordAllowed || busy || done || !dialog[0].reportValidity()) return;
                     const value = String(otp.val() || '').trim();
-                    const data = {purpose: purpose, password: password.val()};
+                    const data = {purpose, password: password.val(), ...action};
                     data[value.replace(/-/g, '').length === 32 ? 'recovery_code' : 'otp'] = value;
                     const requestedAt = Date.now();
-                    request('/auth/reauthenticate', 'POST', data).then(result => finish(result.reauth_token, requestedAt), failed);
+                    setBusy(true);
+                    try {
+                        let result;
+                        try {
+                            result = await request('/auth/reauthenticate', 'POST', data);
+                        } catch (xhr) {
+                            if (!uncertainResult(xhr)) throw xhr;
+                            // The verification may have spent a code even if the gateway lost the reply.
+                            try {
+                                if (!action.operation_id) throw xhr;
+                                result = await request('/auth/reauthenticate', 'POST', {purpose, ...action, resume: true});
+                            } catch (_) {throw xhr;}
+                            finally {await refreshRecoveryCount();}
+                        }
+                        finish(result.reauth_token, Math.min(requestedAt,
+                            Date.now() - proofLifetimeMs + (result.expires_in ?? 120) * 1000));
+                    } catch (xhr) {failed(xhr);}
                 }
                 dialog.on('submit', submit);
                 const buttons = [{text: t('cancel'), click: () => dialog.dialog('close')}];
                 if (passwordAllowed) buttons.unshift({text: t('verify'), click: submit});
                 if (passkey) {
                     buttons.unshift({text: t('use_passkey'), click: () => {
-                        if (pending) return;
-                        pending = true;
+                        if (busy || done) return;
                         const requestedAt = Date.now();
-                        Promise.resolve().then(() => window.roxywiPasskeyReauthenticate(purpose))
+                        setBusy(true);
+                        Promise.resolve().then(() => window.roxywiPasskeyReauthenticate(purpose, action))
                             .then(token => finish(token, requestedAt), failed);
                     }});
                 }
                 function discard() {
-                    pending = false;
+                    busy = false;
                     dialog.dialog('close');
                 }
                 window.addEventListener('pagehide', discard, {once: true});
                 dialog.dialog({title: t('verify_identity'), modal: true, width: Math.min(440, window.innerWidth - 24), buttons: buttons,
                     classes: {'ui-dialog': 'rw-dialog-responsive security-confirm-dialog'},
-                    beforeClose: () => !pending,
+                    beforeClose: () => !busy || done,
                     close() {
                         window.removeEventListener('pagehide', discard);
                         password.val(''); otp.val('');
@@ -106,7 +148,7 @@
     }
     window.roxywiReauthenticate = reauthenticate;
     // The audit transaction rolls back proof consumption on a retryable failure.
-    function retrySensitiveAction(purpose, operation) {
+    function retrySensitiveAction(purpose, operation, action = null) {
         let proof, generation = 0;
         function forget() {
             if (proof) clearTimeout(proof.timer);
@@ -118,7 +160,8 @@
             try {
                 if (proof && Date.now() >= proof.expiresAt) forget();
                 if (!proof) {
-                    const issued = await reauthenticate(purpose, true);
+                    const parameters = action ? await action() : undefined;
+                    const issued = await reauthenticate(purpose, true, parameters);
                     if (page !== generation) return;
                     const remaining = issued.expiresAt - Date.now();
                     if (remaining > 0) proof = {...issued, timer: setTimeout(forget, remaining)};
@@ -129,13 +172,8 @@
                 forget();
             } catch (error) {
                 if (page !== generation) return;
-                if (error?.status === 503) {
-                    try {
-                        const status = await request('/auth/security', 'GET');
-                        $('#recovery-count').text(countCodes(status.recovery_remaining));
-                    } catch (_) {
-                        $('#recovery-count').empty();
-                    }
+                if (error?.status === 503 || (action && uncertainResult(error))) {
+                    await refreshRecoveryCount();
                 } else {
                     forget();
                 }
@@ -143,8 +181,9 @@
             }
         };
     }
-    window.roxywiBindSensitiveAction = function (selector, purpose, operation, feedback, validate) {
-        const run = retrySensitiveAction(purpose, operation);
+    window.roxywiRetrySensitiveAction = retrySensitiveAction;
+    window.roxywiBindSensitiveAction = function (selector, purpose, operation, feedback, validate, action) {
+        const run = retrySensitiveAction(purpose, operation, action);
         $(selector).on('click', async function () {
             if (this.disabled || (validate && !validate())) return;
             const button = $(this).prop('disabled', true);
@@ -159,7 +198,8 @@
     };
     window.roxywiLocalLogin = function (initial) {
         $('#pass').val('');
-        $('#auth').hide();
+        $('#auth, #passkey-login').hide();
+        $('#passkey-status').empty();
         $('#local-auth-step').remove();
         const step = $('<div id="local-auth-step">').appendTo('.login-auth-column');
         const prompt = $('<p role="status">').appendTo(step);
@@ -172,13 +212,42 @@
         if (initial.status === 'enrollment_required') {
             prompt.text(t('required_enrollment'));
             const totp = typeof window.roxywiTotpEnrollment === 'function';
-            const passkey = typeof window.roxywiPasskeyEnrollment === 'function';
+            const passkey = typeof window.roxywiPasskeyEnrollment === 'function' && $('#passkey-login').length;
             if (totp && passkey) {
                 const choices = $('<div>').appendTo(step);
-                $('<button type="button">').text(t('setup')).appendTo(choices).on('click', function () {choices.remove(); window.roxywiTotpEnrollment(initial, step, complete, failed);});
-                $('<button type="button">').text(t('setup_passkey')).appendTo(choices).on('click', function () {choices.remove(); window.roxywiPasskeyEnrollment(initial, step, complete, failed);});
+                let totpUncertain = false;
+                async function startTotp(resumeOnly = false) {
+                    choices.find('button').prop('disabled', true);
+                    error.empty();
+                    try {
+                        const started = await window.roxywiTotpEnrollment(initial, step, complete, result => {
+                            // A typed rollback leaves both buttons usable. Otherwise
+                            // the original switch may already own the enrollment.
+                            totpUncertain = uncertainResult(result) &&
+                                result?.responseJSON?.code !== 'enrollment_not_started';
+                            failed(result);
+                        }, () => {
+                            clearPasskey();
+                            choices.remove();
+                        }, resumeOnly);
+                        if (started === false) {
+                            totpUncertain = false;
+                            return true;
+                        }
+                        return false;
+                    } finally {
+                        if (!resumeOnly) choices.find('button').prop('disabled', false);
+                    }
+                }
+                $('<button type="button">').text(t('setup')).appendTo(choices).on('click', () => startTotp());
+                const clearPasskey = window.roxywiPasskeyEnrollment(initial, choices, complete, failed, async () => {
+                    if (!totpUncertain) return true;
+                    // Reconcile the original choice before any new WebAuthn prompt.
+                    return await startTotp(true);
+                });
             } else if (totp) window.roxywiTotpEnrollment(initial, step, complete, failed);
             else if (passkey) window.roxywiPasskeyEnrollment(initial, step, complete, failed);
+            $('<a href="/login">').text(t('restart')).appendTo(step).css({display:'block', marginTop:'16px'});
             return;
         }
         prompt.text(t('login_prompt'));
@@ -192,10 +261,12 @@
             data[value.replace(/-/g, '').length === 32 ? 'recovery_code' : 'otp'] = value;
             request('/auth/login/complete', 'POST', data).then(complete, failed); input.val('');
         });
-        if (initial.methods.includes('totp')) form.appendTo(step);
-        if (typeof window.roxywiPasskeyContinueLogin === 'function' && initial.methods.includes('passkeys')) {
-            $('<button type="button">').text(t('use_passkey')).appendTo(step).on('click', () => window.roxywiPasskeyContinueLogin(initial).then(complete, failed));
-            if (!initial.methods.includes('totp')) form.appendTo(step); // Recovery remains available.
+        form.appendTo(step); // Recovery remains available even if a provider is unconfigured.
+        if ($('#passkey-login').length && typeof window.roxywiPasskeyContinueLogin === 'function' && initial.methods.includes('passkeys')) {
+            $('<button type="button">').text(t('use_passkey')).appendTo(step).on('click', function () {
+                const button = $(this).prop('disabled', true);
+                window.roxywiPasskeyContinueLogin(initial).then(complete, failed).finally(() => button.prop('disabled', false));
+            });
         }
         $('<a href="/login">').text(t('restart')).appendTo(step);
         input.trigger('focus');

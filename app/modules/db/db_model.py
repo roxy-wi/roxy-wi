@@ -1680,6 +1680,32 @@ class TotpCredential(BaseModel):
         table_name = 'totp_credentials'
 
 
+class PasskeyIdentity(BaseModel):
+    user_id = ForeignKeyField(User, field=User.user_id, column_name='user_id', primary_key=True, on_delete='CASCADE', lazy_load=False)
+    user_handle = CharField(max_length=64, unique=True)
+
+    class Meta:
+        table_name = 'passkey_identities'
+
+
+class PasskeyCredential(BaseModel):
+    credential_hash = CharField(max_length=64, primary_key=True)
+    user_id = ForeignKeyField(User, field=User.user_id, column_name='user_id', on_delete='CASCADE', lazy_load=False, index=True)
+    credential_id = TextField()
+    public_key = TextField()
+    name = CharField(max_length=80)
+    rp_id = CharField(max_length=253)
+    sign_count = BigIntegerField(default=0)
+    use_revision = BigIntegerField(default=0)
+    device_type = CharField(max_length=32)
+    backed_up = BooleanField(default=False)
+    created_at = BigIntegerField()
+    last_used_at = BigIntegerField(null=True)
+
+    class Meta:
+        table_name = 'passkey_credentials'
+
+
 def create_tables():
     conn = connect()
     with conn:
@@ -1700,5 +1726,6 @@ def create_tables():
              ManagedAclFeed, ManagedAclVersion,
              ConnectionProfile, ConnectionProfileRevision, ConnectionProfileUse,
              AuditEvent, AuditDestination, AuditDestinationRevision, AuditDelivery, AuditState,
-             UserSecurity, AuthenticationChallenge, RecoveryCode, AuthenticationPolicy, AuthenticationEvent, TotpCredential]
+             UserSecurity, AuthenticationChallenge, RecoveryCode, AuthenticationPolicy, AuthenticationEvent, TotpCredential,
+             PasskeyIdentity, PasskeyCredential]
         )

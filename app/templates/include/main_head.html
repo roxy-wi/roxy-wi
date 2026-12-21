@@ -48,6 +48,6 @@
 <link href="{{ url_for('static', filename='css/security.css', v='10.2-3') }}" rel="stylesheet">
 {% from 'languages/en.html' import local_mfa as mfa_en %}
 <script type="application/json" id="local-mfa-messages">{{ lang.local_mfa|default(mfa_en)|tojson }}</script>
-<script src="{{ url_for('static', filename='js/security.js', v='10.2-2') }}"></script>
-{% if local_totp_installed %}<script src="{{ url_for('static', filename='js/totp.js', v='10.2-2') }}"></script>{% endif %}
-{% if local_passkeys_installed %}<script src="{{ url_for('static', filename='js/passkeys.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/security.js', v='10.2-4') }}"></script>
+{% if local_totp_installed %}<script src="{{ url_for('static', filename='js/totp.js', v='10.2-4') }}"></script>{% endif %}
+{% if local_passkeys_installed %}<script src="{{ url_for('static', filename='js/passkeys.js', v='10.2-4') }}"></script>{% endif %}

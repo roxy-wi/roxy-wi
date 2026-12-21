@@ -7,8 +7,10 @@
         container.find('[data-setup-secret]').val(data.secret);
         container.find('form').off('submit').on('submit', function (event) {event.preventDefault(); submit(container.find('[data-setup-code]').val());});
     }
-    window.roxywiTotpEnrollment = function (initial, step, complete, failed) {
-        request('/auth/enrollment/start', 'POST', {challenge:initial.challenge}).then(function (data) {
+    window.roxywiTotpEnrollment = function (initial, step, complete, failed, started, resumeOnly = false) {
+        return request('/auth/enrollment/start', 'POST', {challenge:initial.challenge, resume_only:resumeOnly}).then(function (data) {
+            if (data.status === 'not_started') return false;
+            if (started) started();
             const panel = $('<div>').appendTo(step);
             $('<img>').attr('alt', t('qr')).appendTo(panel);
             $('<input data-setup-secret readonly>').appendTo($('<label>').text(t('setup_key')).appendTo(panel));
@@ -17,6 +19,7 @@
                 .appendTo($('<label>').text(t('verification_code')).appendTo(form));
             $('<button type="submit" class="rw-button rw-button-primary">').text(t('confirm')).appendTo(form);
             setup(panel,data,code => request('/auth/enrollment/confirm','POST',{challenge:data.challenge,otp:code}).then(complete,failed));
+            return true;
         },failed);
     };
     window.roxywiInitTotp = function (status) {

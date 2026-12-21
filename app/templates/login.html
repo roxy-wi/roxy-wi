@@ -1,10 +1,13 @@
 <!doctype html>
 <html lang="{{ lang|default('en') }}">
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
+{% from 'languages/en.html' import local_mfa as mfa_en %}
+{% set mfa = lang.local_mfa|default(mfa_en) %}
 <head>
 	{% include 'include/main_head.html' %}
 	<title>{{ lang.words.login2|title }} · Roxy-WI</title>
 	<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
+	{% if passkey_sign_in_available %}<link rel="stylesheet" href="{{ url_for('static', filename='css/passkeys.css') }}">{% endif %}
 </head>
 <body class="login-page">
 <main id="login-form">
@@ -49,6 +52,10 @@
 			{% endfor %}
 			{% endif %}
 		</form>
+        {% if passkey_sign_in_available %}
+        <button type="button" class="rw-button rw-button-secondary" id="passkey-login">{{ mfa.passkey_login }}</button>
+        <p id="passkey-status" role="status" aria-live="polite"></p>
+        {% endif %}
 	</div>
 </main>
 </body>
