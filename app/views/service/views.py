@@ -147,8 +147,7 @@ class ServiceView(MethodView):
                     out = server_mod.ssh_command(server.ip, cmd, connect_timeout=10, banner_timeout=10)
                 except Exception as e:
                     return ErrorResponse(error=safe_error_message(e)).model_dump(mode='json'), 500
-                out = out.replace('\n', '')
-                out1 = out.split('\r')
+                out1 = out.splitlines()
                 try:
                     out1[0] = out1[0].split('/')[1]
                     try:
