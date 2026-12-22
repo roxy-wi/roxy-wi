@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 from flask import g, render_template
+from bs4 import BeautifulSoup
 
-from app.modules.roxywi.class_models import BackupRequest, ChannelRequest
+from app.modules.roxywi.class_models import BackupRequest, ChannelRequest, EscapedString
 
 
 pytestmark = pytest.mark.security
@@ -47,15 +48,21 @@ def test_channel_names_are_html_escaped(app):
     parsed.assert_no_payload_elements()
 
 
+def render_backup_row(backup):
+    return render_template('ajax/new_backup.html', lang='en', kind='fs',
+                           jobs=[backup], servers={1: 'test'}, credentials={1: 'SSH'},
+                           can_manage=True, api_available=True, display_value=EscapedString.display_value)
+
+
 def test_backup_description_cannot_create_elements(app):
     backup = SimpleNamespace(id=7, server_id=1, rserver='backup.test', rpath='/backup',
                              type='backup', time='daily', cred_id=1, description=LABEL)
     with app.test_request_context('/'):
         g.user_params = {'role': 2}
-        parsed = Elements(render_template('ajax/new_backup.html', lang='en', backups=[backup],
-                                          servers=[(1, 'test', '192.0.2.1')], sshs=[]))
-    assert parsed.value('backup-description-7') == DISPLAY_LABEL
-    parsed.assert_no_payload_elements()
+        rendered = render_backup_row(backup)
+    row = BeautifulSoup(rendered, 'html.parser').select_one('#backup-table-7')
+    assert row.select_one('.backup-description').get_text() == LABEL
+    Elements(rendered).assert_no_payload_elements()
 
 
 def test_ha_hostnames_remain_text_in_both_lists(app):
@@ -86,13 +93,15 @@ def test_channel_form_resave_preserves_existing_storage(app):
 
 
 def test_backup_form_resave_preserves_existing_storage(app):
-    body = BackupRequest(cred_id=1, server_id=1, description='daily backup')
+    description = "O'Brien daily backup"
+    body = BackupRequest(cred_id=1, server_id=1, description=description)
     backup = SimpleNamespace(id=7, server_id=1, rserver='backup.test', rpath='/backup',
                              type='backup', time='daily', cred_id=1, description=body.description)
     with app.test_request_context('/'):
         g.user_params = {'role': 2}
-        parsed = Elements(render_template('ajax/new_backup.html', lang='en', backups=[backup],
-                                          servers=[(1, 'test', '192.0.2.1')], sshs=[]))
-    displayed = parsed.value('backup-description-7')
-    assert displayed == 'daily backup'
+        rendered = render_backup_row(backup)
+    row = BeautifulSoup(rendered, 'html.parser').select_one('#backup-table-7')
+    displayed = row.select_one('.backup-description').get_text()
+    assert displayed == description
+    Elements(rendered).assert_no_payload_elements()
     assert BackupRequest(cred_id=1, server_id=1, description=displayed).description == body.description

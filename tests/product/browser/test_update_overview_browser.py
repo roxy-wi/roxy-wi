@@ -222,3 +222,29 @@ def test_package_upgrade_from_roxywi_row_uses_existing_updater(
     expect(row.locator('.admin-version-cell').last).to_have_text(get_service_version())
     row.get_by_role('button', name='Actions').click()
     expect(row.get_by_role('button', name='Update', exact=True)).to_have_count(0)
+
+
+def test_unknown_component_versions_are_not_reported(logged_in, product_url, product, monkeypatch):
+    monkeypatch.setenv('ROXYWI_DEPLOYMENT_MODE', 'compose')
+    monkeypatch.setenv('ROXYWI_DEPLOYMENT_INVENTORY_FILE', str(product.root / 'missing.json'))
+    page = logged_in
+    page.set_viewport_size({'width': 1366, 'height': 820})
+    page.goto(product_url + '/admin#tools')
+    for name in ('fail2ban', 'rabbitmq-server'):
+        row = page.locator('#' + name)
+        expect(row.locator('.admin-tool-status-cell')).to_have_text('No recent data')
+        expect(row.locator(f'#current-version-{name}')).to_have_count(0)
+        cells = row.locator('.admin-version-cell')
+        for index in range(2):
+            cell = cells.nth(index)
+            expect(cell).to_be_empty()
+            expect(cell).to_be_visible()
+            assert cell.evaluate("el => getComputedStyle(el, '::after').content") == '"—"'
+        row.locator('.admin-tool-toggle').click()
+        expect(page.locator('#tool-details-' + name)).to_contain_text(
+            'The installed version could not be verified.'
+        )
+    page.set_viewport_size({'width': 390, 'height': 820})
+    for name in ('fail2ban', 'rabbitmq-server'):
+        for index in range(2):
+            expect(page.locator('#' + name + ' .admin-version-cell').nth(index)).to_be_hidden()
