@@ -42,10 +42,10 @@ def ssh_command(server_ip: str, commands: str, **kwargs):
 			else:
 				command = commands
 			try:
-				stdin, stdout, stderr = ssh.run_command(command, timeout=timeout)
+				stdin, stdout, stderr = ssh.run_command(command, timeout=timeout, get_pty=kwargs.get('get_pty', False))
 				stdin.close()
 			except Exception as e:
-				roxywi_common.handle_exceptions(e, server_ip, 'Something wrong with SSH connection. Probably sudo with password')
+				roxywi_common.handle_exceptions(e, server_ip, 'Could not execute remote SSH command')
 
 			if stderr:
 				for line in stderr.readlines():

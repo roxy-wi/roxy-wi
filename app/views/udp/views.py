@@ -637,7 +637,7 @@ class UDPListenerBackendStatusView(MethodView):
         cmd = (f"sudo kill -s $(keepalived --signum=DATA) $(cat /var/run/keepalived-udp-{listener_id}.pid) && "
                f"sudo grep {backend_ip} -A 3 /tmp/keepalived_check.data |grep Up |awk '{{print $3}}'")
         status = server_mod.ssh_command(server_ip, cmd)
-        status = status.replace('\r\n', '')
+        status = status.strip()
         return DataStrResponse(data=status).model_dump(mode='json')
 
 

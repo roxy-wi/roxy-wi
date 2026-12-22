@@ -71,13 +71,28 @@ class SshConnection:
     def __exit__(self, exc_type, exc_val, exc_tb):
         self.ssh.close()
 
-    def run_command(self, command, **kwargs):
+    def run_command(self, command, *, get_pty=False, **kwargs):
         if kwargs.get('timeout'):
             timeout = kwargs.get('timeout')
         else:
             timeout = 5
         try:
-            stdin, stdout, stderr = self.ssh.exec_command(command, get_pty=True, timeout=timeout)
+            if get_pty:
+                return self.ssh.exec_command(command, get_pty=True, timeout=timeout)
+
+            channel = self.ssh.get_transport().open_session(timeout=timeout)
+            try:
+                channel.settimeout(timeout)
+                # Combine before the command can write to either buffer so
+                # fast commands retain the order in which packets arrive.
+                channel.set_combine_stderr(True)
+                channel.exec_command(command)
+                stdin = channel.makefile_stdin('wb', -1)
+                stdout = channel.makefile('r', -1)
+                stderr = channel.makefile_stderr('r', -1)
+            except Exception:
+                channel.close()
+                raise
         except Exception as e:
             raise paramiko.SSHException(str(e))
 

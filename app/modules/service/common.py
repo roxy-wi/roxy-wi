@@ -180,12 +180,11 @@ def overview_backends(server_ip: str, service: str) -> Union[str, dict]:
 		except Exception as e:
 			raise Exception(f'Cannot format backends: {e}')
 
-		for section in sections_not_formated.split('\r'):
-			if section == '\n':
+		for section in sections_not_formated.splitlines():
+			if not section.strip():
 				continue
-			back_path = section.split(":")[0]
-			back_name = section.split(":")[1]
-			back_name = back_name.strip().replace('\n', '').replace('\r', '').replace(';', '')
+			back_path, back_name = section.split(':', 1)
+			back_name = back_name.strip().replace(';', '')
 			back_path = encode_file_path(back_path.strip())
 			sections[back_path] = back_name
 

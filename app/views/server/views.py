@@ -720,12 +720,6 @@ class ServerIPView(MethodView):
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, '')
 
-        ip_lists = []
         cmd = 'sudo hostname -I | tr " " "\\n"|sed "/^$/d"'
         ips = server_mod.ssh_command(server_ip, cmd, ip="1")
-        for ip in ips.split(' '):
-            for i in ip.split('\r\n'):
-                if i == '':
-                    continue
-                ip_lists.append(i)
-        return jsonify(ip_lists)
+        return jsonify(ips.split())
