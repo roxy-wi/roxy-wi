@@ -18,17 +18,23 @@
     function uncertainResult(error) {
         return error?.uncertain || error?.status === 0 || error?.status >= 500;
     }
-    async function refreshRecoveryCount() {
+    function renderRecoveryStatus(status) {
+        $('#recovery-count').text(countCodes(status.recovery_remaining));
+        $('#recovery-help').text(t(status.factors.length ? 'recovery_offline' : 'recovery_disabled'));
+    }
+    async function refreshRecoveryCount({retry = false} = {}) {
         try {
             const status = await request('/auth/security', 'GET');
             if (!Number.isInteger(status?.recovery_remaining) || status.recovery_remaining < 0) {
                 $('#recovery-count').empty();
                 return false;
             }
-            $('#recovery-count').text(countCodes(status.recovery_remaining));
+            renderRecoveryStatus(status);
             return true;
-        } catch (_) {
+        } catch (error) {
             $('#recovery-count').empty();
+            // A gateway failure just after registration says nothing about the new session.
+            if (retry && uncertainResult(error)) return refreshRecoveryCount();
             return false;
         }
     }
@@ -287,7 +293,6 @@
             save.button('option', 'disabled', required ? needsFactor : status.policy === 'off');
             $('#policy-enroll').prop('hidden', !needsFactor);
         };
-        $('#security-policy').prop('hidden', false);
         policy.val(status.policy).on('change selectmenuchange', update);
         if (policy.selectmenu('instance')) policy.selectmenu('refresh');
         update();
@@ -297,6 +302,7 @@
             });
             window.location = '/login';
         }, feedback, () => grace.disabled || grace.reportValidity());
+        $('#security-policy').removeAttr('data-pending').trigger('policyready');
     }
 
     $(function () {
@@ -308,13 +314,13 @@
                 return;
             }
             if (status.enrollment_required) $('#security-feedback').text(t('required_mfa'));
-            $('#recovery-count').text(countCodes(status.recovery_remaining));
+            renderRecoveryStatus(status);
             $('#regenerate-recovery').button('option', 'disabled', !status.factors.length);
-            $('#recovery-help').text(t(status.factors.length ? 'recovery_offline' : 'recovery_disabled'));
             window.roxywiBindSensitiveAction('#regenerate-recovery', 'recovery.regenerate', async token => {
                 const data = await request('/auth/recovery-codes', 'POST', {reauth_token: token});
                 $('#security-feedback').empty();
                 window.roxywiSecurityCodes(data.recovery_codes);
+                sessionStorage.removeItem('passkey-recovery-pending');
                 $('#recovery-count').text(countCodes(data.recovery_codes.length));
             }, feedback);
             if (window.roxywiInitTotp) window.roxywiInitTotp(status);

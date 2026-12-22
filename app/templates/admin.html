@@ -5,22 +5,28 @@
 {% include 'include/service_diagnostics.html' %}
 {% from 'include/input_macros.html' import input, select, copy_to_clipboard, checkbox %}
 {% from 'include/admin_action_menu.html' import admin_action_menu %}
-<script src="{{ url_for('static', filename='js/admin/common.js', v='10.2-1') }}"></script>
+{% macro refresh_button(id) %}
+	<button type="button" class="refresh admin-refresh" id="{{ id }}" aria-label="{{ lang.service_diagnostics.refresh }}" title="{{ lang.service_diagnostics.refresh }}">
+		<span>{{ lang.service_diagnostics.refresh }}</span>
+	</button>
+{% endmacro %}
+<script src="{{ url_for('static', filename='js/admin/common.js', v='10.2-7') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/admin_settings.js', v='10.2-4') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/group.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/host-keys.js') }}"></script>
 <script id="ssh-host-key-translations" type="application/json">{{ lang.ssh_host_keys|tojson }}</script>
-<script src="{{ url_for('static', filename='js/admin/server.js') }}"></script>
-<script src="{{ url_for('static', filename='js/admin/ssh.js') }}"></script>
-<script src="{{ url_for('static', filename='js/admin/user.js') }}"></script>
-<script src="{{ url_for('static', filename='js/backup.js') }}"></script>
-<script src="{{ url_for('static', filename='js/fontawesome.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/server.js', v='10.2-6') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/ssh.js', v='10.2-4') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/user.js', v='10.2-2') }}"></script>
+<script type="application/json" id="backup-strings">{{ lang.admin_backup|tojson }}</script>
+<script src="{{ url_for('static', filename='js/backup.js', v='10.2-2') }}"></script>
 <script id="deployment-policy-translations" type="application/json">{{ lang.deployment_policy|tojson }}</script>
 {% include 'include/del_confirm.html' %}
 <div id="tabs">
 	<ul id="admin-tabs">
 		<li><a href="#users" title="{{lang.words.admin_area|title()}}: {{lang.words.manage|title()}} {{lang.words.users}} - Roxy-WI">{{lang.words.users|title()}}</a></li>
         <li><a href="#servers" title="{{lang.words.admin_area|title()}}: {{lang.words.manage|title()}} {{lang.words.servers}} - Roxy-WI">{{lang.words.servers|title()}}</a></li>
-		<li><a href="#ssh" title="{{lang.words.admin_area|title()}}: {{lang.words.manage|title()}} SSH {{lang.words.creds}} - Roxy-WI">SSH {{lang.words.creds}}</a></li>
+		<li><a href="#ssh" title="{{ lang.words.admin_area|title }} · {{ lang.admin_servers.credentials }} - Roxy-WI">{{ lang.admin_servers.credentials }}</a></li>
 		<li><a href="#settings" title="{{lang.words.admin_area|title()}}: {{lang.words.manage|title()}} Roxy-WI {{lang.words.settings}} - Roxy-WI">{{lang.words.settings|title()}}</a></li>
         <li><a href="#backup" title="{{lang.words.admin_area|title()}}: {{lang.words.manage|title()}} {{lang.words.backup|title()}} {{lang.words.configs}} - Roxy-WI" id="admin-tabs-backup">{{lang.words.backup|title()}}</a></li>
         {% if g.user_params['role'] == 1 %}
@@ -31,7 +37,7 @@
 		{% endif %}
         {% endif %}
 	</ul>
-	<div id="users">
+	<div id="users" class="admin-list">
 		{% include 'include/admin_users.html' %}
 	</div>
     {% if g.user_params['role'] == 1 %}
@@ -113,45 +119,68 @@
 		</div>
 	</div>
     {% endif %}
-	<div id="servers">
+	<div id="servers" class="admin-list">
 		{% include 'include/admin_servers.html' %}
 	</div>
 
-	<div id="ssh">
+	<div id="ssh" class="admin-list">
 		{% include 'include/admin_ssh.html' %}
 	</div>
 	
-	<div id="settings">
-		{% if g.user_params.role == 1 and (local_totp_installed or local_passkeys_installed) %}
-			{% include 'include/mfa_policy.html' %}
-		{% endif %}
-		<div id="admin-general-settings"></div>
+	<div id="settings" class="admin-list">
+		{% set settings_ui = lang.admin_settings %}
+		<div class="rw-table-toolbar">
+			<input type="search" id="settings-filter" placeholder="{{ settings_ui.search }}" aria-label="{{ settings_ui.search }}" aria-controls="settings-sections">
+			<span class="settings-autosave">{{ settings_ui.autosave }}</span>
+			{{ refresh_button('settings-refresh') }}
+		</div>
+		<p id="settings-status" class="admin-load-status" role="status" data-loading="{{ settings_ui.loading }}" data-error="{{ settings_ui.load_failed }}"></p>
+		<p id="settings-empty" class="admin-list-empty" role="status" hidden>{{ settings_ui.no_results }}</p>
+		<div id="settings-sections">
+			<div id="admin-general-settings" data-failed="{{ settings_ui.save_failed }}" data-saved="{{ settings_ui.saved }}"></div>
+			{% if g.user_params.role == 1 and (local_totp_installed or local_passkeys_installed) %}
+				{% include 'include/mfa_policy.html' %}
+			{% endif %}
+		</div>
 	</div>
 
-    <div id="backup"></div>
+	<div id="backup" class="admin-list">
+		{% set backup_ui = lang.admin_backup %}
+		<div class="rw-table-toolbar">
+			<input id="backup-filter" type="search" placeholder="{{ backup_ui.search }}" aria-label="{{ backup_ui.search }}" aria-controls="backup-content">
+			{{ refresh_button('backup-refresh') }}
+		</div>
+		<p id="backup-status" class="admin-load-status" role="status"></p>
+		<div id="backup-content"></div>
+	</div>
     {% if g.user_params['role'] == 1 %}
-	<div id="tools">
+	<div id="tools" class="admin-list">
 		{% include 'include/tool_install.html' %}
 		<div id="ajax-update" role="status"></div>
-		<table id="services_table" class="overview">
+		{% set tools = lang.admin_tools %}
+		<table id="services_table" class="overview admin-table" aria-label="{{ lang.service_diagnostics.tools }}">
+			<caption>
+				<div class="rw-table-toolbar">
+					<input type="search" id="tool-filter" placeholder="{{ tools.search }}" aria-label="{{ tools.search }}" aria-controls="ajax-services-body">
+					{{ refresh_button('tools-refresh') }}
+				</div>
+				<p id="tools-status" class="admin-load-status" role="status" data-loading="{{ tools.loading }}" data-error="{{ tools.failed }}"></p>
+				<p id="tools-empty" role="status" hidden>{{ tools.no_results }}</p>
+			</caption>
 			<thead>
 				<tr class="overviewHead">
-					<td class="padding10 first-collumn" style="width: 24%;">
-						{{lang.words.service|title()}}
-					</td>
-					<td>{{lang.words.status|title()}}</td>
-					<td>Instances</td>
-					<td class="admin-version-cell">{{lang.words.current2|title()}} {{lang.words.version}}</td>
-                    <td class="admin-version-cell">{{lang.words.latest|title()}} {{lang.words.version}}</td>
-					<td class="padding10 admin-actions-cell">{{lang.words.manage|title()}}</td>
-					<td style="width: 36%">{{lang.words.desc|title()}}</td>
-					<td><span onclick="loadServices()" class="refresh" title="{{lang.words.reload|title()}} {{lang.words.services}}"></span></td>
+					<th scope="col">{{ lang.words.service|title }}</th>
+					<th scope="col">{{ lang.words.status|title }}</th>
+					<th scope="col">{{ tools.instances }}</th>
+					<th scope="col" class="admin-version-cell">{{ tools.current }}</th>
+					<th scope="col" class="admin-version-cell">{{ tools.latest }}</th>
+					<th scope="col" class="admin-actions-cell">{{ lang.words.actions|title }}</th>
 				</tr>
 			</thead>
 			<tbody id="ajax-services-body"></tbody>
 		</table>
-		<div class="add-note alert addName alert-info" style="width: inherit; margin-right: 15px;">
-			{{lang.words.read|title()}} {{lang.words.about}} {{lang.words.services}} <a href="https://roxy-wi.org/services" title="Roxy-WI {{lang.words.services4}}" target="_blank">{{lang.words.here}}</a>
+		<div class="admin-help add-note alert addName alert-info" id="tools-help">
+			<a href="https://roxy-wi.org/services" target="_blank" rel="noopener noreferrer">{{ tools.guide }}</a>
 		</div>
 	</div>
 	
@@ -164,47 +193,10 @@
     {% endif %}
 </div>
 {% include 'include/admins_dialogs.html' %}
-<script>
-	$( function() {
-		{% for user in users %}
-			$("#role-{{user.role_id}}" ).selectmenu({
-				width: 100
-			});
-		{% endfor %}
-		{% for server in servers %}
-            {% if g.user_params['role'] == 1 %}
-			$("#servergroup-{{ server.0}}" ).selectmenu({
-				width: 100
-			});
-            {% endif %}
-			$("#slavefor-{{server.0}}" ).selectmenu({
-				width: 115
-			});
-			$("#credentials-{{server.0}}" ).selectmenu({
-				width: 150
-			});
-		{% endfor %}
-		{% for ssh in sshs %}
-			if (window.matchMedia('(max-width: 1280px)').matches) {
-				$("#sshgroup-{{ ssh.0}}" ).selectmenu({
-					width: 100
-				});
-			}
-		{% endfor %}
-		{% for server in backups %}
-			$("#backup-time-{{ server.id}}" ).selectmenu({
-				width: 100
-			});
-			$("#backup-type-{{server.id}}" ).selectmenu({
-				width: 130
-			});
-			$("#backup-credentials-{{server.id}}" ).selectmenu({
-				width: 150
-			});
-		{% endfor %}
-	});
-</script>
-<link href="{{ url_for('static', filename='css/servers.css') }}" rel="stylesheet"/>
+{% include 'include/admin_add_user.html' %}
+{% include 'include/admin_add_server.html' %}
+<link href="{{ url_for('static', filename='css/servers.css', v='10.2-1') }}" rel="stylesheet"/>
+<link href="{{ url_for('static', filename='css/admin.css', v='10.2-7') }}" rel="stylesheet">
 {% if g.user_params['role'] != 1 %}
     <input id="new-sshgroup" type="hidden" value="{{ g.user_params['group_id'] }}">
 {% endif %}

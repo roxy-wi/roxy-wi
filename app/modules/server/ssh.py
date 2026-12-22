@@ -14,7 +14,7 @@ from app.modules.db.db_model import Backup, Cred, GitSetting, Server
 import app.modules.roxywi.common as roxywi_common
 import app.modules.roxy_wi_tools as roxy_wi_tools
 from app.modules.roxywi import logger
-from app.modules.roxywi.class_models import IdResponse, IdDataResponse, CredRequest
+from app.modules.roxywi.class_models import IdResponse, IdDataResponse, CredRequest, EscapedString
 from app.modules.roxywi.exception import RoxywiConflictError, RoxywiResourceNotFound
 
 get_config = roxy_wi_tools.GetConfigVar()
@@ -113,8 +113,28 @@ def ssh_connect(server_ip, connect_timeout: int = 11, banner_timeout: int = 200)
 	return ssh
 
 
+def admin_credentials(group_id: int | None = None, cred_id: int | None = None) -> list[dict]:
+	"""Build the admin list without decrypting or passing secrets to templates."""
+	return [
+		{
+			'id': cred.id, 'name': EscapedString.display_value(cred.name),
+			'username': EscapedString.display_value(cred.username),
+			'group_id': cred.group_id, 'key_enabled': cred.key_enabled, 'shared': cred.shared,
+		}
+		for cred in cred_sql.select_ssh_metadata(group_id, cred_id)
+	]
+
+
+def credential_row_response(cred_id: int) -> dict:
+	"""Return only the affected row, even when groups use the same name."""
+	data = render_template(
+		'ajax/new_ssh.html', groups=group_sql.select_groups(), sshs=admin_credentials(cred_id=cred_id),
+		lang=roxywi_common.get_user_lang_for_flask(), adding=1,
+	)
+	return IdDataResponse(id=cred_id, data=data).model_dump(mode='json')
+
+
 def create_ssh_cred(name: str, password: str, group: int, username: str, enable: int, is_api: int, shared: int) -> dict:
-	lang = roxywi_common.get_user_lang_for_flask()
 	if password and password != "''":
 		try:
 			password = crypt_password(password)
@@ -131,15 +151,7 @@ def create_ssh_cred(name: str, password: str, group: int, username: str, enable:
 
 	if is_api:
 		return IdResponse(id=last_id).model_dump(mode='json')
-	else:
-		kwargs = {
-			'groups': group_sql.select_groups(),
-			'sshs': cred_sql.select_ssh(name=name),
-			'lang': lang,
-			'adding': 1
-		}
-		data = render_template('ajax/new_ssh.html', **kwargs)
-		return IdDataResponse(id=last_id, data=data).model_dump(mode='json')
+	return credential_row_response(last_id)
 
 
 def upload_ssh_key(ssh_id: int, key: str, passphrase: str) -> None:
@@ -167,7 +179,7 @@ def upload_ssh_key(ssh_id: int, key: str, passphrase: str) -> None:
 	roxywi_common.logging("Roxy-WI server", "A new SSH cert has been uploaded", roxywi=1, login=1)
 
 
-def update_ssh_key(body: CredRequest, group_id: int, ssh_id: int) -> None:
+def update_ssh_key(body: CredRequest, group_id: int, ssh_id: int, *, keep_password: bool = False) -> None:
 	if body.password != '' and body.password is not None:
 		try:
 			body.password = crypt_password(body.password)
@@ -175,7 +187,10 @@ def update_ssh_key(body: CredRequest, group_id: int, ssh_id: int) -> None:
 			raise Exception(e)
 
 	try:
-		cred_sql.update_ssh(ssh_id, body.name, body.key_enabled, group_id, body.username, body.password, body.shared)
+		cred_sql.update_ssh(
+			ssh_id, body.name, body.key_enabled, group_id, body.username, body.password, body.shared,
+			keep_password=keep_password,
+		)
 		roxywi_common.logging('Roxy-WI server', f'The SSH credentials {body.name} has been updated ', roxywi=1, login=1)
 	except Exception as e:
 		raise Exception(e)

@@ -1,43 +1,59 @@
-{% from 'include/input_macros.html' import input, checkbox %}
-<tr>
-	<td class="padding20">
-		{{lang.words.name|title()}}
-		<span class="need-field">*</span>
-	</td>
-	<td>{{ input('new-server-add') }}</td>
-<tr>
-	<td class="padding20">
-		IP
-		<span class="need-field">*</span>
-	</td>
-	<td>{{ input('new-ip') }}</td>
-<tr>
-	<td class="padding20" title="SSH port">
-		{{lang.words.port|title()}}
-		<span class="need-field">*</span>
-	</td>
-	<td>{{ input('new-port', value='22', type='number') }}</td>
-</tr>
-<tr>
-	<td class="padding20">{{lang.words.enable|title()}}</td>
-	<td>{{ checkbox('enable', checked='checked') }}</td>
-</tr>
-<tr>
-	<td class="padding20" title="{{lang.words.virtual|title()}} IP(VRRP)">{{lang.words.virt|title()}}</td>
-	<td>{{ checkbox('type_ip') }}</td>
-</tr>
-<tr>
-	<td class="padding20 help_cursor" title="{{lang.phrases.slave_for_title}}">{{lang.words.slave_for}}</td>
-	<td>
-		<select id="slavefor">
-			<option value="0" selected>------</option>
-			{% for master in masters %}
-				<option value="{{master.0}}">{{master.1}}</option>
-			{% endfor %}
-		</select>
-	</td>
-</tr>
-<tr>
-	<td class="padding20">{{lang.words.desc|title()}}</td>
-	<td>{{ input('desc', size='30') }}</td>
-</tr>
+{% from 'include/input_macros.html' import checkbox %}
+{% set can_assign_master = user_subscription['user_status'] != 0 and user_subscription['user_plan'] != 'user' %}
+<form id="server-add-table" style="display: none;" autocomplete="off">
+    <div class="admin-fields">
+        <label class="admin-field" for="new-server-add">
+            {{ lang.words.name|title }}
+            <input id="new-server-add" type="text" required maxlength="255" pattern=".*\S.*">
+        </label>
+        {% if g.user_params.role == 1 %}
+        <div class="admin-field">
+            <label for="new-server-group-add">{{ lang.words.group|title }}</label>
+            <select id="new-server-group-add" name="new-server-group-add">
+                {% for group in groups %}
+                <option value="{{ group.group_id }}"{% if group.group_id|int == g.user_params.group_id|int %} selected{% endif %}>{{ group.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div class="admin-fields admin-field-wide server-address">
+            <label class="admin-field" for="new-ip">
+                {{ lang.ssh_host_keys.address }}
+                <input id="new-ip" type="text" required maxlength="255" pattern="\S+" autocapitalize="none" spellcheck="false">
+            </label>
+            <label class="admin-field" for="new-port">
+                {{ lang.ssh_host_keys.port }}
+                <input id="new-port" type="number" value="22" required min="2" max="65535">
+            </label>
+        </div>
+        <div class="admin-field">
+            <label for="credentials">{{ lang.admin_servers.credentials }}</label>
+            <select id="credentials">
+                <option value="" disabled selected>{{ lang.words.select|title }} {{ lang.words.creds }}</option>
+                {% for ssh in sshs %}
+                <option value="{{ ssh.id }}" data-group="{{ ssh.group_id }}" data-shared="{{ ssh.shared|int }}">{{ ssh.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="admin-field">
+            <label for="slavefor" title="{{ lang.phrases.slave_for_title }}">{{ lang.admin_servers.primary }}</label>
+            <select id="slavefor"{% if not can_assign_master %} disabled{% endif %}>
+                <option value="0">{{ lang.admin_servers.standalone }}</option>
+            </select>
+        </div>
+        <label class="admin-field admin-field-wide" for="desc">
+            {{ lang.words.desc|title }}
+            <input id="desc" type="text" maxlength="255">
+        </label>
+    </div>
+    <div class="admin-flags">
+        {{ checkbox('enable', checked='checked', desc=lang.words.enabled|title) }}
+        {{ checkbox('type_ip', desc=lang.words.virtual|title ~ ' IP', title='VRRP') }}
+        {{ checkbox('firewall', desc='Firewalld') }}
+        <span id="server-protection">{{ checkbox('protected', desc=lang.words.protected|title, title=lang.phrases.protected_title) }}</span>
+    </div>
+    {% if not can_assign_master %}
+    <p class="server-editor-note">{{ lang.admin_servers.primary }} · {{ lang.phrases.no_sub if user_subscription['user_status'] == 0 else lang.phrases.no_av_feat }}</p>
+    {% endif %}
+    <p id="server-editor-error" class="admin-error" role="alert"></p>
+</form>

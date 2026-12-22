@@ -37,6 +37,137 @@
 	color: var(--rw-primary);
 }
 
+.settings-list > p {
+	margin: 0 0 16px;
+}
+
+.settings-list .alert-warning {
+	color: inherit;
+}
+
+.settings-list + .security-card {
+	margin-top: 20px;
+}
+
+.settings-feedback:empty,
+.settings-list [hidden] {
+	display: none !important;
+}
+
+.settings-feedback:not(:empty) {
+	padding: 10px 12px;
+	background: var(--rw-surface);
+	border-left: 3px solid var(--rw-primary);
+	border-radius: 4px;
+}
+
+.settings-table {
+	width: 100% !important;
+}
+
+.settings-table th,
+.settings-table td {
+	padding: 10px 8px;
+	overflow-wrap: anywhere;
+	vertical-align: middle;
+}
+
+.settings-table tr {
+	border-bottom: 1px solid var(--rw-border);
+}
+
+.settings-table td[colspan] {
+	padding: 28px 12px;
+	text-align: center;
+	color: var(--rw-text-muted);
+}
+
+.settings-add {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 12px;
+}
+
+.settings-table button.rw-button,
+.settings-dialog-actions button.rw-button {
+	min-height: 36px;
+	padding: 7px 16px;
+	white-space: normal;
+}
+
+.settings-table th {
+	text-align: left;
+}
+
+.settings-table .settings-name {
+	max-width: 220px;
+}
+
+.settings-table .settings-action {
+	width: 1%;
+}
+
+.settings-table .settings-action button {
+	white-space: nowrap;
+}
+
+@media (max-width: 1080px) {
+	.settings-table thead {
+		position: absolute;
+		clip-path: inset(50%);
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+	}
+
+	.settings-table,
+	.settings-table tbody {
+		display: block;
+	}
+
+	.settings-table tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+		gap: 8px;
+		padding: 12px 14px;
+		margin-bottom: 12px;
+		border: 1px solid var(--rw-border);
+		border-radius: var(--rw-radius);
+		background: var(--rw-surface);
+	}
+
+	.settings-table td {
+		grid-column: 1 / -1;
+		max-width: none;
+		padding: 0;
+	}
+
+	.settings-table .settings-name {
+		grid-row: 1;
+		grid-column: 1;
+		font-size: 16px;
+		font-weight: bold;
+	}
+
+	.settings-table td[data-label]::before {
+		content: attr(data-label);
+		margin-right: 10px;
+		color: var(--rw-text-muted);
+	}
+
+	.settings-table td[data-label]::before,
+	.settings-table td[data-label] > span {
+		display: inline-block;
+	}
+
+	.settings-table .settings-action {
+		grid-column: 2;
+		grid-row: 1;
+		width: auto;
+	}
+}
+
 #user-settings-form {
 	max-width: 700px;
 	padding: 0 22px;
@@ -144,6 +275,13 @@ body:has(.user-settings) .ui-dialog .ui-dialog-title {
 }
 
 @media (max-width: 900px) {
+	.settings-table button.rw-button,
+	.settings-dialog-actions button.rw-button,
+	.settings-add button {
+		min-height: 44px;
+	}
+
+
 	.container:has(.user-settings) > h2 {
 		font-size: 24px;
 		margin-right: var(--indent);

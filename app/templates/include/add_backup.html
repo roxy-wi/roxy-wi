@@ -1,52 +1,57 @@
-		<tr>
-			<td class="padding20" style="width: 40%;">
-				{{lang.words.select|title()}} {{lang.words.w_a}} {{lang.words.server}} {{lang.words.for}} {{lang.words.backup2}}
-				<span class="need-field">*</span>
-			</td>
-			<td>
-				<select autofocus required name="backup-server" id="backup-server">
-					<option disabled>------</option>
-						{% for s in servers %}
-							<option value="{{ s.0 }}">{{ s.1 }}</option>
-						{% endfor %}
-				</select>	
-			</td>
-		</tr>
-		<tr>
-			<td class="padding20">
-				{{lang.words.enter2|title()}} {{lang.words.backup}} {{lang.words.server}}
-				<span class="need-field">*</span>
-			</td>
-			<td>
-				{{ input('rserver', size='30', placeholder="172.0.0.1", required="required") }}
-			</td>
-		</tr>
-		<tr>
-			<td class="padding20">
-				{{lang.words.enter2|title()}} {{lang.words.remote}} {{lang.words.folder}}
-				<span class="need-field">*</span>
-			</td>
-			<td>
-				{{ input('rpath', size='30', placeholder="/var/backups", required="required") }}
-			</td>
-		</tr>
-		<tr>
-			<td class="padding20">
-				{{lang.words.backup|title()}} {{lang.words.type}}
-				<span class="need-field">*</span>
-			</td>
-			<td>
-				{% set values = {'backup':'backup','synchronization':'synchronization'} %}
-				{{ select('backup-type', values=values, selected='backup', required='required', class='force_close') }}
-			</td>
-		</tr>
-		<tr>
-			<td class="padding20">
-				{{lang.words.period|title()}} {{lang.words.time}}
-				<span class="need-field">*</span>
-			</td>
-			<td>
-				{% set values = {'hourly':'hourly','daily':'daily','weekly':'weekly', 'monthly':'monthly'} %}
-				{{ select('backup-time', values=values, selected='weekly', required='required', class='force_close') }}
-			</td>
-		</tr>
+{% macro choice(id, name, label, options, selected='', wide=false) %}
+<div class="admin-field{% if wide %} admin-field-wide{% endif %}">
+    <label for="{{ id }}">{{ label }}</label>
+    <select id="{{ id }}" name="{{ name }}" required>
+        {% if not selected %}<option value="" disabled selected>{{ lang.words.select|title }}</option>{% endif %}
+        {% for value, text in options.items() %}
+        <option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+    </select>
+</div>
+{% endmacro %}
+{% macro field(id, name, label, placeholder='', type='text', wide=false, required=true, value='') %}
+<label class="admin-field{% if wide %} admin-field-wide{% endif %}" for="{{ id }}">
+    {{ label }}
+    <input id="{{ id }}" name="{{ name }}" type="{{ type }}" placeholder="{{ placeholder }}" value="{{ value }}"
+           {% if required %}required pattern=".*\S.*"{% endif %} maxlength="255" spellcheck="false"
+           autocomplete="{{ 'new-password' if type == 'password' else 'off' }}">
+</label>
+{% endmacro %}
+{% for kind, prefix in [('fs', 'backup'), ('s3', 's3-backup'), ('git', 'git')] if kind != 'git' or (git_available and is_needed_tool) %}
+<form id="{{ prefix }}-add-table" data-kind="{{ kind }}" autocomplete="off" novalidate>
+    <div class="admin-fields">
+        {{ choice(prefix ~ '-server', 'server_id', lang.words.server|title, servers) }}
+        {{ choice(prefix ~ '-time', 'time', lang.words.period|title, t.periods, 'hourly' if kind == 'git' else 'weekly') }}
+        {% if kind == 'fs' %}
+            {{ field('rserver', 'rserver', t.kinds.fs, 'backup.example.com') }}
+            {{ field('rpath', 'rpath', t.path, '/var/backups') }}
+            {{ choice('backup-type', 'type', lang.words.type|title, t.modes, 'backup') }}
+        {% elif kind == 's3' %}
+            {{ field('s3_server', 's3_server', t.endpoint, 'https://s3.example.com') }}
+            {{ field('s3_bucket', 'bucket', t.bucket) }}
+            {{ field('s3_access_key', 'access_key', t.access_key, type='password') }}
+            {{ field('s3_secret_key', 'secret_key', t.secret_key, type='password') }}
+        {% else %}
+            {{ choice('git-service', 'service_id', lang.words.service|title, services) }}
+            {{ field('git-branch', 'branch', t.branch, value='main') }}
+        {% endif %}
+        {% if kind != 's3' %}
+            {{ choice(prefix ~ '-credentials', 'cred_id', lang.admin_servers.credentials, credentials, wide=kind == 'git') }}
+        {% endif %}
+        {{ field(prefix ~ '-description', 'description', lang.words.desc|title, wide=true, required=false) }}
+    </div>
+    {% if kind == 'git' %}
+    <div class="admin-flags">
+        <label for="git-init">{{ t.init }}</label><input id="git-init" name="init" type="checkbox">
+    </div>
+    <div class="admin-fields backup-repo" hidden>
+        {{ field('git-repo', 'repo', t.repo, 'git@github.com:team/configs.git', wide=true) }}
+    </div>
+    {% elif kind == 's3' %}
+    <span class="admin-note backup-key-note" hidden>{{ t.new_keys }}</span>
+    {% endif %}
+    {% if not servers %}<p class="admin-note">{{ t.no_servers }}</p>
+    {% elif kind != 's3' and not credentials %}<p class="admin-note">{{ t.no_keys }}</p>{% endif %}
+    <p role="alert" class="admin-error" tabindex="-1"></p>
+</form>
+{% endfor %}

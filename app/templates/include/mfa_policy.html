@@ -1,23 +1,39 @@
+{% from 'include/input_macros.html' import settings_heading %}
 {% set mfa = lang.local_mfa %}
-<section id="security-policy" class="security-card" hidden>
-    <h3>{{ mfa.local_policy }}</h3>
-    <p>{{ mfa.policy_scope }}</p>
-    <p class="policy-warning">{{ mfa.policy_description }}</p>
-    <p role="status" id="security-feedback" aria-live="polite"></p>
-    <div class="security-policy-fields">
-        <div>
-            <label for="mfa-policy">{{ mfa.require_mfa }}</label>
-            <select id="mfa-policy" class="form-control">
-                <option value="off">{{ mfa.optional }}</option>
-                <option value="admin">{{ mfa.admins }}</option>
-                <option value="all">{{ mfa.local_accounts }}</option>
-            </select>
+<section id="security-policy" class="settings-section" data-section="mfa" data-pending hidden>
+    {{ settings_heading('mfa', mfa.local_policy, 2) }}
+    <div id="mfa-settings" hidden>
+        <div class="setting-row">
+            <div class="setting-info">
+                <label for="mfa-policy">{{ mfa.require_mfa }}</label>
+                <span id="mfa-policy-description">{{ mfa.policy_scope }}</span>
+            </div>
+            <div class="setting-control admin-fields">
+                <select id="mfa-policy" aria-describedby="mfa-policy-description">
+                    <option value="off">{{ mfa.optional }}</option>
+                    <option value="admin">{{ mfa.admins }}</option>
+                    <option value="all">{{ mfa.local_accounts }}</option>
+                </select>
+            </div>
         </div>
-        <div>
-            <label for="mfa-grace">{{ mfa.grace }}</label>
-            <input id="mfa-grace" type="number" min="1" max="30" value="7" required class="form-control">
+        <div class="setting-row">
+            <div class="setting-info">
+                <label for="mfa-grace">{{ mfa.grace }}</label>
+                <span id="mfa-grace-description">{{ mfa.grace_description }}</span>
+            </div>
+            <div class="setting-control admin-fields">
+                <input id="mfa-grace" type="number" min="1" max="30" value="7" required aria-describedby="mfa-grace-description">
+            </div>
         </div>
-        <button id="save-mfa-policy" type="button" disabled>{{ mfa.save_policy }}</button>
+        <div class="settings-actions">
+            <div>
+                <div id="policy-warning">{{ mfa.policy_description }}</div>
+                <div id="policy-enroll" class="admin-help" hidden>
+                    {{ mfa.enroll_first }} <a href="{{ url_for('local_auth.security_page') }}">{{ mfa.account_security }}</a>
+                </div>
+                <div role="status" id="security-feedback" aria-live="polite"></div>
+            </div>
+            <button id="save-mfa-policy" type="button" aria-describedby="policy-warning" disabled>{{ mfa.save_policy }}</button>
+        </div>
     </div>
-    <p id="policy-enroll" hidden>{{ mfa.enroll_first }} <a href="{{ url_for('local_auth.security_page') }}">{{ mfa.account_security }}</a></p>
 </section>

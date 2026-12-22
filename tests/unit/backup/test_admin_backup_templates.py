@@ -1,16 +1,14 @@
-import json
-from pathlib import Path
-import shutil
-import subprocess
 from types import SimpleNamespace
 
 import pytest
+
+from app.modules.roxywi.class_models import EscapedString
 
 
 def _remote_backup():
     return SimpleNamespace(
         id=1,
-        server_id=1,
+        server_id='1',
         rserver='backup.example.test',
         rpath='/srv/backup',
         type='backup',
@@ -35,9 +33,9 @@ def _s3_backup():
 def _git_backup():
     return SimpleNamespace(
         id=3,
-        server_id=1,
+        server_id_id=1,
         service_id=1,
-        period='daily',
+        time='daily',
         repo='ssh://git.example.test/configs.git',
         branch='main',
         cred_id=1,
@@ -49,12 +47,13 @@ def _render_backup_tab(app, **overrides):
     context = dict(
         lang='en',
         is_needed_tool=True,
-        user_subscription={'user_status': 1, 'user_plan': 'support'},
-        user_status=1,
-        user_plan='support',
-        servers=[(1, 'server-1')],
-        services=[SimpleNamespace(service_id=1, service='haproxy')],
-        sshs=[],
+        git_available=True,
+        api_available=True,
+        can_manage=True,
+        servers={1: 'server-1'},
+        services={1: 'haproxy'},
+        credentials={1: 'Team SSH'},
+        display_value=EscapedString.display_value,
         backups=[_remote_backup()],
         s3_backups=[_s3_backup()],
         gits=[_git_backup()],
@@ -67,31 +66,60 @@ def test_backup_tab_renders_nested_action_templates_with_imported_language(app):
     rendered = _render_backup_tab(app)
 
     assert rendered.count('admin-actions-toggle') == 3
-    assert 'cloneBackup(1)' in rendered
-    assert 'cloneS3Backup(2)' in rendered
-    assert 'confirmDeleteGit(3)' in rendered
+    assert rendered.count('backup-clone') == 2
+    assert rendered.count('backup-delete"') == 3
+    assert 'git-table-3' in rendered
+    assert 'Daily' in rendered
 
 
-def test_backup_ajax_partials_accept_language_code(app):
-    remote = app.jinja_env.get_template('ajax/new_backup.html').render(
-        lang='en', backups=[_remote_backup()], servers=[(1, 'server-1')], sshs=[]
+@pytest.mark.parametrize(('kind', 'job', 'target'), [
+    ('fs', _remote_backup(), 'backup.example.test'),
+    ('s3', _s3_backup(), 'configs'),
+    ('git', _git_backup(), 'ssh://git.example.test/configs.git'),
+])
+def test_backup_ajax_rows_match_the_initial_list(app, kind, job, target):
+    row = app.jinja_env.get_template('ajax/new_backup.html').render(
+        kind=kind, jobs=[job], can_manage=True, api_available=True, lang='ru', servers={1: 'server-1'},
+        services={1: 'haproxy'}, credentials={1: 'Team SSH'}, display_value=EscapedString.display_value,
     )
-    s3 = app.jinja_env.get_template('ajax/new_s3_backup.html').render(
-        lang='en', backups=[_s3_backup()]
-    )
-    git = app.jinja_env.get_template('ajax/new_git.html').render(
-        lang='en',
-        gits=[_git_backup()],
-        servers=[(1, 'server-1')],
-        services=[SimpleNamespace(service_id=1, service='haproxy')],
-        sshs=[],
-        new_add=1,
-    )
+    assert row.strip() in _render_backup_tab(app, lang='ru')
+    assert target in row
+    assert 'admin-actions-menu' in row
+    assert 'Ежедневно' in row
 
-    for rendered in (remote, s3, git):
-        assert 'admin-actions-toggle' in rendered
-        assert 'admin-actions-menu' in rendered
-    assert 'backup.example.test' in remote
+
+def test_group_admin_has_read_only_lists_and_no_dialogs(app):
+    rendered = _render_backup_tab(app, can_manage=False)
+    assert 'backup.example.test' in rendered
+    assert 'admin-actions-toggle' not in rendered
+    assert 'backup-editors' not in rendered
+    assert 'backup-add' not in rendered
+
+
+def test_storage_jobs_without_api_access_keep_web_actions_only(app):
+    rendered = _render_backup_tab(app, git_available=False, api_available=False)
+    assert 'backup-add-table' in rendered
+    assert 'backup-clone' in rendered
+    assert 'class="admin-action-item backup-edit"' not in rendered
+    assert 'admin-action-item-danger' not in rendered
+
+
+def test_legacy_job_can_be_cloned_but_not_modified_before_migration(app):
+    job = _remote_backup()
+    job.schedule_state = {'migration_required': True}
+    rendered = _render_backup_tab(app, backups=[job], s3_backups=[], gits=[])
+    assert 'backup-clone' in rendered
+    assert 'class="admin-action-item backup-edit"' not in rendered
+    assert 'admin-action-item-danger' not in rendered
+
+
+@pytest.mark.parametrize('missing', ['git_available', 'is_needed_tool'])
+def test_git_unavailable_keeps_both_storage_backends(app, missing):
+    rendered = _render_backup_tab(app, **{missing: False})
+    assert 'git-add-table' not in rendered
+    assert 'git-table-3' not in rendered
+    assert 'backup-table-1' in rendered
+    assert 's3-backup-table-2' in rendered
 
 
 def test_backup_schedule_status_shows_migration_and_run_history(app):

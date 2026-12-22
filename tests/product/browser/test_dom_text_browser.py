@@ -101,6 +101,7 @@ def test_ha_member_round_trip_keeps_labels_inert(dom, label):
 def test_user_group_round_trip_preserves_name_role_and_handlers(dom, label):
     page, load = dom
     page.locator('#fixture').evaluate("""node => {node.innerHTML =
+        '<select id="new-role"><option value="2">admin</option><option value="3">user</option></select>' +
         '<table id="all_groups"><tbody></tbody></table><table id="checked_groups"><tbody></tbody></table>';}""")
     load('admin/user.js', label)
     page.evaluate('label => removeGroupFromUser(7, label, label)', label)

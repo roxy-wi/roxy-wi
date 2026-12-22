@@ -1,239 +1,192 @@
-$( function() {
-	$('#add-ssh-button').click(function () {
-		addCredsDialog.dialog('open');
-	});
-	let ssh_tabel_title = $("#ssh-add-table-overview").attr('title');
-	let addCredsDialog = $("#ssh-add-table").dialog({
-		autoOpen: false,
-		resizable: false,
-		height: "auto",
-		width: 600,
-		modal: true,
-		title: ssh_tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		buttons: [{
-			text: add_word,
-			click: function () {
-				addCreds(this);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-				clearTips();
-			}
-		}]
-	});
-	$("#ssh_enable_table input").change(function () {
-		let id = $(this).attr('id').split('-');
-		updateSSH(id[1])
-		sshKeyEnableShow(id[1])
-	});
-	$("#ssh_enable_table select").on('selectmenuchange', function () {
-		let id = $(this).attr('id').split('-');
-		updateSSH(id[1])
-		sshKeyEnableShow(id[1])
-	});
-	$('#new-ssh_enable').click(function () {
-		if ($('#new-ssh_enable').is(':checked')) {
-			$('#ssh_pass').css('display', 'none');
-		} else {
-			$('#ssh_pass').css('display', 'block');
-		}
-	});
-	if ($('#new-ssh_enable').is(':checked')) {
-		$('#ssh_pass').css('display', 'none');
-	} else {
-		$('#ssh_pass').css('display', 'block');
-	}
-});
-function addCreds(dialog_id) {
-	toastr.clear();
-    let ssh_add_div = $('#new-ssh-add');
-	let ssh_enable = 0;
-	if ($('#new-ssh_enable').is(':checked')) {
-		ssh_enable = '1';
-	}
-	let ssh_shared = 0;
-	if ($('#new-ssh_shared').is(':checked')) {
-		ssh_shared = '1';
-	}
-	let valid = true;
-    let allFields = $([]).add(ssh_add_div).add($('#ssh_user'))
-	allFields.removeClass("ui-state-error");
-	valid = valid && checkLength(ssh_add_div, "Name", 1);
-	valid = valid && checkLength($('#ssh_user'), "Credentials", 1);
-	if (valid) {
-        let jsonData = {
-            "name": ssh_add_div.val(),
-            "group_id": $('#new-sshgroup').val(),
-            "username": $('#ssh_user').val(),
-            "password": $('#ssh_pass').val(),
-            "shared": ssh_shared,
-            "key_enabled": ssh_enable,
+$(function () {
+    const table = document.getElementById('ssh_enable_table');
+    if (!table) return;
+    const labels = JSON.parse(document.getElementById('admin-ssh-strings').textContent);
+    const editor = $('#ssh-add-table');
+    const keyForm = $('#ssh-key-form');
+    const deleteForm = $('#ssh-delete-form');
+    const search = document.getElementById('ssh-filter');
+
+    function filterRows() {
+        const query = search.value.toLowerCase().trim();
+        const rows = table.tBodies[0].rows;
+        let found = false;
+        for (const row of rows) {
+            row.hidden = !Array.from(row.querySelectorAll('.ssh-name, .ssh-username, .ssh-group'))
+                .some(field => field.textContent.toLowerCase().includes(query));
+            if (!row.hidden) found = true;
         }
-		$.ajax({
-			url: "/server/cred",
-			type: "POST",
-            data: JSON.stringify(jsonData),
-            contentType: "application/json; charset=utf-8",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					let id = data.id;
-					common_ajax_action_after_success(dialog_id, 'ssh-table-' + id, 'ssh_enable_table', data.data);
-					$('select:regex(id, credentials)').append($('<option>').val(id).text(ssh_add_div.val())).selectmenu("refresh");
-					$('select:regex(id, ssh-key-name)').append($('<option>').val(id).text(ssh_add_div.val())).selectmenu("refresh");
-					$("input[type=submit], button").button();
-					$("input[type=checkbox]").checkboxradio();
-					$("select").selectmenu();
-				}
-			}
-		});
-	}
-}
-function sshKeyEnableShow(id) {
-	$('#ssh_enable-' + id).click(function () {
-		if ($('#ssh_enable-' + id).is(':checked')) {
-			$('#ssh_pass-' + id).css('display', 'none');
-		} else {
-			$('#ssh_pass-' + id).css('display', 'block');
-		}
-	});
-	if ($('#ssh_enable-' + id).is(':checked')) {
-		$('#ssh_pass-' + id).css('display', 'none');
-	} else {
-		$('#ssh_pass-' + id).css('display', 'block');
-	}
-}
-function updateSSH(id) {
-	toastr.clear();
-	let ssh_enable = 0;
-	let ssh_shared = 0;
-	let ssh_name_val = $('#ssh_name-' + id).val();
-	if ($('#ssh_enable-' + id).is(':checked')) {
-		ssh_enable = '1';
-	}
-	if ($('#ssh_shared-' + id).is(':checked')) {
-		ssh_shared = '1';
-	}
-	let group = $('#sshgroup-' + id).val();
-	if (group === undefined || group === null) {
-		group = $('#new-sshgroup').val();
-	}
-	let jsonData = {
-		"name": ssh_name_val,
-		"group_id": group,
-		"key_enabled": ssh_enable,
-		"username": $('#ssh_user-' + id).val(),
-		"password": $('#ssh_pass-' + id).val(),
-		"shared": ssh_shared,
-	}
-	$.ajax({
-		url: "/server/cred/" + id,
-		data: JSON.stringify(jsonData),
-		contentType: "application/json; charset=utf-8",
-		type: "PUT",
-		success: function (data) {
-			if (data.status === 'failed') {
-				toastr.error(data.error);
-			} else {
-				toastr.clear();
-				$("#ssh-table-" + id).addClass("update", 1000);
-				setTimeout(function () {
-					$("#ssh-table-" + id).removeClass("update");
-				}, 2500);
-				$('select:regex(id, credentials) option[value=' + id + ']').remove();
-				$('select:regex(id, ssh-key-name) option').filter(function () {
-					return $(this).val() === ssh_name_val;
-				}).remove();
-				$('select:regex(id, credentials)').append($('<option>').val(id).text(ssh_name_val)).selectmenu("refresh");
-				$('select:regex(id, ssh-key-name)').append($('<option>').val(ssh_name_val).text(ssh_name_val)).selectmenu("refresh");
-			}
-		}
-	});
-}
-function confirmDeleteSsh(id) {
-	$( "#dialog-confirm" ).dialog({
-		resizable: false,
-		height: "auto",
-		width: 400,
-		modal: true,
-		title: delete_word +" " + $('#ssh_name-' + id).val() + "?",
-		buttons: [{
-			text: delete_word,
-			click: function () {
-				$(this).dialog("close");
-				removeSsh(id);
-			}
-		},{
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
-}
-function removeSsh(id) {
-	$("#ssh-table-" + id).css("background-color", "#f2dede");
-	$.ajax({
-		url: "/server/cred/" + id,
-		type: "DELETE",
-		contentType: "application/json; charset=utf-8",
-		statusCode: {
-			204: function (xhr) {
-				$("#ssh-table-" + id).remove();
-				$('select:regex(id, credentials) option[value=' + id + ']').remove();
-				$('select:regex(id, credentials)').selectmenu("refresh");
-			},
-			404: function (xhr) {
-				$("#ssh-table-" + id).remove();
-				$('select:regex(id, credentials) option[value=' + id + ']').remove();
-				$('select:regex(id, credentials)').selectmenu("refresh");
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				}
-			}
-		}
-	});
-}
-function uploadSsh() {
-    toastr.clear();
-    if ($("#ssh-key-name option:selected").val() == "------" || $('#ssh_cert').val() == '') {
-        toastr.error('All fields must be completed');
-        return false;
+        $('#ssh-empty').prop('hidden', found).text(rows.length ? labels.no_results : labels.empty);
     }
-	let jsonData = {
-		"private_key": $('#ssh_cert').val(),
-		"passphrase": $('#ssh-key-pass').val(),
-	}
-    $.ajax({
-        url: "/server/cred/" + $('#ssh-key-name').val().split("_")[0],
-        data: JSON.stringify(jsonData),
-		contentType: "application/json; charset=utf-8",
-        type: "PATCH",
-        success: function (data) {
-            if (data.status === 'failed') {
-                toastr.error(data.error);
-            } else {
-                toastr.clear();
-                toastr.success('The SSH key has been loaded')
-            }
+
+    $('.ssh-form').dialog({
+        autoOpen: false, resizable: false, modal: true, width: 550,
+        classes: {'ui-dialog': 'rw-dialog-responsive admin-editor-dialog admin-ssh-dialog'},
+        beforeClose() { return !this.inert; },
+        close() {
+            this.reset();
+            $(this).removeData('row').find('.ssh-error, .ssh-target').empty();
         }
     });
+    initAdminEditorSelects(editor);
+
+    function showForm(form, row, title, action) {
+        form.data('row', row);
+        if (row) {
+            const target = Array.from(row.querySelectorAll('.ssh-name, .ssh-username, .ssh-group'))
+                .map(field => field.textContent.trim()).join(' · ');
+            form.find('.ssh-target').text(target);
+        }
+        form.dialog('option', {
+            title,
+            buttons: [
+                {text: action, click() { this.requestSubmit(); }},
+                {text: cancel_word, click() { form.dialog('close'); }}
+            ]
+        }).dialog('open');
+        form.scrollTop(0);
+    }
+
+    function updateMethod() {
+        const password = $('#new-ssh_enable').val() === '0';
+        const row = editor.data('row');
+        $('#ssh-password-field').prop('hidden', !password);
+        $('#ssh-password-note').prop('hidden', !row);
+        $('#ssh_pass').prop('disabled', !password).prop('required', password && !row);
+        $('#ssh-key-hint').prop('hidden', password || row?.dataset.key === '1');
+    }
+
+    function editCredentials(row) {
+        editor[0].reset();
+        editor.data('row', row);
+        if (row) {
+            $('#new-ssh-add').val(row.querySelector('.ssh-name').textContent);
+            $('#ssh_user').val(row.querySelector('.ssh-username').textContent);
+            $('#new-sshgroup').filter('select').val(row.dataset.group);
+            $('#new-ssh_enable').val(row.dataset.key);
+            $('#new-ssh_shared').prop('checked', row.dataset.shared === '1');
+        }
+        editor.find('input:checkbox').checkboxradio('refresh');
+        editor.find('select').selectmenu('refresh');
+        updateMethod();
+        showForm(editor, row, row ? labels.edit : labels.add, row ? save_word : add_word);
+    }
+
+    function submit(form, method, payload, onSuccess) {
+        const row = form.data('row');
+        const buttons = form.dialog('widget').find('.ui-dialog-buttonpane button');
+        if (form[0].inert) return;
+        const error = form.find('.ssh-error').empty();
+        function showError(message) {
+            // Disabling the submit button drops focus outside the dialog.
+            error.text(message).attr('tabindex', -1).trigger('focus');
+        }
+        form[0].inert = true;
+        buttons.button('disable');
+        $.ajax({
+            url: '/server/cred' + (row ? '/' + row.dataset.id : ''),
+            type: method, contentType: 'application/json; charset=utf-8', dataType: 'json',
+            data: JSON.stringify(payload), suppressGlobalError: true
+        }).always(() => {
+            form[0].inert = false;
+            buttons.button('enable');
+        }).done((data, status, xhr) => {
+            if (xhr.status !== 204 && data?.status !== 'Ok') {
+                showError(labels.failed);
+                return;
+            }
+            onSuccess(data);
+            form.dialog('close');
+        }).fail(xhr => {
+            if (method === 'DELETE' && xhr.status === 404) {
+                onSuccess();
+                form.dialog('close');
+                return;
+            }
+            showError(method === 'DELETE' && xhr.status === 409 ? labels.in_use : labels.failed);
+        });
+    }
+
+    editor.on('submit', function (event) {
+        event.preventDefault();
+        const row = editor.data('row');
+        const fields = {
+            name: $('#new-ssh-add').val().trim(),
+            username: $('#ssh_user').val().trim(),
+            group_id: $('#new-sshgroup').val(),
+            shared: Number($('#new-ssh_shared').is(':checked')),
+            key_enabled: Number($('#new-ssh_enable').val())
+        };
+        if (!fields.group_id) {
+            editor.find('.ssh-error').text(labels.failed);
+            return;
+        }
+        if (!fields.key_enabled && $('#ssh_pass').val()) fields.password = $('#ssh_pass').val();
+        submit(editor, row ? 'PUT' : 'POST', fields, data => {
+            if (row) $(row).replaceWith(data.data);
+            else $(table.tBodies[0]).append(data.data);
+            renderIcons(document.getElementById('ssh-table-' + data.id));
+            syncCredentialOptions(data.id, fields);
+            if (!row) search.value = '';
+            filterRows();
+            toastr.success(labels.saved);
+        });
+    });
+
+    keyForm.on('submit', function (event) {
+        event.preventDefault();
+        const key = $('#ssh_cert').val();
+        if (!key.trim()) {
+            keyForm.find('.ssh-error').text(labels.failed);
+            $('#ssh_cert').trigger('focus');
+            return;
+        }
+        submit(keyForm, 'PATCH', {private_key: key, passphrase: $('#ssh-key-pass').val()}, () => {
+            toastr.success(labels.uploaded);
+        });
+    });
+
+    deleteForm.on('submit', function (event) {
+        event.preventDefault();
+        const row = deleteForm.data('row');
+        submit(deleteForm, 'DELETE', undefined, () => {
+            syncCredentialOptions(row.dataset.id, null);
+            row.remove();
+            filterRows();
+        });
+    });
+
+    $('#new-ssh_enable').on('change selectmenuchange', updateMethod);
+    $('#add-ssh-button').on('click', () => editCredentials(null));
+    $(table).on('click', '.ssh-edit, .ssh-upload, .ssh-delete', function () {
+        const row = this.closest('tr');
+        if (this.classList.contains('ssh-edit')) editCredentials(row);
+        else if (this.classList.contains('ssh-upload')) {
+            $('#ssh-password-mode').prop('hidden', row.dataset.key === '1');
+            showForm(keyForm, row, labels.upload, labels.upload);
+        } else {
+            showForm(deleteForm, row, labels.remove, delete_word);
+        }
+    });
+    search.addEventListener('input', filterRows);
+    filterRows();
+});
+
+function syncCredentialOptions(id, fields) {
+    const credentials = $('#credentials');
+    let option = $('#credentials option[value=' + id + ']');
+    if (!fields) {
+        option.remove();
+    } else {
+        if (!option.length) {
+            option = $('<option>').val(id);
+            credentials.append(option);
+        }
+        option.text(fields.name).attr('data-group', fields.group_id).attr('data-shared', fields.shared);
+    }
+    credentials.selectmenu('refresh');
 }
+
 function checkSshConnect(ip, serverId) {
 	requestWithSshConfirmation({
 		url: '/server/' + serverId + '/ssh-host-key',

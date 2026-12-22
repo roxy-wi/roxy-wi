@@ -1,461 +1,202 @@
-$( function() {
-    $("#backup_tabs").tabs();
-    $('#add-backup-button').click(function() {
-		addBackupDialog.dialog('open');
-	});
-	let backup_tabel_title = $( "#backup-add-table-overview" ).attr('title');
-	let addBackupDialog = $( "#backup-add-table" ).dialog({
-		autoOpen: false,
-		resizable: false,
-		height: "auto",
-		width: 600,
-		modal: true,
-		title: backup_tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		buttons: {
-			"Add": function () {
-				addBackup(this);
-			},
-			Cancel: function () {
-				$(this).dialog("close");
-				clearTips();
-			}
-		}
-	});
-	$('#add-backup-s3-button').click(function() {
-		addS3BackupDialog.dialog('open');
-	});
-	let s3_backup_tabel_title = $( "#s3-backup-add-table-overview" ).attr('title');
-	let addS3BackupDialog = $( "#s3-backup-add-table" ).dialog({
-		autoOpen: false,
-		resizable: false,
-		height: "auto",
-		width: 600,
-		modal: true,
-		title: s3_backup_tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		buttons: {
-			"Add": function () {
-				addS3Backup(this);
-			},
-			Cancel: function () {
-				$(this).dialog("close");
-				clearTips();
-			}
-		}
-	});
-	$('#add-git-button').click(function() {
-		addGitDialog.dialog('open');
-	});
-	let git_tabel_title = $( "#git-add-table-overview" ).attr('title');
-	let addGitDialog = $( "#git-add-table" ).dialog({
-		autoOpen: false,
-		resizable: false,
-		height: "auto",
-		width: 600,
-		modal: true,
-		title: git_tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		buttons: {
-			"Add": function () {
-				addGit(this);
-			},
-			Cancel: function () {
-				$(this).dialog("close");
-				clearTips();
-			}
-		}
-	});
-	$('#git-init').click(function() {
-		if ($('#git-init').is(':checked')) {
-			$('.git-init-params').show();
-		} else {
-			$('.git-init-params').hide();
-		}
-	});
-	$( "#ajax-backup-table input" ).change(function() {
-		let id = $(this).attr('id').split('-');
-		updateBackup(id[2])
-	});
-	$( "#ajax-backup-table select" ).on('selectmenuchange',function() {
-		let id = $(this).attr('id').split('-');
-		updateBackup(id[2])
-	});
-	$("#backup_tabs ul li").click(function() {
-		$('.menu li ul li').each(function () {
-			activeSubMenu($(this), 'backup');
-		});
-	});
-});
+const backupLabels = JSON.parse(document.getElementById('backup-strings').textContent);
+
+function filterBackupJobs() {
+    const query = document.getElementById('backup-filter').value.trim().toLowerCase();
+    for (const section of document.querySelectorAll('#backup-content .backup-section')) {
+        const rows = section.querySelectorAll('.admin-row');
+        let found = false;
+        for (const row of rows) {
+            row.hidden = !Array.from(row.querySelectorAll('td:not(.admin-actions-cell)'))
+                .some(cell => cell.textContent.toLowerCase().includes(query));
+            if (!row.hidden) found = true;
+        }
+        const empty = section.querySelector('.admin-list-empty');
+        empty.hidden = found;
+        empty.textContent = rows.length ? backupLabels.no_results : backupLabels.empty;
+    }
+}
+
 function loadBackup() {
-	$.ajax({
-		url: "/server/backup",
-		success: function (data) {
-			// HTTP failures use the global AJAX error handler; HTML may contain
-			// error-related words in CSS classes and user-entered descriptions.
-			$('#backup').html(data);
-			$.getScript('/static/js/backup.js');
-			$("select").selectmenu();
-			$.getScript(awesome);
-		}
-	});
+    const refresh = $('#backup-refresh');
+    if (!refresh.length || refresh.prop('disabled')) return;
+    const content = $('#backup-content');
+    const status = $('#backup-status');
+    const active = $('#backup_tabs').length ? $('#backup_tabs').tabs('option', 'active') : 0;
+    refresh.button({disabled: true});
+    content.attr('aria-busy', 'true').prop('inert', true);
+    status.removeClass('admin-error').text(backupLabels.loading);
+
+    function failed() {
+        status.addClass('admin-error').text(backupLabels.load_failed);
+    }
+
+    $.ajax({
+        url: '/server/backup', suppressGlobalError: true,
+        success(html) {
+            const tabs = $($.parseHTML(html)).filter('#backup_tabs');
+            if (!tabs.length) {
+                failed();
+                return;
+            }
+            content.empty().append(tabs);
+            tabs.tabs({active});
+            filterBackupJobs();
+            renderIcons(content[0]);
+            status.empty();
+        },
+        error: failed,
+        complete() {
+            content.removeAttr('aria-busy').prop('inert', false);
+            refresh.button('enable');
+        }
+    });
 }
-function addBackup(dialog_id) {
-	let valid = true;
-	toastr.clear();
-	let allFields = $([]).add($('#backup-server')).add($('#rserver')).add($('#rpath')).add($('#backup-time')).add($('#backup-credentials'));
-	allFields.removeClass("ui-state-error");
-	valid = valid && checkLength($('#backup-server'), "backup server ", 1);
-	valid = valid && checkLength($('#rserver'), "remote server", 1);
-	valid = valid && checkLength($('#rpath'), "remote path", 1);
-	valid = valid && checkLength($('#backup-time'), "backup time", 1);
-	valid = valid && checkLength($('#backup-credentials'), "backup credentials", 1);
-	if (valid) {
-		let jsonData = {
-			"server_id": $('#backup-server').val(),
-			"rserver": $('#rserver').val(),
-			"rpath": $('#rpath').val(),
-			"type": $('#backup-type').val(),
-			"time": $('#backup-time').val(),
-			"cred_id": $('#backup-credentials').val(),
-			"description": $('#backup-description').val()
-		}
-		$.ajax({
-			url: "/server/backup",
-			data: JSON.stringify(jsonData),
-			type: "POST",
-			contentType: "application/json; charset=utf-8",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					common_ajax_action_after_success(dialog_id, 'newbackup', 'ajax-backup-table', data.data);
-					runInstallationTaskCheck(data.tasks_ids);
-					$("select").selectmenu();
-				}
-			}
-		});
-	}
-}
-function addS3Backup(dialog_id) {
-	let valid = true;
-	toastr.clear();
-	let allFields = $([]).add($('#s3-backup-server')).add($('#s3_server')).add($('#s3_bucket')).add($('#s3_secret_key')).add($('#s3_access_key'))
-	allFields.removeClass("ui-state-error");
-	valid = valid && checkLength($('#s3-backup-server'), "backup server ", 1);
-	valid = valid && checkLength($('#s3_server'), "S3 server", 1);
-	valid = valid && checkLength($('#s3_bucket'), "S3 bucket", 1);
-	valid = valid && checkLength($('#s3_secret_key'), "S3 secret key", 1);
-	valid = valid && checkLength($('#s3_access_key'), "S3 access key", 1);
-	if (valid) {
-		let json_data = {
-			"s3_server": $('#s3_server').val(),
-			"server_id": $('#s3-backup-server').val(),
-			"bucket": $('#s3_bucket').val(),
-			"secret_key": $('#s3_secret_key').val(),
-			"access_key": $('#s3_access_key').val(),
-			"time": $('#s3-backup-time').val(),
-			"description": $('#s3-backup-description').val(),
-		}
-		$.ajax({
-			url: "/server/backup/s3",
-			data: JSON.stringify(json_data),
-			type: "POST",
-			contentType: "application/json; charset=utf-8",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data);
-				} else {
-					common_ajax_action_after_success(dialog_id, 'newbackup', 'ajax-backup-s3-table', data.data);
-					runInstallationTaskCheck(data.tasks_ids);
-					$("select").selectmenu();
-				}
-			}
-		});
-	}
-}
-function addGit(dialog_id) {
-	toastr.clear();
-	let valid = true;
-	let server_div = $('#git-server');
-	let service_div = $('#git-service');
-	let branch_div = $('#git-branch');
-	let time_div = $('#git-time');
-	let cred_div = $('#git-credentials');
-	let git_init = 0;
-	if ($('#git-init').is(':checked')) {
-		git_init = '1';
-	}
-	let allFields = $([]).add(server_div).add(service_div).add(time_div).add(cred_div).add(branch_div);
-	allFields.removeClass("ui-state-error");
-	valid = valid && checkLength(server_div, "Server ", 1);
-	valid = valid && checkLength(service_div, "Service", 1);
-	valid = valid && checkLength(cred_div, "Credentials", 1);
-	valid = valid && checkLength(branch_div, "Branch name", 1);
-	if (valid) {
-		let jsonData = {
-			"server_id": server_div.val(),
-			"service_id": service_div.val(),
-			"init": git_init,
-			"repo": $('#git-repo').val(),
-			"branch": branch_div.val(),
-			"time": time_div.val(),
-			"cred_id": cred_div.val(),
-			"desc": $('#git-description').text(),
-		}
-		$.ajax({
-			url: "/server/backup/git",
-			data: JSON.stringify(jsonData),
-			contentType: "application/json; charset=utf-8",
-			type: "POST",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					common_ajax_action_after_success(dialog_id, 'newgit', 'ajax-git-table', data.data);
-					runInstallationTaskCheck(data.tasks_ids);
-					$("select").selectmenu();
-				}
-			}
-		});
-	}
-}
-function confirmDeleteBackup(id) {
-	$("#dialog-confirm").dialog({
-		resizable: false,
-		height: "auto",
-		width: 400,
-		modal: true,
-		title: delete_word + " " + $('#backup-server-' + id).val() + "?",
-		buttons: [{
-			text: delete_word,
-			click: function () {
-				$(this).dialog("close");
-				removeBackup(id);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
-}
-function confirmDeleteS3Backup(id) {
-	$("#dialog-confirm").dialog({
-		resizable: false,
-		height: "auto",
-		width: 400,
-		modal: true,
-		title: delete_word + " " + $('#backup-s3-server-' + id).val() + "?",
-		buttons: [{
-			text: delete_word,
-			click: function () {
-				$(this).dialog("close");
-				removeS3Backup(id);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
-}
-function confirmDeleteGit(id) {
-	$("#dialog-confirm").dialog({
-		resizable: false,
-		height: "auto",
-		width: 400,
-		modal: true,
-		title: delete_word + " " + $('#git-server-' + id).text() + "?",
-		buttons: [{
-			text: delete_word,
-			click: function () {
-				$(this).dialog("close");
-				removeGit(id);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
-}
-function cloneBackup(id) {
-	$( "#add-backup-button" ).trigger( "click" );
-	$('#rserver').val($('#backup-rserver-'+id).val())
-	$('#rpath').val($('#backup-rpath-'+id).val())
-	$('#backup-type').val($('#backup-type-'+id+' option:selected').val()).change()
-	$('#backup-type').selectmenu("refresh");
-	$('#backup-time').val($('#backup-time-'+id+' option:selected').val()).change()
-	$('#backup-time').selectmenu("refresh");
-	$('#backup-credentials').val($('#backup-credentials-'+id+' option:selected').val()).change()
-	$('#backup-credentials').selectmenu("refresh");
-}
-function cloneS3Backup(id) {
-	$( "#add-backup-s3-button" ).trigger( "click" );
-	$('#s3_server').val($('#s3-server-'+id).text())
-	$('#s3_bucket').val($('#bucket-'+id).text())
-	$('#s3-backup-description').val($('#s3-backup-description--'+id).text())
-	$('#s3-backup-server').val($('#backup-s3-server-'+id).text()).change();
-	$('#s3-backup-server').selectmenu("refresh");
-	$('#s3-backup-time').val($('#s3-backup-time-'+id).text()).change();
-	$('#s3-backup-time').selectmenu("refresh");
-}
-function removeBackup(id) {
-	$("#backup-table-" + id).css("background-color", "#f2dede");
-	let jsonData = {
-		"cred_id": $('#backup-credentials-' + id).val(),
-		"server_id": $('#backup-server-id-' + id).val(),
-	}
-	$.ajax({
-		url: api_prefix + "/server/backup/fs/" + id,
-		data: JSON.stringify(jsonData),
-		type: "DELETE",
-		contentType: "application/json; charset=utf-8",
-		statusCode: {
-			202: function () {
-				$("#backup-table-" + id).remove();
-			},
-			204: function (xhr) {
-				$("#backup-table-" + id).remove();
-			},
-			404: function (xhr) {
-				$("#backup-table-" + id).remove();
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				} else if (data.tasks_ids) {
-					runInstallationTaskCheck(data.tasks_ids);
-				}
-			}
-		}
-	});
-}
-function removeS3Backup(id) {
-	$("#backup-table-s3-" + id).css("background-color", "#f2dede");
-	let jsonData = {
-		"bucket": $('#bucket-' + id).text(),
-		"server_id": $('#backup-s3-server-' + id).text(),
-	}
-	$.ajax({
-		url: api_prefix + "/server/backup/s3/" + id,
-		data: JSON.stringify(jsonData),
-		type: "DELETE",
-		contentType: "application/json; charset=utf-8",
-		statusCode: {
-			202: function () {
-				$("#s3-backup-table-" + id).remove();
-			},
-			204: function (xhr) {
-				$("#s3-backup-table-" + id).remove();
-			},
-			404: function (xhr) {
-				$("#s3-backup-table-" + id).remove();
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				} else if (data.tasks_ids) {
-					runInstallationTaskCheck(data.tasks_ids);
-				}
-			}
-		}
-	});
-}
-function removeGit(id) {
-	$("#git-table-" + id).css("background-color", "#f2dede");
-	let jsonData = {
-		"cred_id": $('#git-credentials-id-' + id).text(),
-		"server_id": $('#git-server-id-' + id).text(),
-		"service_id": $('#git-service-id-' + id).text(),
-	}
-	$.ajax({
-		url: api_prefix + "/server/backup/git/" + id,
-		data: JSON.stringify(jsonData),
-		contentType: "application/json; charset=utf-8",
-		type: "DELETE",
-		statusCode: {
-			202: function () {
-				$("#git-table-" + id).remove();
-			},
-			204: function (xhr) {
-				$("#git-table-" + id).remove();
-			},
-			404: function (xhr) {
-				$("#git-table-" + id).remove();
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				} else if (data.tasks_ids) {
-					runInstallationTaskCheck(data.tasks_ids);
-				}
-			}
-		}
-	});
-}
-function updateBackup(id) {
-	toastr.clear();
-	if ($("#backup-type-" + id + " option:selected").val() === "-------" || $('#backup-rserver-' + id).val() === '' || $('#backup-rpath-' + id).val() === '') {
-		toastr.error('All fields must be completed');
-	} else {
-		let jsonData = {
-			"server_id": $('#backup-server-id-' + id).val(),
-			"rserver": $('#backup-rserver-' + id).val(),
-			"rpath": $('#backup-rpath-' + id).val(),
-			"type": $('#backup-type-' + id).val(),
-			"time": $('#backup-time-' + id).val(),
-			"cred_id": $('#backup-credentials-' + id).val(),
-			"description": $('#backup-description-' + id).val()
-		}
-		$.ajax({
-			url: api_prefix + "/server/backup/fs/" + id,
-			data: JSON.stringify(jsonData),
-			type: "PUT",
-			contentType: "application/json; charset=utf-8",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					toastr.clear();
-					runInstallationTaskCheck(data.tasks_ids);
-					$("#backup-table-" + id).addClass("update", 1000);
-					setTimeout(function () {
-						$("#backup-table-" + id).removeClass("update");
-					}, 2500);
-				}
-			}
-		});
-	}
-}
+
+$(function () {
+    const backup = $('#backup');
+    if (!backup.length) return;
+    const refresh = $('#backup-refresh');
+    const editors = {fs: 'backup-add-table', s3: 's3-backup-add-table', git: 'git-add-table'};
+    $('#backup-filter').on('input', filterBackupJobs);
+    refresh.on('click', loadBackup);
+
+    function fillEditor(form, row, kind, edit) {
+        const fields = form.elements;
+        if (edit) {
+            fields.server_id.value = row.dataset.server;
+            fields.server_id.disabled = true;
+        }
+        fields.time.value = row.dataset.time;
+        fields.description.value = row.querySelector('.backup-description').textContent;
+        const host = row.querySelector('.backup-host').textContent;
+        if (kind === 'fs') {
+            fields.rserver.value = host;
+            fields.rpath.value = row.querySelector('.backup-path').textContent;
+            fields.type.value = row.dataset.type;
+            fields.cred_id.value = row.dataset.cred;
+        } else {
+            fields.s3_server.value = host;
+            fields.bucket.value = row.querySelector('.backup-bucket').textContent;
+            form.querySelector('.backup-key-note').hidden = false;
+        }
+    }
+
+    function deletePayload(row, kind) {
+        const data = {server_id: row.dataset.server};
+        if (kind === 's3') data.bucket = row.querySelector('.backup-bucket').textContent;
+        else data.cred_id = row.dataset.cred;
+        if (kind === 'git') data.service_id = row.dataset.service;
+        return data;
+    }
+
+    function openEditor(section, row, action) {
+        const kind = section.dataset.kind;
+        const deleting = action === 'delete';
+        const editing = action === 'edit';
+        const id = deleting ? 'backup-delete-form' : editors[kind];
+        const template = document.getElementById('backup-editors');
+        const form = $(document.importNode(template.content.getElementById(id), true));
+        const title = backupLabels.kinds[kind];
+        if (deleting) {
+            const target = row.querySelector('.backup-name').textContent;
+            const destination = row.querySelector('.backup-host').textContent;
+            const detail = row.querySelector('.backup-service, .backup-bucket, .backup-path')?.textContent;
+            form.find('.admin-target').text([title, target, destination, detail].filter(Boolean).join(' · '));
+        } else if (row) {
+            fillEditor(form[0], row, kind, editing);
+        }
+
+        form.dialog({
+            autoOpen: false, resizable: false, modal: true, width: deleting ? 420 : 560,
+            classes: {'ui-dialog': 'rw-dialog-responsive admin-editor-dialog admin-backup-dialog'},
+            title: deleting ? backupLabels.remove : (editing ? edit_word : add_word) + ' · ' + title,
+            buttons: [
+                {text: deleting ? delete_word : editing ? save_word : add_word, click() { this.requestSubmit(); }},
+                {text: cancel_word, click() { form.dialog('close'); }}
+            ],
+            beforeClose() { return !this.inert; },
+            close() {
+                this.reset();
+                form.dialog('destroy').remove();
+            }
+        });
+        if (!deleting) {
+            initAdminEditorSelects(form);
+            if (kind === 'git') {
+                form.find('#git-init').checkboxradio().on('change', function () {
+                    form.find('.backup-repo').prop('hidden', !this.checked);
+                    form.find('#git-repo').prop('disabled', !this.checked);
+                }).trigger('change');
+            }
+        }
+        form.on('submit', function (event) {
+            event.preventDefault();
+            if (this.inert) return;
+            const error = form.find('.admin-error').empty();
+            if (!deleting) {
+                const invalid = this.querySelector(':invalid');
+                if (invalid) {
+                    error.text(backupLabels.required);
+                    if (invalid.tagName === 'SELECT') $(invalid).selectmenu('widget').trigger('focus');
+                    else invalid.reportValidity();
+                    return;
+                }
+            }
+
+            const method = deleting ? 'DELETE' : editing ? 'PUT' : 'POST';
+            const url = method === 'POST' ? '/server/backup' + (kind === 'fs' ? '' : '/' + kind)
+                : api_prefix + '/server/backup/' + kind + '/' + row.dataset.id;
+            const data = deleting ? deletePayload(row, kind) : Object.fromEntries(new FormData(this));
+            if (editing) data.server_id = row.dataset.server;
+            if (kind === 'git' && !deleting) data.init = this.elements.init.checked;
+
+            const buttons = form.dialog('widget').find('.ui-dialog-buttonpane button');
+            this.inert = true;
+            buttons.button('disable');
+            refresh.button('disable');
+            function failed(xhr) {
+                error.text(xhr.status === 409 ? backupLabels.conflict : backupLabels.failed).trigger('focus');
+            }
+            $.ajax({
+                type: method, url, data: JSON.stringify(data), contentType: 'application/json; charset=utf-8',
+                dataType: 'json', suppressGlobalError: true
+            }).always(() => {
+                this.inert = false;
+                buttons.button('enable');
+                refresh.button('enable');
+            }).done((result, status, xhr) => {
+                if (result?.status !== 'accepted' && !(deleting && xhr.status === 204)) {
+                    failed(xhr);
+                    return;
+                }
+                form.dialog('close');
+                if (deleting) {
+                    row.remove();
+                    filterBackupJobs();
+                } else if (editing || !result.data) {
+                    // A schedule change can also reset the retry time and last run.
+                    loadBackup();
+                } else {
+                    const body = section.querySelector('tbody');
+                    $(body).append(result.data);
+                    renderIcons(body);
+                    $('#backup-filter').val('').trigger('input');
+                }
+                if (kind === 'git' && result?.tasks_ids?.length) {
+                    runInstallationTaskCheck(result.tasks_ids, backupLabels.queued);
+                } else {
+                    // Storage schedules are saved synchronously. Their task IDs are completed receipts.
+                    toastr.success(deleting ? backupLabels.deleted : backupLabels.saved);
+                }
+            }).fail(failed);
+        });
+        form.dialog('open');
+    }
+
+    backup.on('click', '.backup-add, .backup-edit, .backup-clone, .backup-delete', function () {
+        const row = this.closest('tr');
+        const action = this.classList.contains('backup-delete') ? 'delete'
+            : this.classList.contains('backup-edit') ? 'edit' : 'add';
+        openEditor(this.closest('.backup-section'), row, action);
+    });
+});

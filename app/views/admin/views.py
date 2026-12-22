@@ -133,7 +133,7 @@ class SettingsView(MethodView):
             sql.update_setting(body.param, val, group_id)
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot update settings')
-        roxywi_common.logging('Roxy-WI server', f'The {body.param} setting has been changed to: {val}', roxywi=1, login=1)
+        roxywi_common.logging('Roxy-WI server', f'The {body.param} setting has been changed', roxywi=1, login=1)
 
         if body.param == 'license':
             roxy.update_plan()

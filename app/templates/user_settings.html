@@ -2,15 +2,16 @@
 {% block title %}{{ lang.user_settings.title }}{% endblock %}
 {% block h2 %}{{ lang.user_settings.title }}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/user_settings.css', v='10.2-2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/user_settings.css', v='10.2-3') }}">
 <div class="user-settings">
     <nav class="settings-tabs" aria-label="{{ lang.user_settings.title }}">
+        {% set current_tab = 'local_auth.security_page' if request.endpoint == 'passkeys.page' else request.endpoint %}
         {% for endpoint, icon, label in [
             ('user.settings_page', 'sliders-h', lang.user_settings.general),
             ('local_auth.security_page', 'shield-alt', lang.user_settings.security),
             ('user.api_access_page', 'key', lang.user_settings.tokens)
         ] %}
-        <a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>
+        <a href="{{ url_for(endpoint) }}"{% if current_tab == endpoint %} aria-current="page"{% endif %}>
             <i class="fas fa-{{ icon }}" aria-hidden="true"></i> {{ label }}
         </a>
         {% endfor %}

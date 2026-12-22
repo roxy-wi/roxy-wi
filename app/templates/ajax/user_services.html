@@ -1,27 +1,19 @@
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
-<table id="all_services" style="width: 300px;float: left;margin-right: 50px;">
-    <caption class="user_group_caption">{{lang.words.all|title()}} {{lang.words.services}}</caption>
+{% for selected in (false, true) %}
+{% set action = 'remove' if selected else 'add' %}
+<table id="{{ 'checked' if selected else 'all' }}_services">
+    <caption>{{ lang.admin_users.assigned if selected else lang.admin_users.available }}</caption>
     <tbody>
-    {% for service in services %}
-	{% if service.service_id|string() not in user_services %}
-    <tr class="{{ loop.cycle('odd', 'even') }}" id="add_service-{{service.service_id}}" data-service_name="{{service.service}}">
-        <td class="padding20" style="width: 100%">{{service.service}}</td>
-        <td><span class="add_user_group" title="{{lang.words.add|title()}} {{lang.words.service}}" onclick="addServiceToUser({{service.service_id}})">+</span></td>
-    </tr>
-    {% endif %}
+    {% for service in services if (service.service_id|string in user_services) == selected %}
+        <tr id="{{ action }}_service-{{ service.service_id }}" data-service_name="{{ service.service }}">
+            <td>{{ service.service }}</td>
+            <td>
+                <button type="button" class="rw-icon-button user-access-toggle" aria-label="{{ (lang.words.delete if selected else lang.words.add)|title }} {{ service.service }}">
+                    <span aria-hidden="true">{{ '−' if selected else '+' }}</span>
+                </button>
+            </td>
+        </tr>
     {% endfor %}
     </tbody>
 </table>
-<table id="checked_services" style="width: 300px;">
-    <caption class="user_group_caption">{{lang.words.user3|title()}} {{lang.words.services}}</caption>
-    <tbody>
-    {% for service in services %}
-	{% if service.service_id|string() in user_services %}
-    <tr class="{{ loop.cycle('odd', 'even') }}" id="remove_service-{{service.service_id}}" data-service_name="{{service.service}}">
-        <td class="padding20" style="width: 100%;">{{service.service|title()}}</td>
-        <td><span class="remove_user_group" onclick="removeServiceFromUser({{service.service_id}})" title="{{lang.words.delete|title()}} {{lang.words.service}}">-</span></td>
-    </tr>
-	{% endif %}
-    {% endfor %}
-    </tbody>
-</table>
+{% endfor %}

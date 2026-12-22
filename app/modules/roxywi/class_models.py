@@ -21,6 +21,15 @@ LoginPasswordString = Annotated[str, StringConstraints(min_length=1, max_length=
 class EscapedString(str):
     pattern = re.compile(r'[&;|$`\r\n]')
 
+    @staticmethod
+    def display_value(value: str) -> str:
+        """Undo a single layer of shell quoting when editing stored form values."""
+        if value and value.startswith("'") and value.endswith("'"):
+            original = value[1:-1].replace("""'"'"'""", "'")
+            if quote(original) == value:
+                return original
+        return value
+
     @classmethod
     def validate(cls, field_value, info) -> str:
         if isinstance(field_value, str):
@@ -111,6 +120,19 @@ class UserPost(BaseModel):
     enabled: Optional[bool] = 1
     group_id: Optional[int] = 0
     role_id: Annotated[int, Gt(0), Le(4)] = 4
+
+
+class AdminUserPost(UserPost):
+    """The admin form accepts a directory lookup instead of a local password."""
+
+    password: Optional[PasswordString] = None
+    ldap_login: Optional[Annotated[str, StringConstraints(min_length=1, max_length=255)]] = None
+
+    @model_validator(mode='after')
+    def validate_authentication(self):
+        if bool(self.ldap_login) == bool(self.password):
+            raise ValueError('Provide either a local password or an LDAP login')
+        return self
 
 
 class UserPut(BaseModel):

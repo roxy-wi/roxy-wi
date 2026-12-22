@@ -7,22 +7,16 @@ import app.modules.roxy_wi_tools as roxy_wi_tools
 from app.modules.roxywi.exception import RoxywiResourceNotFound
 
 
-def add_user(user, email, password, role, enabled, group):
-	if password != 'aduser':
-		try:
-			hashed_pass = roxy_wi_tools.Tools.get_hash(password)
-			return User.insert(
-				username=user, email=email, password=hashed_pass, role_id=role, enabled=enabled, group_id=group
-			).execute()
-		except Exception as e:
-			out_error(e)
-	else:
-		try:
-			return User.insert(
-				username=user, email=email, role=role, ldap_user=1, enabled=enabled, group_id=group
-			).execute()
-		except Exception as e:
-			out_error(e)
+def add_user(user, email, password, role, enabled, group, *, ldap_user=False):
+	"""Store the account and its initial membership together."""
+	hashed_pass = None if ldap_user else roxy_wi_tools.Tools.get_hash(password)
+	with User._meta.database.atomic():
+		user_id = User.insert(
+			username=user, email=email, password=hashed_pass, role_id=role, ldap_user=int(ldap_user),
+			enabled=enabled, group_id=group,
+		).execute()
+		update_user_role(user_id, group, role)
+	return user_id
 
 
 def update_user_from_admin_area(user_id, **kwargs):

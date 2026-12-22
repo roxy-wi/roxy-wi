@@ -1,68 +1,69 @@
-{% if lang is undefined %}
-{% import 'languages/en.html' as backup_lang %}
-{% elif lang is string %}
-{% import 'languages/'+lang+'.html' as backup_lang %}
-{% else %}
-{% set backup_lang = lang %}
+{% if lang is string %}
+    {% import 'languages/' + lang + '.html' as lang %}
 {% endif %}
-{% from 'include/input_macros.html' import input, select, copy_to_clipboard %}
 {% from 'include/admin_action_menu.html' import admin_action_menu %}
-{% for b in backups %}
-    {% for s in servers %}
-    {% if b.server_id|string() == s.0|string() %}
-        <tr id="backup-table-{{b.id}}">
-                <td class="padding10 first-collumn">
-                    {% set id = 'backup-server-' + b.id|string() %}
-                    {{ input('backup-server-id-'+b.id|string(), value=s.0, type='hidden') }}
-                    {{ copy_to_clipboard(id=id, value=s.1) }}
-                </td>
-                <td>
-                    {{ input('backup-rserver-'+b.id|string(), value=b.rserver, size='14') }}
-                </td>
-                <td>
-                    {{ input('backup-rpath-'+b.id|string(), value=b.rpath) }}
-                </td>
-                <td>
-                    {% set values = {'backup':'backup','synchronization':'synchronization'} %}
-                    {{ select('backup-type-'+b.id|string(), values=values, selected=b.type, required='required', class='force_close') }}
-                </td>
-                <td>
-                    {% set values = {'hourly':'hourly','daily':'daily','weekly':'weekly', 'monthly':'monthly'} %}
-                    {{ select('backup-time-'+b.id|string(), values=values, selected=b.time, required='required', class='force_close') }}
-                    {% include 'include/backup_schedule_status.html' %}
-                </td>
-                <td>
-                    <select id="backup-credentials-{{b.id}}" required>
-                        <option disabled selected>------</option>
-                        {% for ssh in sshs %}
-                            {% if ssh.key_enabled == 1 %}
-                                {% if ssh.id == b.cred_id %}
-                                    <option value="{{ssh.id}}" selected="selected">{{ssh.name}}</option>
-                                {% else %}
-                                    <option value="{{ssh.id}}">{{ssh.name}}</option>
-                                {% endif %}
-                            {% endif %}
-                        {% endfor %}
-                    </select>
-                </td>
-                <td>
-                    {% if b.description is not none %}
-                        {{ input('backup-description-'+b.id|string(), value=b.description|replace("'", "")) }}
-                    {% else %}
-                        {{ input('backup-description-'+b.id|string()) }}
-                    {% endif %}
-                </td>
-			<td class="admin-actions-cell">
-				{% call admin_action_menu(backup_lang.words.actions|title()) %}
-					<button type="button" class="admin-action-item" onclick="cloneBackup({{b.id}})" id="clone-backup{{b.id}}">
-						<span class="fas fa-copy" aria-hidden="true"></span> {{backup_lang.words.clone|title()}}
-					</button>
-					<button type="button" class="admin-action-item admin-action-item-danger" onclick="confirmDeleteBackup({{b.id}})">
-						<span class="fas fa-trash-alt" aria-hidden="true"></span> {{backup_lang.words.delete|title()}}
-					</button>
-				{% endcall %}
-            </td>
+{% set t = lang.admin_backup %}
+{% for b in jobs %}
+    {% set server_id = b.server_id_id if kind == 'git' else b.server_id|int %}
+    {% if server_id in servers %}
+    {% set prefix = {'fs': 'backup', 's3': 's3-backup', 'git': 'git'}[kind] %}
+    {% set editable = can_manage and api_available and not (b.schedule_state and b.schedule_state.migration_required) %}
+    <tr id="{{ prefix }}-table-{{ b.id }}" class="admin-row {{ loop.cycle('odd', 'even') }}"
+        data-id="{{ b.id }}" data-server="{{ server_id }}" data-time="{{ b.time }}"
+        {% if kind != 's3' %}data-cred="{{ b.cred_id }}"{% endif %}
+        {% if kind == 'fs' %}data-type="{{ b.type }}"{% elif kind == 'git' %}data-service="{{ b.service_id }}"{% endif %}>
+        <td>
+            {% if editable and kind != 'git' %}
+            <button type="button" class="admin-row-title backup-edit backup-name" title="{{ lang.words.edit|title }}">{{ servers[server_id] }}</button>
+            {% else %}
+            <strong class="backup-name copyToClipboard" data-copy="{{ servers[server_id] }}">{{ servers[server_id] }}</strong>
+            {% endif %}
+            {% if kind == 'git' %}<span class="backup-meta backup-service">{{ services.get(b.service_id, b.service_id) }}</span>{% endif %}
+            <span class="backup-meta backup-description">{{ display_value(b.description) if b.description and b.description != 'None' else '' }}</span>
+        </td>
+        <td data-label="{{ lang.words.repository|title if kind == 'git' else t.destination }}">
+            {% if kind == 'fs' %}
+            <span class="backup-host">{{ b.rserver }}</span>
+            <span class="backup-meta backup-path">{{ display_value(b.rpath) }}</span>
+            {% elif kind == 's3' %}
+            <span class="backup-host">{{ b.s3_server }}</span>
+            <span class="backup-meta">{{ t.bucket }} · <span class="backup-bucket">{{ b.bucket }}</span></span>
+            {% else %}
+            <span class="backup-host">{{ display_value(b.repo) or '—' }}</span>
+            <span class="backup-meta">{{ t.branch }} · {{ display_value(b.branch) or '—' }}</span>
+            {% endif %}
+        </td>
+        {% if kind != 's3' %}
+        <td data-label="{{ lang.admin_servers.credentials }}">{{ credentials.get(b.cred_id, '—') }}</td>
+        {% endif %}
+        <td data-label="{{ t.schedule }}">
+            {% if kind == 'fs' %}{{ t.modes.get(b.type, b.type) }} · {% endif %}{{ t.periods.get(b.time, b.time) }}
+            {% if kind != 'git' %}{% include 'include/backup_schedule_status.html' %}{% endif %}
+        </td>
+        {% if can_manage %}
+        <td class="admin-actions-cell">
+            {% call admin_action_menu(lang.words.actions|title) %}
+                {% if editable and kind != 'git' %}
+                <button type="button" class="admin-action-item backup-edit">
+                    <span class="fas fa-pen" aria-hidden="true"></span> {{ lang.words.edit|title }}
+                </button>
+                <button type="button" class="admin-action-item copyToClipboard" data-copy="{{ servers[server_id] }}">
+                    <span class="fas fa-copy" aria-hidden="true"></span> {{ t.copy_name }}
+                </button>
+                {% endif %}
+                {% if kind != 'git' %}
+                <button type="button" class="admin-action-item backup-clone">
+                    <span class="fas fa-clone" aria-hidden="true"></span> {{ lang.words.clone|title }}
+                </button>
+                {% endif %}
+                {% if editable %}
+                <button type="button" class="admin-action-item admin-action-item-danger backup-delete">
+                    <span class="fas fa-trash-alt" aria-hidden="true"></span> {{ lang.words.delete|title }}
+                </button>
+                {% endif %}
+            {% endcall %}
+        </td>
+        {% endif %}
     </tr>
     {% endif %}
-    {% endfor %}
 {% endfor %}

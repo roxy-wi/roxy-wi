@@ -147,7 +147,7 @@ def test_last_recovery_code_allows_retry_in_russian(
     expect(page.locator('#security-policy')).to_have_count(0)
     if path == '/auth/policy':
         page.goto(product_url + '/admin#settings')
-        expect(page.locator('#security-policy')).to_be_visible()
+        page.locator('#mfa-section-head').click()
         page.locator('#mfa-policy-button').click()
         page.locator('#mfa-policy-menu').get_by_text(all_accounts, exact=True).click()
 
@@ -185,6 +185,7 @@ def test_last_recovery_code_allows_retry_in_russian(
         expect(page.locator('#totp-status')).to_have_text(
             enabled if path == '/auth/policy' else 'Приложение-аутентификатор не настроено')
         page.goto(product_url + '/admin#settings')
+        page.locator('#mfa-section-head').click()
         expect(page.locator('#mfa-policy-button')).to_contain_text(
             all_accounts if path == '/auth/policy' else 'Необязательно')
     assert audit_rows(event, 'succeeded').count() == 1
@@ -229,7 +230,7 @@ def test_last_recovery_code_can_finish_replacement_after_both_audit_failures(
 
 
 @pytest.mark.parametrize('theme', ['light', 'dark'])
-def test_policy_is_separate_from_general_settings_and_requires_a_factor(logged_in, product_url, theme):
+def test_policy_requires_a_factor_and_never_autosaves(logged_in, product_url, theme):
     page = logged_in
     writes = []
 
@@ -243,6 +244,13 @@ def test_policy_is_separate_from_general_settings_and_requires_a_factor(logged_i
     expect(page.locator('#admin-settings-table')).to_be_visible()
     panel = page.locator('#security-policy')
     expect(panel).to_be_visible()
+    toggle = panel.locator('.settings-toggle')
+    expect(toggle).to_have_attribute('aria-expanded', 'false')
+    expect(panel.locator('#mfa-settings')).to_be_hidden()
+    toggle.press('Enter')
+    expect(toggle).to_have_attribute('aria-expanded', 'true')
+    expect(panel.locator('.settings-count')).to_have_text('2')
+    expect(panel.locator('#mfa-grace')).to_be_disabled()
     expect(panel).to_contain_text('personal API tokens')
     expect(page.locator('#save-mfa-policy')).to_be_disabled()
     page.locator('#mfa-policy-button').click()
@@ -256,11 +264,17 @@ def test_policy_is_separate_from_general_settings_and_requires_a_factor(logged_i
     expect(link).to_have_css('color', text_color)
     expect(link).to_have_css('text-decoration-line', 'underline')
     assert not writes
+    with page.expect_response('**/admin/settings'):
+        page.locator('#settings-refresh').click()
+    expect(page.locator('#settings-refresh')).to_be_enabled()
+    expect(panel.locator('#mfa-grace')).to_have_value('14')
     page.locator('#admin-tabs a[href="#users"]').click()
     with page.expect_response('**/admin/settings'):
         page.locator('#admin-tabs a[href="#settings"]').click()
     expect(page.locator('#security-policy')).to_have_count(1)
+    expect(panel.locator('#mfa-grace')).to_be_visible()
     expect(page.locator('#mfa-grace')).to_have_value('14')
+    assert not writes
 
 
 def test_group_admin_cannot_manage_instance_policy(logged_in, product_url, product):

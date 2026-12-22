@@ -12,7 +12,7 @@ import app.modules.roxywi.access as roxywi_access
 import app.modules.db.user as user_sql
 from app.middleware import get_user_params
 from app.modules.roxywi.class_models import BaseResponse, ErrorResponse
-from app.views.user.views import UserView, UserGroupView
+from app.views.user.views import AdminUserView, UserGroupView
 from app.modules.roxywi.error_handler import safe_error_message
 
 
@@ -28,7 +28,7 @@ def register_api(view, endpoint, url, pk='listener_id', pk_type='int'):
     bp.add_url_rule(f'{url}/<{pk_type}:{pk}>', view_func=view_func, methods=['GET', 'PUT', 'DELETE'])
 
 
-register_api(UserView, 'user', '', 'user_id')
+register_api(AdminUserView, 'user', '', 'user_id')
 register_api_with_group(UserGroupView, 'user_group', '', 'groups')
 
 

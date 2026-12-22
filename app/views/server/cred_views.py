@@ -184,7 +184,10 @@ class CredView(MethodView):
             return roxywi_common.handler_exceptions_for_json_data(e, '')
 
         try:
-            ssh_mod.update_ssh_key(body, group_id, cred_id)
+            keep_password = not self.is_api and 'password' not in body.model_fields_set
+            ssh_mod.update_ssh_key(body, group_id, cred_id, keep_password=keep_password)
+            if not self.is_api:
+                return ssh_mod.credential_row_response(cred_id), 201
             return BaseResponse().model_dump(mode='json'), 201
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot update SSH key')

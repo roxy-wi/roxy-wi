@@ -34,6 +34,16 @@ def select_ssh(**kwargs):
 		return query_res
 
 
+def select_ssh_metadata(group_id: int | None = None, cred_id: int | None = None):
+	"""Select the non-secret columns displayed in the admin credential list."""
+	query = Cred.select(Cred.id, Cred.name, Cred.username, Cred.group_id, Cred.key_enabled, Cred.shared)
+	if group_id is not None:
+		query = query.where((Cred.group_id == group_id) | (Cred.shared == 1))
+	if cred_id is not None:
+		query = query.where(Cred.id == cred_id)
+	return query
+
+
 def insert_new_ssh(name, enable, group, username, password, shared):
 	if password is None:
 		password = 'None'
@@ -53,13 +63,15 @@ def delete_ssh(ssh_id):
 		return True
 
 
-def update_ssh(cred_id: int, name: str, enable: int, group: int, username: str, password: bytes, shared: int):
-	if password is None:
-		password = 'None'
-
-	cred_update = Cred.update(
-		name=name, key_enabled=enable, group_id=group, username=username, password=password, shared=shared
-	).where(Cred.id == cred_id)
+def update_ssh(
+	cred_id: int, name: str, enable: int, group: int, username: str, password: bytes | str | None,
+	shared: int, *, keep_password: bool = False,
+) -> None:
+	"""Leave the stored password untouched when editing only credential metadata."""
+	fields = dict(name=name, key_enabled=enable, group_id=group, username=username, shared=shared)
+	if not keep_password:
+		fields['password'] = password if password is not None else 'None'
+	cred_update = Cred.update(**fields).where(Cred.id == cred_id)
 	try:
 		cred_update.execute()
 	except Exception as e:

@@ -1,97 +1,60 @@
-{% from 'include/input_macros.html' import input, checkbox %}
-{% import 'languages/'+lang|default('en')+'.html' as lang %}
-{% set sections_name = {
-    'rabbitmq': 'RabbitMQ',
-    'nginx': 'NGINX',
-    'haproxy': 'HAProxy',
-    'apache': 'Apache',
-    'keepalived': 'Keepalived',
-    'main': 'Main',
-    'mail': 'Mail',
-    'monitoring': 'Monitoring',
-    'logs': 'Logs',
-    'ldap': 'LDAP',
-    }
-%}
-<script defer src="{{ url_for('static', filename='js/admin/admin_settings.js', v='10.2-1') }}"></script>
-<table id="admin-settings-table">
-    <tbody>
-        {% set section = namespace(section='') %}
-        {% for set in settings %}
-        {% if set.section == 'change_center' %}
-        {# Deployment modes are managed by the validated policy dialog on the Groups tab. #}
-        {% elif g.user_params['role'] == 2 and (set.section in ('monitoring', 'rabbitmq', 'mail')) %}
-        <!-- continue -->
-        {% else %}
-        {% if section.section|string() != set.section|string() %}
-        <th colspan="3" title="Show {{ set.section }} section" id="{{set.section}}-section-head" style="cursor: pointer; padding-top: 10px; color: #5b5a5a;">
-            <h3 class="plus-after" id="{{set.section}}-section-h3" style="font-size: 1em; padding-left: 20px;">
-                {{ sections_name.get(set.section, set.section|replace('_', ' ')|title) }}
-            </h3>
-        </th>
-        <tr class="overviewHead {{set.section}}-section" style="display: none">
-            <td class="padding10 first-collumn">Parameter</td>
-            <td class="addOption">Value</td>
-            <td class="addOption">Description</td>
-        </tr>
-        {% endif %}
-        {% set section.section = set.section %}
-        {% if g.user_params['role'] == 2 and (set.param == 'proxy') %}
-        <!-- continue -->
-        {% else %}
-        <tr class="{{ loop.cycle('odd', 'even') }} {{set.section}}-section" style="display: none">
-            <td class="addName">
-                {{set.param}}
-            </td>
-            <td class="addOption">
-                {% if set.param in ('ldap_password', 'haproxy_stats_password', 'nginx_stats_password', 'apache_stats_password', 'rabbitmq_password', 'mail_smtp_password', 'license') %}
-                    {% if set.value == '' or set.value is none %}
-                        {{ input(set.param, size='25', type='password', style='width: 210px;') }}
-                    {% else %}
-                        {{ input(set.param, size='25', type='password', style='width: 210px;', placeholder='******') }}
-                    {% endif %}
-                {% elif set.param in ('nginx_stats_port', 'session_ttl', 'token_ttl', 'haproxy_stats_port', 'haproxy_sock_port',
-                    'ldap_port', 'log_time_storage', 'checker_check_interval', 'port_scan_interval',
-                    'checker_keep_history_range', 'portscanner_keep_history_range', 'checker_maxconn_threshold', 'apache_stats_port',
-                    'mail_smtp_port', 'rabbitmq_port', 'action_keep_history_range') %}
-                    {{ input(set.param, value=set.value, style='width: 210px;', type='number') }}
-                {% elif set.param == 'time_zone' %}
-                    <select name="{{set.param}}" id="{{set.param}}" style="width: 215px;">
-                        {% for zone in timezones %}
-                        {% if set.value == zone %}
-                        <option value="{{zone}}" selected>{{zone}}</option>
+{% import 'languages/' + lang|default('en') + '.html' as lang %}
+{% from 'include/input_macros.html' import settings_heading %}
+{% set titles = {
+    'main': lang.admin_settings.main, 'mail': lang.admin_settings.mail,
+    'monitoring': lang.words.monitoring|capitalize, 'logs': lang.words.logs|capitalize,
+    'rabbitmq': 'RabbitMQ', 'nginx': 'NGINX', 'haproxy': 'HAProxy',
+    'apache': 'Apache', 'keepalived': 'Keepalived', 'ldap': 'LDAP',
+} %}
+{% set numbers = (
+    'nginx_stats_port', 'session_ttl', 'token_ttl', 'haproxy_stats_port', 'haproxy_sock_port',
+    'ldap_port', 'log_time_storage', 'checker_check_interval', 'port_scan_interval',
+    'checker_keep_history_range', 'portscanner_keep_history_range', 'checker_maxconn_threshold',
+    'apache_stats_port', 'mail_smtp_port', 'rabbitmq_port', 'action_keep_history_range',
+) %}
+{# Deployment modes are managed in Groups. Filter before grouping to avoid empty sections. #}
+{% set visible = settings|rejectattr('section', 'equalto', 'change_center') %}
+{% if g.user_params.role == 2 %}
+    {% set visible = visible|rejectattr('section', 'in', ('monitoring', 'rabbitmq', 'mail'))|rejectattr('param', 'equalto', 'proxy') %}
+{% endif %}
+<div id="admin-settings-table">
+    {% for section, items in visible|groupby('section')|reverse %}
+    <section class="settings-section" data-section="{{ section }}">
+        {{ settings_heading(section, titles.get(section, section|replace('_', ' ')|title), items|length) }}
+        <div id="{{ section }}-settings" hidden>
+            {% for setting in items %}
+                {% set param = setting.param %}
+                {% set secret = param.endswith('_password') or param in ('license', 'maxmind_key') %}
+                {% set flag = param in ('ldap_type', 'ldap_enable', 'syslog_server_enable', 'mail_ssl') %}
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-info">
+                            <label for="{{ param }}">{{ param }}</label>
+                            <span id="{{ param }}-description">{{ lang.settings.get(section, {}).get(param, setting.desc) }}</span>
+                        </div>
+                        <span class="setting-result" role="status"></span>
+                    </div>
+                    <div class="setting-control{% if not flag %} admin-fields{% endif %}">
+                        {% if param == 'time_zone' %}
+                            <select name="{{ param }}" id="{{ param }}" aria-describedby="{{ param }}-description">
+                                {% for zone in timezones %}
+                                <option value="{{ zone }}"{% if setting.value == zone %} selected{% endif %}>{{ zone }}</option>
+                                {% endfor %}
+                            </select>
+                        {% elif flag %}
+                            <input type="checkbox" name="{{ param }}" id="{{ param }}" aria-describedby="{{ param }}-description"
+                                   {% if setting.value|int == 1 %}checked{% endif %}>
+                        {% elif secret %}
+                            <input type="password" name="{{ param }}" id="{{ param }}" aria-describedby="{{ param }}-description"
+                                   autocomplete="new-password" placeholder="{{ '******' if setting.value else '' }}">
                         {% else %}
-                        <option value="{{zone}}">{{zone}}</option>
+                            <input type="{{ 'number' if param in numbers else 'text' }}" name="{{ param }}" id="{{ param }}"
+                                   aria-describedby="{{ param }}-description" autocomplete="off" value="{{ setting.value if setting.value is not none else '' }}">
                         {% endif %}
-                        {% endfor %}
-                    </select>
-                {% elif set.param in ('ldap_type', 'ldap_enable', 'syslog_server_enable', 'mail_ssl') %}
-                    {% if set.value|int() == 1 %}
-                        {{ checkbox(set.param, checked='checked', style='margin: 0') }}
-                    {% else %}
-                        {{ checkbox(set.param, style='margin: 0') }}
-                    {% endif %}
-                {% else %}
-                    {% if set.value is none %}
-                        {{ input(set.param, size='25', style='width: 210px;') }}
-                    {% else %}
-                        {{ input(set.param, value=set.value, size='25', style='width: 210px;') }}
-                    {% endif %}
-                {% endif %}
-            </td>
-            <td class="addOption">
-                {% set translated_section = lang.settings.get(set.section, {}) %}
-                {{ translated_section.get(set.param, set.desc) }}
-            </td>
-        </tr>
-        {% endif %}
-        {% endif %}
-        {% endfor %}
-    </tbody>
-</table>
-<script>
-	$(document).ready(function() {
-        $("#time_zone").selectmenu("destroy");
-		$('#time_zone').select2();
-	});
-</script>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+    </section>
+    {% endfor %}
+</div>

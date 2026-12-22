@@ -15,7 +15,9 @@ import app.modules.roxywi.auth as roxywi_auth
 import app.modules.roxywi.common as roxywi_common
 import app.modules.roxywi.access as roxywi_access
 from app.modules.db.db_model import User as User_DB
-from app.modules.roxywi.class_models import UserPost, UserPut, IdResponse, IdDataResponse, BaseResponse, AddUserToGroup
+from app.modules.roxywi.class_models import (
+    AddUserToGroup, AdminUserPost, BaseResponse, IdDataResponse, IdResponse, UserPost, UserPut,
+)
 from app.modules.roxywi.exception import RoxywiResourceNotFound
 from app.middleware import get_user_params, page_for_admin, check_group
 
@@ -154,6 +156,9 @@ class UserView(MethodView):
                   type: integer
                   description: The ID of the created user
         """
+        return self._create_user(body)
+
+    def _create_user(self, body: UserPost, *, ldap_login: str | None = None) -> Union[dict, tuple]:
         target_group = body.group_id or g.user_params['group_id']
         try:
             roxywi_access.ensure_group_management(g.user_params['role'], g.user_params['group_id'], target_group)
@@ -162,7 +167,10 @@ class UserView(MethodView):
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot create user')
         body.group_id = target_group
         try:
-            user_id = roxywi_user.create_user(body.username, body.email, body.password, body.role_id, body.enabled, body.group_id)
+            user_id = roxywi_user.create_user(
+                body.username, body.email, body.password, body.role_id, body.enabled, body.group_id,
+                ldap_login=ldap_login,
+            )
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot create a new user')
         else:
@@ -172,7 +180,7 @@ class UserView(MethodView):
                 lang = roxywi_common.get_user_lang_for_flask()
                 data = render_template(
                     'ajax/new_user.html', users=user_sql.select_users(user=body.username), groups=group_sql.select_groups(),
-                    roles=sql.select_roles(), adding=1, lang=lang
+                    roles=sql.select_roles(), memberships={user_id: {target_group: body.role_id}}, lang=lang
                 )
                 return IdDataResponse(id=user_id, data=data), 201
 
@@ -273,6 +281,14 @@ class UserView(MethodView):
             return BaseResponse().model_dump(mode='json'), 204
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot delete the user')
+
+
+class AdminUserView(UserView):
+    """Allow verified LDAP imports from the web form only."""
+
+    @validate(body=AdminUserPost)
+    def post(self, body: AdminUserPost):
+        return self._create_user(body, ldap_login=body.ldap_login)
 
 
 class UserGroupView(MethodView):

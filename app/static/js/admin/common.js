@@ -1,4 +1,29 @@
+function initAdminEditorSelects(editor) {
+    editor.find('select').selectmenu({
+        appendTo: document.body,
+        classes: {'ui-selectmenu-menu': 'admin-select-options'},
+        open() {
+            // jQuery UI sizes the menu to the longest option and opens it below the field.
+            const button = $(this).selectmenu('widget');
+            const menu = $(this).selectmenu('menuWidget');
+            menu.outerWidth(button.outerWidth());
+            menu.parent().position({of: button, my: 'left top', at: 'left bottom+4', collision: 'flipfit'});
+        },
+        close(event) {
+            if (event.originalEvent?.key === 'Escape') event.originalEvent.stopPropagation();
+        }
+    });
+    editor.off('.adminSelects').on('scroll.adminSelects dialogdragstart.adminSelects dialogbeforeclose.adminSelects', () => {
+        editor.find('select').selectmenu('close');
+    });
+}
+
 $( function() {
+    $('#tool-filter').on('input', filterTools);
+    $('#tools-refresh').on('click', loadServices);
+    $('#ajax-services-body').on('click', '.admin-tool-toggle', function () {
+        setToolExpanded(this, this.getAttribute('aria-expanded') !== 'true');
+    });
     $("#tabs ul li").click(function () {
         let activeTab = $(this).find("a").attr("href");
         let activeTabClass = activeTab.replace('#', '');
@@ -97,30 +122,89 @@ function updateService(service, action='update') {
 		}
 	});
 }
-function loadSettings() {
-	$.ajax({
-		url: "/admin/settings",
-		success: function (data) {
-			data = data.replace(/\s+/g, ' ');
-			if (data.indexOf('error:') != '-1') {
-				toastr.error(data);
-			} else {
-				$('#admin-general-settings').html(data);
-				$.getScript(awesome);
-				$( "input[type=checkbox]" ).checkboxradio();
-				$( "select" ).selectmenu();
-			}
-		}
-	} );
+function setToolExpanded(button, expanded) {
+    button.setAttribute('aria-expanded', String(expanded));
+    document.getElementById(button.getAttribute('aria-controls')).hidden = !expanded;
 }
+
+function filterTools() {
+    const query = document.getElementById('tool-filter').value.trim().toLowerCase();
+    const body = document.getElementById('ajax-services-body');
+    let section;
+    let matches = 0;
+    for (const row of body.rows) {
+        if (row.classList.contains('admin-tools-section')) {
+            section = row;
+            section.hidden = true;
+        } else if (row.classList.contains('admin-tool-row')) {
+            const button = row.querySelector('.admin-tool-toggle');
+            row.hidden = ![row.id, button.textContent, button.dataset.name].some(
+                name => name.toLowerCase().includes(query)
+            );
+            const details = document.getElementById(button.getAttribute('aria-controls'));
+            details.hidden = row.hidden || button.getAttribute('aria-expanded') !== 'true';
+            if (!row.hidden) {
+                if (section) section.hidden = false;
+                matches++;
+            }
+        }
+    }
+    document.getElementById('tools-empty').hidden = !body.rows.length || matches > 0;
+}
+
+let toolsRequestId = 0;
 function loadServices() {
-	$.ajax({
-		url: "/admin/tools",
-		success: function (data) {
-			$('#ajax-services-body').html(data);
-			$.getScript(awesome);
-		}
-	} );
+    const body = document.getElementById('ajax-services-body');
+    if (!body) return;
+
+    // Completing a service action can start a newer refresh before this one returns.
+    const requestId = ++toolsRequestId;
+    const status = document.getElementById('tools-status');
+    const refresh = $('#tools-refresh').button({disabled: true});
+    body.setAttribute('aria-busy', 'true');
+    status.classList.remove('tools-error');
+    status.textContent = status.dataset.loading;
+
+    function showError() {
+        if (requestId !== toolsRequestId) return;
+        status.classList.add('tools-error');
+        status.textContent = status.dataset.error;
+    }
+
+    $.ajax({
+        url: "/admin/tools",
+        suppressGlobalError: true,
+        success: function (data) {
+            if (requestId !== toolsRequestId) return;
+            if (!/^\s*<tr\b/i.test(data)) {
+                showError();
+                return;
+            }
+            const expanded = new Set(Array.from(
+                body.querySelectorAll('.admin-tool-toggle[aria-expanded="true"]'),
+                button => button.getAttribute('aria-controls')
+            ));
+            $('#ajax-services-body').html(data);
+            for (const time of body.querySelectorAll('time[datetime]')) {
+                const date = new Date(time.dateTime);
+                if (!Number.isNaN(date.getTime())) {
+                    time.textContent = date.toLocaleString(document.documentElement.lang || undefined);
+                }
+            }
+            for (const button of body.querySelectorAll('.admin-tool-toggle')) {
+                if (expanded.has(button.getAttribute('aria-controls'))) setToolExpanded(button, true);
+            }
+            filterTools();
+            status.textContent = '';
+            renderIcons(body);
+        },
+        error: showError,
+        complete: function () {
+            if (requestId !== toolsRequestId) return;
+            refresh.button('enable');
+            body.setAttribute('aria-busy', 'false');
+        }
+    });
 }
 function checkUpdateRoxy() {
 	$.ajax({
@@ -134,7 +218,7 @@ function confirmAjaxServiceAction(action, service) {
 	$( "#dialog-confirm-services" ).dialog({
 		resizable: false,
 		height: "auto",
-		width: 400,
+		width: Math.min(400, window.innerWidth - 24),
 		modal: true,
 		title: action_word + " " + service+"?",
 		buttons: [{

@@ -6,8 +6,7 @@
 <head>
 	{% include 'include/main_head.html' %}
 	<title>{{ lang.words.login2|title }} · Roxy-WI</title>
-	<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css') }}">
-	{% if passkey_sign_in_available %}<link rel="stylesheet" href="{{ url_for('static', filename='css/passkeys.css') }}">{% endif %}
+	<link rel="stylesheet" href="{{ url_for('static', filename='css/login.css', v='10.2-1') }}">
 </head>
 <body class="login-page">
 <main id="login-form">

@@ -1,5 +1,5 @@
+import json
 import os
-from typing import Union
 
 from peewee import IntegrityError
 from flask import render_template, make_response
@@ -10,22 +10,21 @@ import app.modules.db.service as service_sql
 import app.modules.roxywi.common as roxywi_common
 import app.modules.tools.alerting as alerting
 from app.modules.db.common import not_unique_error
+from app.modules.roxywi.exception import RoxywiPermissionError, RoxywiValidationError
 
 
-def create_user(new_user: str, email: str, password: str, role: int, enabled: int, group: int) -> Union[int, tuple]:
+def create_user(new_user: str, email: str, password: str | None, role: int, enabled: int, group: int,
+                *, ldap_login: str | None = None) -> int:
+    """Create a local or verified directory account with its first role."""
+    if ldap_login:
+        verify_ldap_user(ldap_login, new_user, email)
     try:
-        user_id = user_sql.add_user(new_user, email, password, role, enabled, group)
-        roxywi_common.logging('Roxy-WI server', f'a new user {new_user} has been created')
+        user_id = user_sql.add_user(new_user, email, password, role, enabled, group, ldap_user=bool(ldap_login))
     except IntegrityError as e:
         not_unique_error(e)
-    except Exception as e:
-        raise e
+    roxywi_common.logging('Roxy-WI server', f'a new user {new_user} has been created')
     try:
-        user_sql.update_user_role(user_id, group, role)
-    except Exception as e:
-        raise e
-    try:
-        if password == 'aduser':
+        if ldap_login:
             password = 'your domain password'
         message = f"A user has been created for you on Roxy-WI portal!\n\n" \
                   f"Now you can login to https://{os.environ.get('HTTP_HOST', '')}\n\n" \
@@ -116,6 +115,16 @@ def save_user_group_and_role(groups_and_roles: dict, user_params: dict):
             return resp
 
 
+def verify_ldap_user(login: str, username: str, email: str) -> None:
+    """Check the submitted identity against the directory again at creation time."""
+    if sql.get_setting('ldap_enable') != 1:
+        raise RoxywiPermissionError('LDAP is disabled')
+    address, domain = json.loads(get_ldap_email(login))
+    expected = login if '@' in login else f'{login}@{domain}'
+    if not address or username != expected or email != address:
+        raise RoxywiValidationError('LDAP user details have changed')
+
+
 def get_ldap_email(username) -> str:
     import ldap
     import ldap.filter
@@ -148,7 +157,7 @@ def get_ldap_email(username) -> str:
 
         results = [entry for dn, entry in result if isinstance(entry, dict)]
         try:
-            return f'["{results[0][ldap_search_field][0].decode("utf-8")}","{domain}"]'
+            return json.dumps([results[0][ldap_search_field][0].decode('utf-8'), domain])
         except Exception:
             raise Exception('user not found')
     except Exception as e:

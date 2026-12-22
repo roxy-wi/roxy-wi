@@ -1,7 +1,6 @@
-from flask import render_template
+from flask import g, render_template
 
 import app.modules.db.sql as sql
-import app.modules.db.cred as cred_sql
 import app.modules.db.backup as backup_sql
 import app.modules.db.server as server_sql
 import app.modules.db.service as service_sql
@@ -9,10 +8,41 @@ import app.modules.server.ssh as ssh_mod
 import app.modules.roxywi.common as roxywi_common
 import app.modules.service.installation as installation_mod
 from app.modules.db.db_model import InstallationTasks
-from app.modules.subscription.access import GIT_BACKUP, require_feature
-from app.modules.roxywi.class_models import BackupRequest, IdResponse, IdDataResponse, S3BackupRequest, GitBackupRequest
+from app.modules.subscription.access import GIT_BACKUP, is_feature_available, require_feature
+from app.modules.roxywi.class_models import (
+    BackupRequest, EscapedString, GitBackupRequest, IdDataResponse, IdResponse, S3BackupRequest,
+)
 from app.modules.roxywi.exception import RoxywiConflictError
 from app.modules.service import backup_scheduler
+
+
+def backup_form_options(group_id: int) -> dict:
+    """Use the active group's servers and SSH keys for both the list and the dialogs."""
+    servers = roxywi_common.get_dick_permit(virt=1, disable=0, only_group=1)
+    subscription = roxywi_common.return_user_subscription()
+    return {
+        'git_available': is_feature_available(GIT_BACKUP, subscription),
+        # Creation uses /server/backup. PUT and DELETE go through the API plan check.
+        'api_available': subscription['user_status'] != 0 and subscription['user_plan'] != 'user',
+        'servers': {row[0]: EscapedString.display_value(row[1]) for row in servers},
+        'display_value': EscapedString.display_value,
+        'credentials': {
+            row['id']: row['name'] for row in ssh_mod.admin_credentials(group_id) if row['key_enabled']
+        },
+        'services': {
+            row.service_id: row.service for row in service_sql.select_services() if row.service_id in (1, 2, 3, 4)
+        },
+    }
+
+
+def _render_backup_row(kind: str, backup_id: int) -> str:
+    job = backup_sql.get_backup(backup_id, kind)
+    if kind != 'git':
+        job.schedule_state = backup_scheduler.schedule_state(kind, backup_id)
+    return render_template(
+        'ajax/new_backup.html', kind=kind, jobs=[job], can_manage=True,
+        lang=g.user_params['lang'], **backup_form_options(g.user_params['group_id']),
+    )
 
 
 def _schedule_receipt(kind, server_id, action):
@@ -86,13 +116,7 @@ def create_backup(json_data: BackupRequest, is_api: bool) -> tuple:
     if is_api:
         response = IdResponse(id=last_id).model_dump(mode='json')
     else:
-        data = render_template(
-            'ajax/new_backup.html',
-            backups=backup_sql.select_backups(backup_id=last_id),
-            sshs=cred_sql.select_ssh(),
-            servers=roxywi_common.get_dick_permit(virt=1, disable=0, only_group=1),
-            lang=roxywi_common.get_user_lang_for_flask(),
-        )
+        data = _render_backup_row('fs', last_id)
         response = IdDataResponse(data=data, id=last_id).model_dump(mode='json')
     response.update({'status': 'accepted', 'tasks_ids': [task_id]})
     return response, 202
@@ -136,12 +160,7 @@ def create_s3_backup(data: S3BackupRequest, is_api: bool) -> tuple:
     if is_api:
         response = IdResponse(id=last_id).model_dump(mode='json')
     else:
-        temp = render_template(
-            'ajax/new_s3_backup.html',
-            backups=backup_sql.select_s3_backups(backup_id=last_id),
-            server_name=server_sql.get_server(data.server_id).hostname,
-            lang=roxywi_common.get_user_lang_for_flask(),
-        )
+        temp = _render_backup_row('s3', last_id)
         response = IdDataResponse(id=last_id, data=temp).model_dump(mode='json')
     response.update({'status': 'accepted', 'tasks_ids': [task_id]})
     return response, 202
@@ -189,16 +208,7 @@ def create_git_backup(data: GitBackupRequest, is_api: bool) -> tuple:
     if is_api:
         response = IdResponse(id=last_id).model_dump(mode='json')
     else:
-        kwargs = {
-            "gits": backup_sql.select_gits(server_id=data.server_id, service_id=data.service_id),
-            "sshs": cred_sql.select_ssh(),
-            "servers": roxywi_common.get_dick_permit(),
-            "services": service_sql.select_services(),
-            "new_add": 1,
-            "lang": roxywi_common.get_user_lang_for_flask()
-        }
-
-        temp = render_template('ajax/new_git.html', **kwargs)
+        temp = _render_backup_row('git', last_id)
         response = IdDataResponse(id=last_id, data=temp).model_dump(mode='json')
     response.update({'status': 'accepted', 'tasks_ids': [task_id]})
     return response, 202

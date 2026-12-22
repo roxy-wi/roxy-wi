@@ -85,26 +85,22 @@ if (scenario === 'server') {
     requests.at(-1).success({id: 7, data: ''});
     assert.strictEqual($('dialog').data('sshRequestPending'), undefined);
     assert.strictEqual($('dialog').nodes[0].props.inert, false);
-    check('select:regex(id, git-server)', 7);
-    for (const name of ['backup-server', 'haproxy_exp_addserv', 'nginx_exp_addserv', 'apache_exp_addserv',
+    for (const name of ['haproxy_exp_addserv', 'nginx_exp_addserv', 'apache_exp_addserv',
                         'node_exp_addserv', 'geoipserv', 'haproxyaddserv', 'nginxaddserv', 'apacheaddserv']) {
         check('select:regex(id, ' + name + ')', '192.0.2.10');
     }
 } else if (scenario.startsWith('credentials')) {
     load('admin/ssh.js');
-    if (scenario === 'credentials_create') {
-        $('#new-ssh-add').val(label); $('#ssh_user').val('test'); $('#new-sshgroup').val('1');
-        context.addCreds('dialog');
-    } else {
-        $('#ssh_name-7').val(label); $('#sshgroup-7').val('1');
-        $('select:regex(id, credentials)').append($('<option>').val(7).text('previous'));
-        $('select:regex(id, ssh-key-name)').append($('<option>').val(label).text('previous'));
-        context.updateSSH(7);
+    const fields = {name: label, group_id: 1, shared: 0, key_enabled: 1};
+    if (scenario === 'credentials_update') {
+        $('#credentials').append($('<option>').val(7).text('previous'));
     }
-    assert.strictEqual(JSON.parse(requests.at(-1).data).name, label);
-    requests.at(-1).success({id: 7, data: ''});
-    check('select:regex(id, credentials)', 7);
-    check('select:regex(id, ssh-key-name)', scenario === 'credentials_create' ? 7 : label);
+    context.syncCredentialOptions(7, fields);
+    const option = check('#credentials', 7);
+    assert.strictEqual(option.attrs['data-group'], '1');
+    assert.strictEqual(option.attrs['data-shared'], '0');
+    context.syncCredentialOptions(7, null);
+    assert.strictEqual($('#credentials').nodes[0].children.length, 0);
 } else {
     load('ha.js');
     context.clearClusterDialog = () => {};

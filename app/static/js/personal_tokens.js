@@ -43,7 +43,7 @@ $(function () {
 
     function tokenRow(token) {
         const row = rowTemplate.content.firstElementChild.cloneNode(true);
-        for (const cell of row.cells) cell.dataset.label = headings[cell.cellIndex].textContent;
+        for (const cell of row.querySelectorAll('td[data-label]')) cell.dataset.label = headings[cell.cellIndex].textContent;
         row.querySelector('.token-name span').textContent = token.name;
         row.querySelector('.token-group').textContent = groups[token.group_id] || '#' + token.group_id;
         const scopes = row.querySelector('.token-scopes');
@@ -79,7 +79,6 @@ $(function () {
             if (!data.tokens.length) {
                 const cell = body.insertRow().insertCell();
                 cell.colSpan = headings.length;
-                cell.className = 'token-empty';
                 cell.textContent = t.empty;
             }
             if (window.FontAwesome) window.FontAwesome.dom.i2svg({node: body});

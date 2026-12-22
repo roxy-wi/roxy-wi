@@ -163,14 +163,11 @@
                 }
                 const result = await ceremony.run(name);
                 if (result?.reconciled) {
-                    const signedIn = await window.roxywiRefreshRecoveryCount();
+                    const signedIn = await window.roxywiRefreshRecoveryCount({retry: true});
                     failed({code: signedIn ? 'passkey_added' : 'passkey_saved_sign_in'});
                     step.find('button').remove();
                     if (result.recoveryCodesIssued) {
-                        // The normal login page may redirect on reload. Preserve the
-                        // reminder on the authenticated settings page, not the login DOM.
-                        if (signedIn) location.replace('/security/passkeys' + recoveryNoticeFragment);
-                        else showRecoveryNotice(step[0], false);
+                        rememberRecoveryNotice(step[0], signedIn);
                     }
                 } else if (result) complete(result);
             } catch (error) {
@@ -182,9 +179,34 @@
         return ceremony.clear;
     };
     const recoveryNoticeFragment = '#recovery-codes-not-shown';
+    const recoveryNoticeKey = 'passkey-recovery-pending';
+    function rememberRecoveryNotice(container, signedIn) {
+        // Only a UI flag lives in this tab. The URL can outlive a successful regeneration.
+        sessionStorage.setItem(recoveryNoticeKey, '1');
+        if (signedIn && !document.getElementById('passkey-add')) {
+            location.replace('/security/passkeys' + recoveryNoticeFragment);
+            return;
+        }
+        history.replaceState(history.state, '', recoveryNoticeFragment);
+        showRecoveryNotice(container, signedIn);
+    }
+    function restoreRecoveryNotice() {
+        if (location.hash !== recoveryNoticeFragment) return;
+        if (!sessionStorage.getItem(recoveryNoticeKey)) {
+            history.replaceState(history.state, '', location.pathname + location.search);
+            document.getElementById('passkey-recovery-notice')?.remove();
+            return;
+        }
+        const panel = document.querySelector('.passkeys-panel');
+        const container = panel || document.querySelector('.login-auth-column');
+        if (container && !document.getElementById('passkey-recovery-notice'))
+            showRecoveryNotice(container, Boolean(panel));
+    }
+    window.addEventListener('pageshow', restoreRecoveryNotice);
     function showRecoveryNotice(container, signedIn) {
         const warning = document.createElement('p');
         warning.id = 'passkey-recovery-notice';
+        warning.className = 'settings-feedback';
         warning.setAttribute('role', 'status');
         warning.textContent = t('passkey_recovery_not_shown') + ' ';
         const link = document.createElement('a');
@@ -192,15 +214,20 @@
         link.href = signedIn ? '/security#regenerate-recovery' : '/login?next=/security';
         link.textContent = t(signedIn ? 'account_security' : 'restart');
         warning.append(link);
-        container.append(warning);
+        const status = container.querySelector('#passkey-status');
+        if (status) status.after(warning);
+        else container.append(warning);
     }
     function show(message) {
         const element = document.getElementById('passkey-status');
         if (element) element.textContent = message;
     }
+    function errorMessage(error) {
+        return error?.name === 'NotAllowedError' ? t('passkey_cancelled') : message(error, 'request_failed');
+    }
     function feedback(error) {
         if (error?.code === 'auth_cancelled') return;
-        show(error?.name === 'NotAllowedError' || error?.code === 'passkey_cancelled' ? t('passkey_cancelled') : message(error, 'request_failed'));
+        show(errorMessage(error));
     }
     document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('passkey-login')?.addEventListener('click', async event => {
@@ -214,13 +241,35 @@
             finally { button.disabled = false; }
         });
         const addButton = document.getElementById('passkey-add');
+        document.querySelectorAll('[data-passkey-time]').forEach(cell => {
+            if (cell.dataset.passkeyTime)
+                cell.textContent = new Date(Number(cell.dataset.passkeyTime) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+        });
         const refreshRecovery = window.roxywiRefreshRecoveryCount;
         async function precheck(purpose, action = {}) {
             await post('/management/check', {purpose, ...action});
             return action;
         }
         if (addButton && !addButton.disabled) {
-            const input = document.getElementById('passkey-name');
+            const form = document.getElementById('passkey-editor').content.firstElementChild;
+            const input = form.querySelector('#passkey-name');
+            const errorText = form.querySelector('#passkey-error');
+            const editor = $(form).appendTo(document.body).dialog({
+                autoOpen: false, modal: true, resizable: false, draggable: false,
+                title: t('passkey_add'), width: Math.min(440, window.innerWidth - 24),
+                classes: {'ui-dialog': 'rw-dialog-responsive security-confirm-dialog'},
+                buttons: [
+                    {id: 'passkey-submit', class: 'rw-button rw-button-primary',
+                        text: t('passkey_add'), click: () => form.requestSubmit()},
+                    {text: t('cancel'), click: () => editor.dialog('close')}
+                ],
+                close() {
+                    errorText.textContent = '';
+                    if (!addButton.disabled && !input.readOnly) form.reset();
+                }
+            });
+            addButton.addEventListener('click', () => editor.dialog('open'));
+            input.addEventListener('input', () => {errorText.textContent = '';});
             let activeOperation, issued;
             const begin = window.roxywiRetrySensitiveAction('passkeys.register', async proof => {
                 await refreshRecovery();
@@ -234,22 +283,27 @@
                 await begin();
                 return issued;
             }, '/register/finish', pending => {input.readOnly = pending;});
-            addButton.addEventListener('click', async () => {
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (addButton.disabled) return;
+                const name = input.value.trim();
+                if (!validName(name)) {
+                    errorText.textContent = t('passkey_invalid_name');
+                    input.focus();
+                    return;
+                }
                 addButton.disabled = true;
+                editor.dialog('close');
                 show('');
                 try {
-                    const name = input.value.trim();
-                    if (!validName(name)) {show(t('passkey_invalid_name')); return;}
                     const result = await ceremony.run(name);
                     if (!result) return;
                     if (result.reconciled) {
-                        const signedIn = await refreshRecovery();
+                        const signedIn = await refreshRecovery({retry: true});
                         if (result.recoveryCodesIssued) {
                             addButton.hidden = true;
                             input.readOnly = true;
-                            show(t('passkey_added'));
-                            showRecoveryNotice(document.querySelector('.passkeys-panel'), signedIn);
-                            if (signedIn) history.replaceState(null, '', recoveryNoticeFragment);
+                            rememberRecoveryNotice(document.querySelector('.passkeys-panel'), signedIn);
                         } else if (signedIn) {
                             location.reload();
                         } else {
@@ -262,27 +316,27 @@
                             document.getElementById('passkey-status').after(signIn);
                         }
                     } else if (result.recovery_codes?.length) {
-                        document.getElementById('passkey-recovery').hidden = false;
+                        const recovery = document.getElementById('passkey-recovery');
+                        recovery.hidden = false;
                         document.getElementById('passkey-recovery-codes').textContent = result.recovery_codes.join('\n');
                         $('#recovery-count').text(countCodes(result.recovery_codes.length));
+                        $('#recovery-help, #passkey-security-link').prop('hidden', true);
                         show(t('passkey_added'));
                         addButton.hidden = true;
+                        recovery.focus();
                     } else location.reload();
                 } catch (error) {
                     await refreshRecovery();
-                    feedback(error);
+                    if (error?.code !== 'auth_cancelled') {
+                        errorText.textContent = errorMessage(error);
+                        editor.dialog('open');
+                    }
                 } finally {
                     addButton.disabled = false;
                 }
             });
         }
-        if (addButton) {
-            void refreshRecovery();
-            // The fragment preserves only a UI reminder, never credentials,
-            // account identity, or authorization. It is not sent to the server.
-            if (location.hash === recoveryNoticeFragment)
-                showRecoveryNotice(document.querySelector('.passkeys-panel'), true);
-        }
+        if (addButton) void refreshRecovery();
         document.querySelectorAll('[data-passkey-remove]').forEach(button => {
             if (button.disabled) return;
             const target = {credential_hash: button.dataset.passkeyRemove};

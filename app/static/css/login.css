@@ -100,6 +100,14 @@
 	display: none;
 }
 
+#passkey-login {
+	margin-top: 15px;
+}
+
+#passkey-status {
+	min-height: 26px;
+}
+
 #login-form .rw-button {
 	width: 100%;
 	min-height: 46px;

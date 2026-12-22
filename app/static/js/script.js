@@ -35,9 +35,6 @@ function escapeHtml(unsafe) {
 }
 var wait_mess_word = translate_div.attr('data-wait_mess');
 var wait_mess = '<div class="alert alert-warning">'+wait_mess_word+'</div>'
-function show_current_page(id) {
-	activateNavigationLink(id.find('a').first().get(0));
-}
 
 function activateNavigationLink(link) {
 	if (!link) {
@@ -593,7 +590,7 @@ $( function() {
 		},
 		show: {"delay": 1000}
 	});
-	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button').button();
+	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button, .settings-toggle').button();
 	$( "input[type=checkbox]" ).not('#user-settings-form input, #personal-token-form input, #log-viewer-form input, .config-viewer input, #haproxy-stats input').checkboxradio();
 	$( ".controlgroup" ).controlgroup();
 	initializeAppNavigation();
@@ -708,7 +705,7 @@ $( function() {
 	$('.copyToClipboard').hover(function (){
 		$.getScript(overview);
 	});
-	$('.copyToClipboard').click(function () {
+	$(document).on('click', '.copyToClipboard', function () {
         let str = $(this).attr('data-copy');
         const el = document.createElement('textarea');
         el.value = str;
@@ -779,15 +776,6 @@ async function showLoginError(message) {
 	controls.prop('disabled', false);
 	$('#ban_10').prop('hidden', true);
 }
-// function replace_text(id_textarea, text_var) {
-// 	var str = $(id_textarea).val();
-// 	var len = str.length;
-// 	var len_var = text_var.length;
-// 	var beg = str.indexOf(text_var);
-// 	var end = beg + len_var
-// 	var text_val = str.substring(0, beg) + str.substring(end, len);
-// 	$(id_textarea).text(text_val);
-// }
 
 function initializeHistory() {
     if (!localStorage.getItem('history')) {
@@ -853,8 +841,6 @@ function updateTips( t ) {
 function clearTips() {
 	let tips = $( ".validateTips" );
 	tips.html('Fields marked "<span class="need-field">*</span>" are required').removeClass( "alert-warning" );
-	let allFields = $( [] ).add( $('#new-server-add') ).add( $('#new-ip') ).add( $('#new-port')).add( $('#new-username') ).add( $('#new-password') )
-	allFields.removeClass( "ui-state-error" );
 }
 function checkLength( o, n, min ) {
 	if ( o.val().length < min ) {
@@ -1188,9 +1174,6 @@ function show_pretty_ansible_error(data) {
 		return data;
 	}
 }
-function openTab(tabId) {
-	$( "#tabs" ).tabs( "option", "active", tabId );
-}
 function showPassword(input, toggleButton) {
 	let x = document.getElementById(input);
 	if (!x) {
@@ -1211,31 +1194,21 @@ function removeData() {
         chart.destroy();
     }
 }
+// Font Awesome's mutation observer is disabled. Render icons in new markup only.
+function renderIcons(node) {
+	if (node && window.FontAwesome?.dom) window.FontAwesome.dom.i2svg({node});
+}
 function common_ajax_action_after_success(dialog_id, new_group, ajax_append_id, data) {
 	toastr.clear();
-	$("#"+ajax_append_id).append(data);
+	const target = $("#"+ajax_append_id);
+	target.append(data);
 	$( "."+new_group ).addClass( "update", 1000);
-	$.getScript(awesome);
+	renderIcons(target[0]);
 	clearTips();
 	$( dialog_id ).dialog("close" );
 	setTimeout(function() {
 		$( "."+new_group ).removeClass( "update" );
 	}, 2500 );
-}
-function getAllGroups() {
-	let groups = '';
-	$.ajax({
-		url: "/server/groups",
-		contentType: "application/json; charset=utf-8",
-		async: false,
-		success: function (data) {
-			groups = data;
-		}
-	});
-	return groups;
-}
-function generateSelect(select_id, option_value, option_name, is_selected='') {
-	$(select_id).append('<option value="' + option_value + '" '+is_selected+'>' + option_name + '</option>');
 }
 function makeid(length) {
    let result           = '';

@@ -4,15 +4,18 @@ from pathlib import Path
 ADMIN_TEMPLATES = (
     'admin.html',
     'include/admin_users.html',
+    'include/admin_add_user.html',
+    'ajax/new_user.html',
+    'ajax/user_services.html',
     'include/admin_servers.html',
     'include/admin_ssh.html',
     'include/admin_backup.html',
+    'include/add_backup.html',
+    'include/backup_schedule_status.html',
     'include/admin_oidc.html',
     'include/admin_action_menu.html',
     'ajax/new_ssh.html',
     'ajax/new_backup.html',
-    'ajax/new_s3_backup.html',
-    'ajax/new_git.html',
     'ajax/load_services.html',
 )
 

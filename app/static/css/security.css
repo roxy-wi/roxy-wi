@@ -12,7 +12,8 @@
     color: inherit;
 }
 
-.security-card h3 {
+.security-card h3,
+.settings-list h3 {
     font-size: 16px;
     margin: 0 0 8px;
     background: transparent;
@@ -62,14 +63,14 @@
 }
 
 .security-card label,
-.security-reauth label {
+.security-confirm-dialog label {
     display: block;
     margin: 12px 0 6px;
     padding: 0;
 }
 
 .security-card .form-control,
-.security-reauth input {
+.security-confirm-dialog input {
     display: block;
     width: 100%;
     box-sizing: border-box;
@@ -145,56 +146,8 @@
     color: inherit !important;
 }
 
-#security-policy {
-    margin: 12px 0 18px;
-    box-sizing: border-box;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-}
-
-#security-policy .policy-warning {
-    border-left: 3px solid var(--color-wanring);
-    background: var(--rw-surface-muted);
-    padding: 8px 12px;
-    margin-top: 12px;
-}
-
-.security-policy-fields {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    column-gap: 16px;
-}
-
-.security-policy-fields > div {
-    min-width: 0;
-}
-
-#security-policy .ui-selectmenu-button {
-    width: 100% !important;
-    box-sizing: border-box;
-    min-height: 38px;
-    padding: 8px 10px;
-}
-
-#security-policy .ui-button {
-    min-height: 38px;
-    white-space: normal;
-}
-
-#security-policy #policy-enroll {
-    margin-top: 12px;
-}
-
-#policy-enroll a {
-    color: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}
-
 @media (max-width: 690px) {
-    .security-row,
-    .security-policy-fields {
+    .security-row {
         flex-direction: column;
         align-items: stretch;
     }
@@ -217,7 +170,7 @@
     }
 
     .security-card .form-control,
-    .security-reauth input {
+    .security-confirm-dialog input {
         min-height: 44px;
         font-size: 16px;
     }
@@ -226,10 +179,6 @@
     .security-confirm-dialog .ui-dialog-buttonpane button {
         min-height: 44px;
         white-space: normal;
-    }
-
-    #save-mfa-policy {
-        margin-top: 14px;
     }
 
     .security-confirm-dialog.ui-dialog.rw-dialog-responsive {

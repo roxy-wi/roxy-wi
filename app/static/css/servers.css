@@ -27,11 +27,6 @@
         padding-top: 0.5em !important;
     }
 }
-.group_error {
-    display: none;
-    clear: both;
-    height: 60px;
-}
 .user_group_caption {
     text-align: center;
     font-size: 1.3em;

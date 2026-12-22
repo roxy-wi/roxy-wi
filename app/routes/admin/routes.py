@@ -63,14 +63,17 @@ def admin():
     if g.user_params['role'] == 1:
         users = user_sql.select_users()
         servers = server_sql.select_servers()
-        sshs = ssh_mod.get_creds()
+        sshs = ssh_mod.admin_credentials()
     else:
         users = user_sql.select_users(group=user_group)
         servers = roxywi_common.get_dick_permit(virt=1, disable=0, only_group=1)
-        sshs = ssh_mod.get_creds(group_id=user_group)
+        sshs = ssh_mod.admin_credentials(group_id=user_group)
 
     user_subscription = roxywi_common.return_user_subscription()
     g.oidc_available = is_oidc_available(user_subscription)
+    memberships = {}
+    for membership in user_sql.select_users_roles():
+        memberships.setdefault(membership.user_id, {})[membership.user_group_id] = membership.user_role_id
     kwargs = {
         'lang': g.user_params['lang'],
         'users': users,
@@ -82,8 +85,7 @@ def admin():
         'ldap_enable': sql.get_setting('ldap_enable'),
         'services': service_sql.select_services(),
         'user_subscription': user_subscription,
-        'users_roles': user_sql.select_users_roles(),
-        'user_roles': user_sql.select_user_roles_by_group(user_group),
+        'memberships': memberships,
         'tool_install_options': dict(
             local=tools_common.supports_local_tool_install(), versions=tools_common.tool_container_versions(),
             servers=[dict(id=s.server_id, name=s.hostname, address=s.ip)
@@ -219,6 +221,7 @@ def check_update():
 @get_user_params()
 def get_settings():
     kwargs = {
+        'lang': g.user_params['lang'],
         'settings': sql.get_setting('', all=1, group_id=g.user_params['group_id']),
         'timezones': pytz.all_timezones,
     }

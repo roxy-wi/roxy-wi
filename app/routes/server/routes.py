@@ -7,10 +7,9 @@ from flask_pydantic import validate
 from pydantic import IPvAnyAddress
 
 from app.routes.server import bp
-import app.modules.db.cred as cred_sql
 import app.modules.db.server as server_sql
 import app.modules.db.backup as backup_sql
-import app.modules.db.service as service_sql
+from app.modules.service.backup import backup_form_options
 import app.modules.common.common as common
 import app.modules.roxywi.auth as roxywi_auth
 import app.modules.roxywi.common as roxywi_common
@@ -138,15 +137,14 @@ def show_firewall(server_ip: Union[IPvAnyAddress, DomainName]):
 @get_user_params()
 def load_backup():
     user_group = g.user_params['group_id']
+    options = backup_form_options(user_group)
     kwargs = {
-        'sshs': cred_sql.select_ssh(group=user_group),
-        'servers': roxywi_common.get_dick_permit(virt=1, disable=0, only_group=1),
-        'services': service_sql.select_services(),
+        **options,
+        'can_manage': g.user_params['role'] == 1,
         'backups': backup_sql.select_backups(group_id=user_group),
         's3_backups': backup_sql.select_s3_backups(group_id=user_group),
-        'gits': backup_sql.select_gits(group_id=user_group),
+        'gits': backup_sql.select_gits(group_id=user_group) if options['git_available'] else [],
         'lang': g.user_params['lang'],
         'is_needed_tool': common.is_tool('ansible'),
-        'user_subscription': roxywi_common.return_user_subscription(),
     }
     return render_template('include/admin_backup.html', **kwargs)

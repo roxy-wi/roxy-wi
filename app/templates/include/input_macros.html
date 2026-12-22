@@ -1,3 +1,13 @@
+{% macro settings_heading(section, title, count) -%}
+    <h3>
+        <button type="button" class="settings-toggle plus-after" id="{{ section }}-section-head"
+                aria-expanded="false" aria-controls="{{ section }}-settings">
+            <span>{{ title }}</span>
+            <span class="settings-count">{{ count }}</span>
+        </button>
+    </h3>
+{%- endmacro %}
+
 {% macro input(id, name='', value='', type='text', size='', readonly='', required='', placeholder='', autofocus='', title='', class='form-control', disabled='', style='') -%}
 	{% if name == '' %}
 		{% set name = id %}

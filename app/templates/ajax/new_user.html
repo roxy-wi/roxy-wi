@@ -1,32 +1,72 @@
-{% import 'languages/'+lang|default('en')+'.html' as lang %}
+{% if lang is string %}{% import 'languages/'+lang+'.html' as lang %}{% endif %}
+{% from 'include/admin_action_menu.html' import admin_action_menu %}
+{% set t = lang.admin_users %}
+{% set super_admin = g.user_params.role == 1 %}
+{% set group_names = {} %}
+{% set role_names = {} %}
+{% for group in groups %}{% set _ = group_names.update({group.group_id: group.name}) %}{% endfor %}
+{% for role in roles %}{% set _ = role_names.update({role.role_id: role.name}) %}{% endfor %}
 {% for user in users %}
-	{% include 'include/admin_users.html' %}
-	<script>
-		$( function() {
-			$("#role-{{user.0}}" ).selectmenu({
-				width: 100
-			});
-			$("#usergroup-{{user.0}}" ).selectmenu({
-				width: 100
-			});	
-			$( ".newuser" ).addClass( "update", 1000 );	
-			$( "input[type=submit], button" ).button();
-			$( "input[type=checkbox]" ).checkboxradio();
-			$( "select" ).selectmenu();	
-			$.getScript(awesome);					
-			setTimeout(function() {
-				$( ".newuser" ).removeClass( "update" );
-			}, 2500 );
-		});
-	</script>
+    {% set assigned = memberships.get(user.user_id, {}) %}
+    {% set role_id = assigned.get(g.user_params.group_id|int) %}
+    {% set own = g.user_params.user_id|int == user.user_id %}
+    {% set protected = user.role_id|int == 1 or 1 in assigned.values() %}
+    {% set change_role = not super_admin and role_id and not protected %}
+    {% set editable = super_admin or own or (change_role and assigned|length == 1 and user.group_id|int == g.user_params.group_id|int) %}
+    <tr id="user-{{ user.user_id }}" class="admin-row" data-id="{{ user.user_id }}"
+        data-enabled="{{ user.enabled|int }}" data-ldap="{{ user.ldap_user|int }}">
+        <td>
+            {% if editable %}
+            <button type="button" class="admin-row-title user-login user-edit">{{ user.username }}</button>
+            {% else %}
+            <b class="user-login">{{ user.username }}</b>
+            {% endif %}
+            {% if user.ldap_user %}<span class="user-directory">LDAP</span>{% endif %}
+        </td>
+        <td class="user-email" data-label="{{ lang.words.email|title }}">{{ user.email }}</td>
+        {% if super_admin %}
+        <td class="user-memberships" data-label="{{ t.groups }}">
+            {% for group_id, role in assigned.items() %}
+            <span>{{ group_names.get(group_id, group_id) }} · {{ role_names.get(role, role) }}</span>
+            {% else %}—{% endfor %}
+        </td>
+        {% else %}
+        <td class="user-memberships" data-label="{{ lang.words.role|title }}" data-role="{{ role_id }}">{{ role_names.get(role_id, '—') }}</td>
+        {% endif %}
+        <td data-label="{{ lang.words.status|title }}">
+            <span class="rw-status-badge rw-status-{{ 'running' if user.enabled else 'stale' }}">{{ lang.words.active|title if user.enabled else lang.words.inactive|title }}</span>
+        </td>
+        <td class="admin-actions-cell">
+            {% call admin_action_menu(lang.words.actions|title) %}
+                {% if editable %}
+                <button type="button" class="admin-action-item user-edit">
+                    <span class="fas fa-pen" aria-hidden="true"></span> {{ lang.words.edit|title }}
+                </button>
+                {% endif %}
+                {% if not user.ldap_user and (super_admin or own) %}
+                <button type="button" class="admin-action-item user-password">
+                    <span class="fas fa-key" aria-hidden="true"></span> {{ t.password }}
+                </button>
+                {% endif %}
+                {% if super_admin or change_role %}
+                <button type="button" class="admin-action-item user-roles">
+                    <span class="fas fa-users" aria-hidden="true"></span> {{ t.groups if super_admin else t.role }}
+                </button>
+                {% endif %}
+                {% if editable %}
+                <button type="button" class="admin-action-item user-services">
+                    <span class="fas fa-cogs" aria-hidden="true"></span> {{ lang.admin_servers.services }}
+                </button>
+                {% endif %}
+                <a class="admin-action-item" href="/history/user/{{ user.user_id }}">
+                    <span class="fas fa-history" aria-hidden="true"></span> {{ lang.words.history|title }}
+                </a>
+                {% if editable %}
+                <button type="button" class="admin-action-item admin-action-item-danger user-delete">
+                    <span class="fas fa-trash-alt" aria-hidden="true"></span> {{ lang.words.delete|title }}
+                </button>
+                {% endif %}
+            {% endcall %}
+        </td>
+    </tr>
 {% endfor %}
-<script>
-$( "#ajax-users input" ).change(function() {
-	var id = $(this).attr('id').split('-');
-	updateUser(id[1])
-});
-$( "#ajax-users select" ).on('selectmenuchange',function() {
-	var id = $(this).attr('id').split('-');
-	updateUser(id[1])
-});
-</script>

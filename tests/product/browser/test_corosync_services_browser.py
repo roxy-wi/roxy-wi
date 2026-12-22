@@ -25,7 +25,7 @@ def test_corosync_service_can_be_added_removed_and_saved(logged_in, product_url,
         toggle.scroll_into_view_if_needed()
         page.evaluate('() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         toggle.click()
-        row.get_by_role('button', name='Change Services', exact=True).click()
+        row.get_by_role('button', name='Manage services', exact=True).click()
         dialog = page.locator('.ui-dialog').filter(has=page.locator('#checked_services'))
         expect(dialog).to_be_visible()
         expect(dialog).to_contain_text('Corosync / Pacemaker')

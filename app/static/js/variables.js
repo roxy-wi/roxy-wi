@@ -11,7 +11,6 @@ const upload_and_restart = translate_div.attr('data-upload_and_restart');
 const edit_word = translate_div.attr('data-edit');
 const delete_word = translate_div.attr('data-delete');
 const back_word = translate_div.attr('data-back');
-const nice_service_name = {'keepalived': 'HA Custer', 'haproxy': 'HAProxy', 'nginx': 'NGINX', 'apache': 'Apache'};
 const value_word = translate_div.attr('data-value');
 const name_word = translate_div.attr('data-name');
 
@@ -19,7 +18,6 @@ const name_word = translate_div.attr('data-name');
 const scriptPath = "/static/js"
 const script = `${scriptPath}/script.js`;
 const overview = `${scriptPath}/overview.js`;
-const configShow = `${scriptPath}/configshow.js`;
 const awesome = `${scriptPath}/fontawesome.min.js`;
 const ha = `${scriptPath}/ha.js`;
 const waf = `${scriptPath}/waf.js`

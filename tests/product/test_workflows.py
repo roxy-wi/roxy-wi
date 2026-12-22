@@ -44,6 +44,46 @@ def test_server_deletion_explains_dependencies_and_preserves_them(product_client
     assert type(row).get_by_id(row.get_id())
 
 
+@pytest.mark.parametrize(('section', 'param'), [('ldap', 'ldap_password'), ('main', 'maxmind_key')])
+def test_admin_settings_keep_secrets_out_of_the_form_and_audit_log(product_client, monkeypatch, section, param):
+    from app.modules.db.db_model import Setting
+
+    messages = []
+    monkeypatch.setattr('app.modules.roxywi.common.logging', lambda *args, **kwargs: messages.append(str((args, kwargs))))
+    value = 'synthetic-setting-value'
+    response = product_client.post(f'/admin/settings/{section}', json={'param': param, 'value': value})
+    assert response.status_code == 201
+    assert Setting.get(Setting.param == param, Setting.group_id == 1).value == value
+    assert any(param in message for message in messages)
+    assert all(value not in message for message in messages)
+    form = product_client.get('/admin/settings')
+    assert form.status_code == 200
+    assert f'id="{param}"' in form.text
+    assert value not in form.text
+
+
+def test_ssh_credential_edit_omits_secrets_and_keeps_api_response(product_client):
+    from app.modules.server.ssh import admin_credentials
+
+    fields = {'name': 'ops', 'username': 'tester', 'key_enabled': False, 'group_id': 1}
+    previous = Cred.get_by_id(11).password
+    response = product_client.put('/server/cred/11', json=fields)
+    assert response.status_code == 201
+    assert response.json['id'] == 11
+    assert 'ssh-table-11' in response.json['data']
+    assert Cred.get_by_id(11).password == previous
+    assert previous not in response.json['data']
+    assert admin_credentials(group_id=2, cred_id=11) == []
+    assert set(admin_credentials(group_id=1, cred_id=11)[0]) == {
+        'name', 'username', 'group_id', 'id', 'shared', 'key_enabled',
+    }
+
+    response = product_client.put('/api/server/cred/11', json={**fields, 'password': ''})
+    assert response.status_code == 201
+    assert response.json == {'status': 'Ok'}
+    assert Cred.get_by_id(11).password == ''
+
+
 @pytest.mark.parametrize('reference', ['server', 'backup', 'git'])
 def test_credentials_in_use_cannot_be_deleted(product_client, product, reference):
     if reference != 'server':

@@ -25,16 +25,55 @@ def passkey_browser(page, product_url, app, monkeypatch):
     session.send('WebAuthn.removeVirtualAuthenticator', {'authenticatorId': authenticator['authenticatorId']})
 
 
+def start_registration(page, name):
+    """Name a key in the settings dialog and start verification."""
+    page.locator('#passkey-add').click()
+    page.locator('#passkey-name').fill(name)
+    page.locator('#passkey-submit').click()
+
+
+@pytest.mark.parametrize('width', [320, 1366])
+def test_passkey_name_dialog_validation_and_cancel(passkey_browser, width):
+    page, url, _, _ = passkey_browser
+    page.set_viewport_size({'width': width, 'height': 800})
+    page.goto(url + '/security/passkeys')
+    add = page.locator('#passkey-add')
+    name = page.get_by_label('Passkey name', exact=True)
+    editor = page.get_by_role('dialog', name='Add passkey', exact=True)
+    expect(page.locator('.passkeys-table td[colspan]')).to_be_visible()
+    expect(name).to_be_hidden()
+    add.click()
+    expect(editor).to_be_visible()
+    expect(name).to_be_focused()
+    expect(editor).to_be_in_viewport(ratio=1)
+    name.fill('   ')
+    name.press('Enter')
+    expect(editor.get_by_role('alert')).not_to_be_empty()
+    expect(page.locator('.security-reauth')).to_have_count(0)
+    name.fill('Unused name')
+    editor.get_by_role('button', name='Cancel', exact=True).click()
+    expect(editor).to_be_hidden()
+    expect(add).to_be_focused()
+    add.click()
+    expect(name).to_have_value('')
+    name.fill('Phone')
+    name.press('Enter')
+    expect(editor).to_be_hidden()
+    expect(page.locator('#reauth-password')).to_be_visible()
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    expect(add).to_be_enabled()
+    expect(page.locator('.passkeys-table td[colspan]')).to_be_visible()
+
+
 def add_passkey(page, url, name='Work laptop'):
     page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill(name)
-    page.locator('#passkey-add').click()
+    start_registration(page, name)
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.get_by_role('button', name='Verify', exact=True).click()
     try:
         expect(page.locator('#passkey-recovery')).to_be_visible()
     except AssertionError:
-        raise AssertionError('Passkey browser error: ' + page.locator('#passkey-status').inner_text()) from None
+        raise AssertionError('Passkey browser error: ' + page.locator('#passkey-error').inner_text()) from None
     expect(page.locator('#passkey-recovery-codes')).not_to_be_empty()
     page.get_by_role('link', name='I saved my codes').click()
     expect(page.locator('.passkeys-table')).to_contain_text(name)
@@ -108,9 +147,10 @@ def test_cancelled_prompt_allows_retry_or_recovery_on_same_screen(passkey_browse
     page, url, _, _ = passkey_browser
     page.context.add_cookies([{'name': 'lang', 'value': 'ru', 'url': url}])
     page.goto(url + '/security/passkeys')
-    expect(page.get_by_role('heading', name='Ключи доступа локальной учётной записи')).to_be_visible()
+    expect(page.get_by_role('heading', name='Ключи доступа', exact=True)).to_be_visible()
+    page.locator('#passkey-add').click()
     page.get_by_label('Название ключа доступа').fill('Рабочий ноутбук')
-    page.get_by_role('button', name='Добавить ключ доступа').click()
+    page.get_by_role('dialog').get_by_role('button', name='Добавить ключ доступа').click()
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.get_by_role('button', name='Проверить', exact=True).click()
     expect(page.locator('#passkey-recovery')).to_be_visible()
@@ -154,8 +194,7 @@ def test_browser_can_retry_last_recovery_code_action_after_audit_failure(
     from app.modules.authentication import security
     page, url, session, authenticator_id = passkey_browser
     page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('First device')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'First device')
     dialog = page.locator('.security-reauth')
     dialog.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.get_by_role('button', name='Verify', exact=True).click()
@@ -167,9 +206,10 @@ def test_browser_can_retry_last_recovery_code_action_after_audit_failure(
     if flow == 'register':
         # The second locally simulated device doesn't have the original key.
         session.send('WebAuthn.clearCredentials', {'authenticatorId': authenticator_id})
+        page.locator('#passkey-add').click()
         page.locator('#passkey-name').fill('Second device')
-        action = page.locator('#passkey-add')
-        status = page.locator('#passkey-status')
+        action = page.locator('#passkey-submit')
+        status = page.locator('#passkey-error')
         path = '/security/passkeys/register/options'
     elif flow == 'remove':
         action = page.get_by_role('button', name='Remove', exact=True)
@@ -267,13 +307,16 @@ def test_required_setup_can_continue(passkey_browser, audit_on, monkeypatch, nex
     expect(page).to_have_url(url + '/security/passkeys')
 
 
-def test_cancelled_replacement_keeps_authorized_ceremony(passkey_browser, product):
+def prepare_replacement(passkey_browser, product):
+    """Leave one recovery code and no credentials on the test device."""
     from app.modules.authentication import security
 
     page, url, cdp, authenticator = passkey_browser
+    # Enable interception before navigation. Switching it on mid-load can stall
+    # Chromium's pending requests when leaving the recovery codes screen.
+    page.route('**/*', lambda route: route.fallback())
     page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('Original key')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'Original key')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.get_by_role('button', name='Verify', exact=True).click()
     expect(page.locator('#passkey-recovery-codes')).not_to_be_empty()
@@ -282,16 +325,23 @@ def test_cancelled_replacement_keeps_authorized_ceremony(passkey_browser, produc
         assert security.verify_recovery(product.admin, code)
     page.get_by_role('link', name='I saved my codes', exact=True).click()
     cdp.send('WebAuthn.clearCredentials', {'authenticatorId': authenticator})
+    expect(page.locator('.passkeys-table')).to_contain_text('Original key')
+    expect(page.locator('#recovery-count')).to_have_text('1 unused recovery codes')
+    return codes[-1]
+
+
+def test_cancelled_replacement_keeps_authorized_ceremony(passkey_browser, product):
+    page, _, _, _ = passkey_browser
+    last_code = prepare_replacement(passkey_browser, product)
 
     cancel_next_creation(page)
-    page.locator('#passkey-name').fill('Replacement key')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'Replacement key')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.locator('#reauth-code').fill(codes[-1])
+    page.locator('#reauth-code').fill(last_code)
     page.get_by_role('button', name='Verify', exact=True).click()
-    expect(page.locator('#passkey-status')).not_to_be_empty()
+    expect(page.locator('#passkey-error')).not_to_be_empty()
     expect(page.locator('#recovery-count')).to_have_text('0 unused recovery codes')
-    page.locator('#passkey-add').click()
+    page.locator('#passkey-submit').click()
     expect(page.locator('.passkeys-table')).to_contain_text('Replacement key')
     expect(page.locator('.security-reauth')).to_have_count(0)
 
@@ -308,21 +358,10 @@ def test_remove_disabled_when_passkeys_are_unavailable(passkey_browser, app, mon
 
 @pytest.mark.parametrize('point', ['after_verify', 'temporary_device', 'before_options', 'after_options', 'before_finish', 'after_finish'])
 def test_browser_completes_same_recovery_after_interruption(passkey_browser, product, point):
-    from app.modules.authentication import security
     from app.modules.db.db_model import PasskeyCredential
 
     page, url, cdp, authenticator = passkey_browser
-    page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('Original key')
-    page.locator('#passkey-add').click()
-    page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.get_by_role('button', name='Verify', exact=True).click()
-    expect(page.locator('#passkey-recovery-codes')).not_to_be_empty()
-    codes = page.locator('#passkey-recovery-codes').inner_text().splitlines()
-    for code in codes[:-1]:
-        assert security.verify_recovery(product.admin, code)
-    page.get_by_role('link', name='I saved my codes', exact=True).click()
-    cdp.send('WebAuthn.clearCredentials', {'authenticatorId': authenticator})
+    last_code = prepare_replacement(passkey_browser, product)
     endpoint = url + ('/auth/reauthenticate' if point == 'after_verify' else
                       '/security/passkeys/register/' + point.split('_')[-1])
 
@@ -342,17 +381,16 @@ def test_browser_completes_same_recovery_after_interruption(passkey_browser, pro
         }""")
     else:
         page.route(endpoint, disconnect, times=1)
-    page.locator('#passkey-name').fill('Replacement')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'Replacement')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.locator('#reauth-code').fill(codes[-1])
+    page.locator('#reauth-code').fill(last_code)
     page.get_by_role('button', name='Verify', exact=True).click()
     if point not in ('after_verify', 'after_finish'):
-        expect(page.locator('#passkey-status')).not_to_be_empty()
+        expect(page.locator('#passkey-error')).not_to_be_empty()
         expect(page.locator('#recovery-count')).to_have_text('0 unused recovery codes')
         if point == 'before_finish':
             expect(page.locator('#passkey-name')).not_to_be_editable()
-        page.locator('#passkey-add').click()
+        page.locator('#passkey-submit').click()
     if point == 'after_finish':
         # The response headers may or may not have reached the browser. The
         # authoritative receipt must distinguish either case from a failed save.
@@ -368,8 +406,7 @@ def test_browser_completes_same_recovery_after_interruption(passkey_browser, pro
 def test_verification_dialog_keeps_inflight_approval(passkey_browser):
     page, url, _, _ = passkey_browser
     page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('Laptop')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'Laptop')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.evaluate("""() => {
         const original = window.jQuery.ajax;
@@ -445,20 +482,10 @@ def test_passkey_cap_is_explained_before_verification(passkey_browser):
 
 @pytest.mark.parametrize('point,status', [('before', 502), ('after', 500), ('after', 502), ('after', 504)])
 def test_approved_replacement_survives_gateway_failure(passkey_browser, product, point, status):
-    from app.modules.authentication import security
     from app.modules.db.db_model import PasskeyCredential
+
     page, url, cdp, authenticator = passkey_browser
-    page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('Original key')
-    page.locator('#passkey-add').click()
-    page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.get_by_role('button', name='Verify', exact=True).click()
-    expect(page.locator('#passkey-recovery-codes')).not_to_be_empty()
-    codes = page.locator('#passkey-recovery-codes').inner_text().splitlines()
-    for code in codes[:-1]:
-        assert security.verify_recovery(product.admin, code)
-    page.get_by_role('link', name='I saved my codes', exact=True).click()
-    cdp.send('WebAuthn.clearCredentials', {'authenticatorId': authenticator})
+    last_code = prepare_replacement(passkey_browser, product)
 
     def fault(route):
         if point == 'after':
@@ -466,15 +493,14 @@ def test_approved_replacement_survives_gateway_failure(passkey_browser, product,
         route.fulfill(status=status, body='Temporary gateway failure')
 
     page.route(url + '/security/passkeys/register/options', fault, times=1)
-    page.locator('#passkey-name').fill('Replacement')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'Replacement')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.locator('#reauth-code').fill(codes[-1])
+    page.locator('#reauth-code').fill(last_code)
     page.get_by_role('button', name='Verify', exact=True).click()
-    expect(page.locator('#passkey-status')).not_to_be_empty()
+    expect(page.locator('#passkey-error')).not_to_be_empty()
     assert page.request.get(url + '/auth/security').json()['recovery_remaining'] == 0
     expect(page.locator('#recovery-count')).to_have_text('0 unused recovery codes')
-    page.locator('#passkey-add').click()
+    page.locator('#passkey-submit').click()
     expect(page.locator('.passkeys-table')).to_contain_text('Replacement')
     expect(page.locator('.security-reauth')).to_have_count(0)
     assert PasskeyCredential.select().count() == 2
@@ -525,24 +551,11 @@ def test_browser_recovers_committed_totp_start_after_lost_reply(passkey_browser,
 
 @pytest.mark.parametrize('count_available', [True, False])
 def test_uncertain_verification_refreshes_or_clears_recovery_count(passkey_browser, product, count_available):
-    from app.modules.authentication import security
-    page, url, cdp, authenticator = passkey_browser
-    page.goto(url + '/security/passkeys')
-    page.locator('#passkey-name').fill('Original key')
-    page.locator('#passkey-add').click()
+    page, url, _, _ = passkey_browser
+    last_code = prepare_replacement(passkey_browser, product)
+    start_registration(page, 'Replacement')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.get_by_role('button', name='Verify', exact=True).click()
-    expect(page.locator('#passkey-recovery-codes')).not_to_be_empty()
-    codes = page.locator('#passkey-recovery-codes').inner_text().splitlines()
-    for code in codes[:-1]:
-        assert security.verify_recovery(product.admin, code)
-    page.get_by_role('link', name='I saved my codes', exact=True).click()
-    cdp.send('WebAuthn.clearCredentials', {'authenticatorId': authenticator})
-    page.locator('#passkey-name').fill('Replacement')
-    page.locator('#passkey-add').click()
-    page.locator('#reauth-password').fill('TestBootstrapPassword!')
-    page.locator('#reauth-code').fill(codes[-1])
-    expect(page.locator('#recovery-count')).to_have_text('1 unused recovery codes')
+    page.locator('#reauth-code').fill(last_code)
     endpoint = url + '/auth/reauthenticate'
     requests = []
 
@@ -572,11 +585,11 @@ def test_lost_first_registration_body_shows_regeneration_action(passkey_browser)
     def truncated_reply(route):
         result = route.fetch()
         assert result.status == 200
+        page.route(url + '/auth/security', lambda probe: probe.fulfill(status=503), times=1)
         route.fulfill(response=result, body='{')
 
     page.route(url + '/security/passkeys/register/finish', truncated_reply, times=1)
-    page.locator('#passkey-name').fill('First passkey')
-    page.locator('#passkey-add').click()
+    start_registration(page, 'First passkey')
     page.locator('#reauth-password').fill('TestBootstrapPassword!')
     page.get_by_role('button', name='Verify', exact=True).click()
     notice = page.locator('#passkey-recovery-notice')
@@ -587,7 +600,10 @@ def test_lost_first_registration_body_shows_regeneration_action(passkey_browser)
     page.reload()
     expect(notice).to_be_visible()
     notice.get_by_role('link').click()
-    expect(page.locator('#regenerate-recovery')).to_be_visible()
+    page.locator('#regenerate-recovery').click()
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    page.go_back()
+    expect(notice).to_be_visible()
 
 
 @pytest.mark.parametrize('cancelled_first', [False, True])
@@ -624,10 +640,12 @@ def test_passkey_choice_survives_totp_request_that_never_arrived(passkey_browser
     assert len(cdp.send('WebAuthn.getCredentials', {'authenticatorId': authenticator})['credentials']) == 1
 
 
-def test_mandatory_enrollment_missing_codes_persist_after_reload(passkey_browser):
+@pytest.mark.parametrize('probe_failure', [False, True])
+def test_mandatory_enrollment_missing_codes_persist_after_reload(passkey_browser, probe_failure):
     from app.modules.db.db_model import AuthenticationPolicy
     page, url, _, _ = passkey_browser
     AuthenticationPolicy.update(mode='all', grace_until=0).execute()
+    page.context.clear_cookies()
     page.goto(url + '/login?next=/security/passkeys')
     page.locator('#login').fill('admin')
     page.locator('#pass').fill('TestBootstrapPassword!')
@@ -639,6 +657,8 @@ def test_mandatory_enrollment_missing_codes_persist_after_reload(passkey_browser
         route.fulfill(response=result, body='{')
 
     page.route(url + '/security/passkeys/enrollment/finish', truncated_reply, times=1)
+    if probe_failure:
+        page.route(url + '/auth/security', lambda route: route.fulfill(status=503), times=1)
     page.once('dialog', lambda dialog: dialog.accept('Required key'))
     page.get_by_role('button', name='Set up a passkey', exact=True).click()
     expect(page).to_have_url(url + '/security/passkeys#recovery-codes-not-shown')
@@ -656,24 +676,35 @@ def test_mandatory_enrollment_missing_codes_persist_after_reload(passkey_browser
     expect(dialog).to_be_visible()
     assert len(dialog.locator('pre').inner_text().splitlines()) == 10
     page.get_by_role('button', name='I saved my recovery codes', exact=True).click()
-    page.goto(url + '/security/passkeys')
+    page.go_back()
+    expect(page).to_have_url(url + '/security/passkeys')
+    expect(notice).to_have_count(0)
+    page.reload()
+    expect(page.locator('.passkeys-table')).to_contain_text('Required key')
     expect(notice).to_have_count(0)
 
 
 @pytest.mark.parametrize('locale', ['en', 'ru'])
-@pytest.mark.parametrize('width', [320, 390])
-def test_registered_passkey_is_readable_on_narrow_screen(passkey_browser, locale, width):
+@pytest.mark.parametrize('width', [320, 390, 701, 1024, 1366])
+def test_registered_passkey_is_readable(passkey_browser, locale, width):
     page, url, _, _ = passkey_browser
-    add_passkey(page, url)
+    name = 'Work laptop' if width < 700 else 'A' * 80
+    add_passkey(page, url, name)
     page.context.add_cookies([{'name': 'lang', 'value': locale, 'url': url}])
     page.set_viewport_size({'width': width, 'height': 850})
     page.reload()
     table = page.locator('.passkeys-table')
-    expect(table).to_contain_text('Work laptop')
-    labels = table.locator('.passkey-mobile-label')
-    expect(labels).to_have_count(4)
-    for label in labels.all():
-        expect(label).to_be_visible()
+    expect(table).to_contain_text(name)
+    expect(page.locator('.settings-tabs [aria-current]')).to_have_attribute('href', '/security')
+    expect(page.locator('#menu-user-settings.menu-active')).to_have_count(1)
+    labels = table.locator('td[data-label]')
+    expect(labels).to_have_count(2)
+    for cell in labels.all():
+        label = cell.evaluate("el => getComputedStyle(el, '::before').content")
+        if width <= 1080:
+            assert cell.get_attribute('data-label') in label
+        else:
+            assert label == 'none'
     button = page.get_by_role('button', name='Remove' if locale == 'en' else 'Удалить', exact=True)
     expect(button).to_be_visible()
     assert button.evaluate("""el => {

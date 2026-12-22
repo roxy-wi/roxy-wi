@@ -1,100 +1,22 @@
-{% from 'include/input_macros.html' import input, checkbox %}
-{% from 'include/admin_action_menu.html' import admin_action_menu %}
-{% if not adding %}
-<table class="overview" id="ajax-users">
-	<thead>
-		<tr class="overviewHead">
-			<th class="padding10 first-collumn" id="user-login-th">{{lang.words.login|title()}}</th>
-			<th style="width: 10%" class="checkbox-head" id="user-active-th">{{lang.words.active|title()}}</th>
-			<th style="width: 20%">{{lang.words.email|title()}}</th>
-			{% if g.user_params['role'] == 2 %}
-			<th style="width: 10%" id="user-role-th">{{lang.words.role|title()}}</th>
-			{% endif %}
-			<th class="admin-actions-cell">{{lang.words.actions|title()}}</th>
-		</tr>
-	</thead>
-	<tbody>
-	{% endif %}
-	{% for user in users %}
-	    {% set disable_superAdmin = {'disabled': ''} %}
-        {% if g.user_params['role'] == 2 %}
-            {% for user_role in users_roles %}
-                {% if user_role.user_role_id|string() == '1' and user.user_id|string() == user_role.user_id|string() %}
-                    {% if disable_superAdmin.update({'disabled': 'disabled'}) %} {% endif %}
-                {% endif %}
-            {% endfor %}
-        {% endif %}
-		<tr id="user-{{user.user_id}}" class="{{ loop.cycle('odd', 'even') }} {% if adding %}newuser{% endif %}">
-			<td class="padding10 first-collumn">
-				{% set login_id = 'login-' + user.user_id|string() %}
-				{% if user.ldap_user == 1 %}
-					{{ input(login_id, value=user.username, readonly='readonly', disabled=disable_superAdmin['disabled']) }}
-				{% else %}
-					{{ input(login_id, value=user.username, disabled=disable_superAdmin['disabled']) }}
-				{% endif %}
-			</td>
-			<td class="checkbox">
-				{% set activeuser_id = 'activeuser-' + user.user_id|string() %}
-				{% if user.enabled == 1 %}
-					{{ checkbox(activeuser_id, checked='checked', disabled=disable_superAdmin['disabled']) }}
-				{% else %}
-					{{ checkbox(activeuser_id, disabled=disable_superAdmin['disabled']) }}
-				{% endif %}
-			</td>
-			<td>
-				{% set email_id = 'email-' + user.user_id|string() %}
-				{% if user.ldap_user == 1%}
-					{{ input(email_id, value=user.email, readonly='readonly', disabled=disable_superAdmin['disabled']) }}
-				{% else %}
-					{{ input(email_id, value=user.email, type='email', disabled=disable_superAdmin['disabled']) }}
-				{% endif %}
-			</td>
-			{% if g.user_params['role'] == 2 %}
-			<td>
-				<select id="role-{{user.user_id}}" name="role-{{user.user_id}}" {{disable_superAdmin['disabled']}}>
-					<option disabled selected>Select a role</option>
-					{% for r in roles %}
-						{% for user_role in user_roles %}
-							{% if r.role_id|int() != 1 and user.user_id|string() == user_role.user_id|string() %}
-								{% if user_role.user_role_id|string() == r.role_id|string() %}
-								<option value="{{ r.role_id }}" selected>{{ r.name }}</option>
-								{% else %}
-								<option value="{{ r.role_id }}">{{ r.name }}</option>
-								{% endif %}
-							{% endif %}
-						{% endfor %}
-					{% endfor %}
-				</select>
-			</td>
-			{% endif %}
-			<td class="admin-actions-cell">
-				{% call admin_action_menu(lang.words.actions|title()) %}
-					{% if user.ldap_user != 1 and not disable_superAdmin['disabled'] %}
-					<button type="button" class="admin-action-item" onclick="openChangeUserPasswordDialog('{{user.user_id}}')">
-						<span class="fas fa-key" aria-hidden="true"></span> {{lang.words.change|title()}} {{lang.words.password}}
-					</button>
-					{% endif %}
-					{% if g.user_params['role'] != 2 %}
-					<button type="button" class="admin-action-item" onclick="confirmChangeGroupsAndRoles('{{user.user_id}}')">
-						<span class="fas fa-users" aria-hidden="true"></span> {{lang.words.change2|title()}} {{lang.words.groups|title()}} / {{lang.words.roles|title()}}
-					</button>
-					{% endif %}
-					<button type="button" class="admin-action-item" onclick="openChangeUserServiceDialog('{{user.user_id}}')">
-						<span class="fas fa-cogs" aria-hidden="true"></span> {{lang.words.change2|title()}} {{lang.words.services|title()}}
-					</button>
-					<a class="admin-action-item" href="/history/user/{{user.user_id}}">
-						<span class="fas fa-history" aria-hidden="true"></span> {{lang.words.view|title()}} {{lang.words.history}}
-					</a>
-					<button type="button" class="admin-action-item admin-action-item-danger" onclick="confirmDeleteUser({{user.user_id}})">
-						<span class="fas fa-trash-alt" aria-hidden="true"></span> {{lang.words.delete|title()}}
-					</button>
-				{% endcall %}
-			</td>
-		</tr>
-	{% endfor %}
-	{% if not adding %}
-	<tbody>
+{% set t = lang.admin_users %}
+<script id="admin-user-strings" type="application/json">{{ t|tojson }}</script>
+<div class="rw-table-toolbar">
+    <input type="search" id="user-filter" placeholder="{{ t.search }}" aria-label="{{ t.search }}" aria-controls="ajax-users">
+</div>
+<table class="overview admin-table" id="ajax-users" aria-label="{{ lang.words.users|title }}" data-group="{{ g.user_params.group_id }}"
+       data-active="{{ lang.words.active|title }}" data-inactive="{{ lang.words.inactive|title }}">
+    <thead>
+        <tr class="overviewHead">
+            <th scope="col">{{ lang.words.login|title }}</th>
+            <th scope="col">{{ lang.words.email|title }}</th>
+            <th scope="col">{{ t.groups if g.user_params.role == 1 else lang.words.role|title }}</th>
+            <th scope="col">{{ lang.words.status|title }}</th>
+            <th scope="col" class="admin-actions-cell">{{ lang.words.actions|title }}</th>
+        </tr>
+    </thead>
+    <tbody>{% include 'ajax/new_user.html' %}</tbody>
 </table>
-<br /><span class="add-button" title="{{lang.words.add|title()}} {{lang.words.new}} {{lang.words.user2}}" id="add-user-button">+ {{lang.words.add|title()}}</span>
-<br /><br />
-{% endif %}
+<p id="users-empty" class="admin-list-empty" role="status" hidden></p>
+<div class="admin-list-footer">
+    <button class="add-button" type="button" id="add-user-button">+ {{ lang.words.add|title }}</button>
+</div>

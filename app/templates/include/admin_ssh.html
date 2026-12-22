@@ -1,54 +1,89 @@
-<table id="ssh_enable_table" class="overview">
-    <tr class="overviewHead" style="width: 50%;">
-        <td class="padding10 first-collumn help_cursor" style="width: 15%;">
-            <span title="It's just name alias. This alias will be use in 'Servers' page for choose credentials">{{lang.words.name|title()}}</span>
-        </td>
-        <td class="first-collumn help_cursor" style="width: 25%;" id="ssh-key-enabled-td">
-            <span title="If it is enabled, the key will be used, if turned off - the password. Do not forget to download the keys to all servers and set up the sudo without a password">
-                SSH {{lang.words.key}}
-            </span>
-        </td>
-        {% if g.user_params['role'] == 1 %}
-        <td style="width: 25%;">{{lang.words.group|title()}}</td>
-        {% endif %}
-        <td>{{ lang.words.shared|title() }}</td>
-        <td style="width: 100%;" class="help_cursor" id="ssh-user-name-td">
-            <span title="Enter SSH user name. If SSH key disabled, enter password for SSH user">{{lang.words.username|title()}}</span>
-        </td>
-        <td class="admin-actions-cell">{{lang.words.actions|title()}}</td>
-    </tr>
-    {% include 'ajax/new_ssh.html' %}
+{% set t = lang.admin_ssh %}
+<script id="admin-ssh-strings" type="application/json">{{ t|tojson }}</script>
+<div class="rw-table-toolbar">
+    <input type="search" id="ssh-filter" placeholder="{{ t.search }}" aria-label="{{ t.search }}" aria-controls="ssh_enable_table">
+</div>
+<table id="ssh_enable_table" class="overview admin-table" aria-label="{{ lang.admin_servers.credentials }}">
+    <thead>
+        <tr class="overviewHead">
+            <th scope="col">{{ lang.words.name|title }}</th>
+            <th scope="col">{{ lang.words.username|title }}</th>
+            {% if g.user_params.role == 1 %}<th scope="col">{{ lang.words.group|title }}</th>{% endif %}
+            <th scope="col">{{ t.method }}</th>
+            <th scope="col">{{ t.access }}</th>
+            <th scope="col" class="admin-actions-cell">{{ lang.words.actions|title }}</th>
+        </tr>
+    </thead>
+    <tbody>{% include 'ajax/new_ssh.html' %}</tbody>
 </table>
-<br /><span class="add-button" title="{{lang.words.add|title()}} SSH" id="add-ssh-button">+ {{lang.words.add|title()}}</span>
-<br /><br />
-<table id="ssh_key">
-    <tr class="overviewHead">
-        <td class="padding10 first-collumn">{{lang.words.upload|title()}} SSH {{lang.words.key}}</td>
-        <td style="width: 25%;">{{lang.phrases.ssh_passphrase}}</td>
-        <td class="help_cursor">
-            <span title="{{lang.phrases.private_key_note}}">{{lang.words.key|title()}}</span>
-        </td>
-        <td></td>
-    </tr>
-    <tr>
-        <td class="first-collumn padding10" style="padding-top: 15px;">
-            <select id="ssh-key-name">
-                <option disabled selected>------</option>
-                {% for ssh in sshs %}
-                <option value={{ssh.id}}>{{ssh.name}}</option>
+<p id="ssh-empty" class="admin-list-empty" role="status" hidden></p>
+<div class="admin-list-footer">
+    <button class="add-button" type="button" id="add-ssh-button">+ {{ lang.words.add|title }}</button>
+</div>
+<div class="admin-help add-note alert addName alert-info" id="ssh-help">
+    <a href="https://roxy-wi.org/description/creds" target="_blank" rel="noopener noreferrer">{{ t.guide }}</a>
+    <span aria-hidden="true"> · </span>
+    <a href="https://roxy-wi.org/howto/setup" target="_blank" rel="noopener noreferrer">{{ lang.admin_servers.guide }}</a>
+</div>
+
+<form id="ssh-add-table" class="ssh-form" style="display: none" autocomplete="off">
+    <div class="admin-fields">
+        <label class="admin-field" for="new-ssh-add">
+            {{ lang.words.name|title }}
+            <input id="new-ssh-add" required maxlength="255" pattern=".*\S.*" autofocus>
+        </label>
+        <label class="admin-field" for="ssh_user">
+            {{ lang.words.username|title }}
+            <input id="ssh_user" required maxlength="255" pattern=".*\S.*" autocapitalize="none" spellcheck="false">
+        </label>
+        {% if g.user_params.role == 1 %}
+        <div class="admin-field">
+            <label for="new-sshgroup">{{ lang.words.group|title }}</label>
+            <select id="new-sshgroup">
+                {% for group in groups %}
+                <option value="{{ group.group_id }}"{% if group.group_id|int == g.user_params.group_id|int %} selected{% endif %}>{{ group.name }}</option>
                 {% endfor %}
             </select>
-        </td>
-        <td>{{ input('ssh-key-pass', title=lang.phrases.ssh_passphrase, type='password') }}</td>
-        <td style="padding-top: 15px;">
-            <textarea id="ssh_cert" cols="50" rows="5"></textarea><br /><br />
-            <a class="ui-button ui-widget ui-corner-all" id="ssh_key_upload" title="{{lang.words.upload|title()}} SSH {{lang.words.key}}" onclick="uploadSsh()">{{lang.words.upload|title()}}</a>
-        </td>
-        <td></td>
-    </tr>
-</table>
-<div id="ajax-ssh"></div>
-<div class="add-note alert addName alert-info" style="width: inherit; margin-right: 15px;">
-    {{lang.phrases.read_about_parameters}} <a href="https://roxy-wi.org/description/creds" title="Servers description" target="_blank">{{lang.words.here}}</a>.
-    {{lang.phrases.read_howto}} <a href="https://roxy-wi.org/howto/setup" title="How to setup servers, group and SSH credentials" target="_blank">{{lang.words.article}}</a>
-</div>
+        </div>
+        {% endif %}
+        <div class="admin-field">
+            <label for="new-ssh_enable">{{ t.method }}</label>
+            <select id="new-ssh_enable">
+                <option value="1">{{ t.key }}</option>
+                <option value="0">{{ lang.words.password|title }}</option>
+            </select>
+        </div>
+        <label class="admin-field admin-field-wide" for="ssh_pass" id="ssh-password-field" hidden>
+            {{ lang.words.password|title }}
+            <input type="password" id="ssh_pass" autocomplete="new-password" aria-describedby="ssh-password-note">
+            <span class="admin-note" id="ssh-password-note">{{ t.keep_password }}</span>
+        </label>
+    </div>
+    <div class="admin-flags">
+        <label for="new-ssh_shared">{{ t.share }}</label><input id="new-ssh_shared" type="checkbox">
+    </div>
+    <p class="admin-note" id="ssh-key-hint">{{ t.key_hint }}</p>
+    <p class="admin-error ssh-error" role="alert"></p>
+</form>
+
+<form id="ssh-key-form" class="ssh-form" style="display: none" autocomplete="off">
+    <p class="admin-target ssh-target"></p>
+    <div class="admin-fields">
+        <label class="admin-field admin-field-wide" for="ssh_cert">
+            {{ t.private_key }}
+            <textarea id="ssh_cert" rows="7" spellcheck="false" autocapitalize="none" required></textarea>
+        </label>
+        <label class="admin-field admin-field-wide" for="ssh-key-pass">
+            {{ t.passphrase }}
+            <input type="password" id="ssh-key-pass" autocomplete="new-password">
+        </label>
+    </div>
+    <p class="admin-note">{{ t.public_key_hint }}</p>
+    <p class="admin-note" id="ssh-password-mode">{{ t.password_mode }}</p>
+    <p class="admin-error ssh-error" role="alert"></p>
+</form>
+
+<form id="ssh-delete-form" class="ssh-form" style="display: none">
+    <p class="admin-target ssh-target"></p>
+    <p class="admin-error ssh-error" role="alert"></p>
+</form>

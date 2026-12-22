@@ -1,12 +1,12 @@
-{% if b.schedule_state is defined and b.schedule_state %}
-<div class="backup-schedule-status">
-    {% if b.schedule_state.migration_required %}
-    <small>Waiting for schedule migration.</small>
+{% if b.schedule_state %}
+    {% if t is not defined %}{% from 'languages/en.html' import admin_backup as t %}{% endif %}
+    {% set state = b.schedule_state %}
+    {% if state.migration_required %}
+    <span class="backup-meta">{{ t.migration }}</span>
     {% else %}
-    <small>Next run: {{ (b.schedule_state.retry_at or b.schedule_state.next_run_at)|replace('T', ' ')|replace('Z', ' UTC') }}</small>
-    {% if b.schedule_state.last_task_id %}
-    <br><small>Last run: {{ b.schedule_state.last_status }} (operation #{{ b.schedule_state.last_task_id }})</small>
+    <span class="backup-meta">{{ t.retry if state.retry_at else t.next_run }} · {{ (state.retry_at or state.next_run_at)|replace('T', ' ')|replace('Z', ' UTC') }}</span>
+    {% if state.last_task_id %}
+    <span class="backup-meta">{{ t.last_run }} · {{ state.last_status }} ({{ t.operation }} #{{ state.last_task_id }})</span>
     {% endif %}
     {% endif %}
-</div>
 {% endif %}

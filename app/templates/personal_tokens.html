@@ -3,13 +3,13 @@
 {% block settings_content %}
 {% set t = lang.personal_tokens %}
 {% set group_id = g.user_params.group_id|int %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css', v='10.2-2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css', v='10.2-3') }}">
 <script id="personal-token-translations" type="application/json">{{ t|tojson }}</script>
 <script id="personal-token-groups" type="application/json">{{ group_names|tojson }}</script>
-<div class="personal-tokens-page">
+<div class="settings-list">
     <p>{{ t.intro }}</p>
-    <p id="personal-token-status" role="status" aria-live="polite"></p>
-    <table class="overview" id="personal-token-table">
+    <p class="settings-feedback" id="personal-token-status" role="status" aria-live="polite"></p>
+    <table class="overview settings-table" id="personal-token-table">
         <thead><tr class="overviewHead">
             <th scope="col">{{ t.name }}</th><th scope="col">{{ t.group }}</th>
             <th scope="col">{{ t.scopes }}</th><th scope="col">{{ t.expires }}</th>
@@ -19,7 +19,7 @@
         <tbody></tbody>
     </table>
     {% if can_create %}
-    <div class="token-add">
+    <div class="settings-add">
         <button type="button" class="add-button" id="personal-token-new">+ {{ t.create }}</button>
     </div>
     {% else %}
@@ -28,16 +28,16 @@
 </div>
 <template id="personal-token-row">
     <tr>
-        <td class="token-name">
+        <td class="token-name settings-name">
             <span></span>
             <button type="button" class="token-disclosure" aria-expanded="false">
                 {{ t.details }} <i class="fas fa-chevron-down" aria-hidden="true"></i>
             </button>
         </td>
-        <td class="token-group"></td>
-        <td class="token-scopes"></td>
-        <td class="token-expiry"></td>
-        <td class="token-used"></td>
+        <td class="token-group" data-label=""></td>
+        <td class="token-scopes" data-label=""></td>
+        <td class="token-expiry" data-label=""></td>
+        <td class="token-used" data-label=""></td>
         <td class="token-state"><span class="rw-status-badge"></span></td>
         <td class="token-actions"><button type="button" class="rw-button rw-button-secondary">{{ t.revoke }}</button></td>
     </tr>
@@ -81,7 +81,7 @@
                 </label>
                 {% endif %}
             </div>
-            <div class="token-editor-footer">
+            <div class="token-editor-footer settings-dialog-actions">
                 <div role="alert"></div>
                 <button type="submit" class="rw-button rw-button-primary">{{ t.create }}</button>
                 <button type="button" id="personal-token-cancel" class="rw-button rw-button-secondary">{{ lang.words.cancel|title }}</button>
@@ -93,7 +93,7 @@
                 <textarea id="personal-token-value" readonly rows="6" autocomplete="off" spellcheck="false"></textarea>
             </label>
             <div role="status" aria-live="polite"></div>
-            <div class="token-editor-footer">
+            <div class="token-editor-footer settings-dialog-actions">
                 <button type="button" id="personal-token-copy" class="rw-button rw-button-primary">{{ t.copy }}</button>
                 <button type="button" id="personal-token-hide" class="rw-button rw-button-secondary">{{ t.hide }}</button>
             </div>
@@ -101,5 +101,5 @@
     </div>
 </template>
 {% endif %}
-<script src="{{ url_for('static', filename='js/personal_tokens.js', v='10.2-2') }}"></script>
+<script src="{{ url_for('static', filename='js/personal_tokens.js', v='10.2-3') }}"></script>
 {% endblock %}

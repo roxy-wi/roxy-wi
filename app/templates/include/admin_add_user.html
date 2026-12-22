@@ -1,31 +1,102 @@
-{% from 'include/input_macros.html' import input, checkbox %}
-<tr>
-	<td class="padding20">
-		{{lang.words.name|title()}}
-		<span class="need-field">*</span>
-	</td>
-	<td>
-		{{ input('new-username') }}
-			{% if ldap_enable == 1 %}
-				<a href="#" title="{{lang.phrases.search_id_ad}}" id="search_ldap_user">{{lang.phrases.search_in_ad}}</a>
-			{% endif %}
-	</td>
-</tr>
-<tr>
-	<td class="padding20">
-		{{lang.words.password|title()}}
-		<span class="need-field">*</span>
-	</td>
-	<td>{{ input('new-password', type='password') }}</td>
-</tr>
-<tr>
-	<td class="padding20">{{lang.words.active|title()}}</td>
-	<td>{{ checkbox('activeuser', checked='checked') }}</td>
-</tr>
-<tr>
-	<td class="padding20">
-		{{lang.words.email|title()}}
-		<span class="need-field">*</span>
-	</td>
-	<td>{{ input('new-email', type='email') }}</td>
-</tr>
+{% set t = lang.admin_users %}
+{% set super_admin = g.user_params.role == 1 %}
+{% macro role_options() %}
+    {% for role in roles if super_admin or role.role_id != 1 %}
+    <option value="{{ role.role_id }}">{{ role.name }}</option>
+    {% endfor %}
+{% endmacro %}
+<form id="user-add-table" class="user-form" style="display: none" autocomplete="off">
+    <div class="admin-fields">
+        <div class="admin-field">
+            <label for="new-username">{{ lang.words.login|title }}</label>
+            <input id="new-username" required pattern=".*\S.*" maxlength="255" autocapitalize="none" spellcheck="false" autofocus>
+            {% if ldap_enable == 1 %}
+            <button type="button" class="user-create-only" id="search_ldap_user">{{ lang.phrases.search_in_ad }}</button>
+            {% endif %}
+        </div>
+        <label class="admin-field" for="new-email">
+            {{ lang.words.email|title }}
+            <input id="new-email" type="email" required maxlength="255" autocapitalize="none" spellcheck="false">
+        </label>
+        {% if super_admin %}
+        <div class="admin-field user-create-only">
+            <label for="new-group">{{ lang.words.group|title }}</label>
+            <select id="new-group">
+                {% for group in groups %}
+                <option value="{{ group.group_id }}"{% if group.group_id|int == g.user_params.group_id|int %} selected{% endif %}>{{ group.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+        <div class="admin-field user-create-only{% if not super_admin %} admin-field-wide{% endif %}">
+            <label for="new-role">{{ lang.words.role|title }}</label>
+            <select id="new-role">
+                <option value="" selected disabled>{{ t.select_role }}</option>
+                {{ role_options() }}
+            </select>
+        </div>
+        <label class="admin-field admin-field-wide user-create-only" for="new-password">
+            {{ lang.words.password|title }}
+            <input id="new-password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" aria-describedby="user-password-note">
+            <span class="admin-note" id="user-password-note">{{ t.length }}</span>
+        </label>
+    </div>
+    <div class="admin-flags">
+        <label for="activeuser">{{ lang.words.active|title }}</label><input id="activeuser" type="checkbox" checked>
+    </div>
+    <p class="admin-error" role="alert"></p>
+</form>
+
+<form id="user-password-form" class="user-form" style="display: none">
+    <p class="admin-target"></p>
+    <div class="admin-fields">
+        <label class="admin-field" for="user-password">
+            {{ lang.words.password|title }}
+            <input type="password" id="user-password" autocomplete="new-password" required maxlength="128" autofocus>
+        </label>
+        <label class="admin-field" for="user-password-confirm">
+            {{ lang.words.confirm|title }} {{ lang.words.password }}
+            <input type="password" id="user-password-confirm" autocomplete="new-password" required maxlength="128">
+        </label>
+    </div>
+    <p class="admin-error" role="alert" data-mismatch="{{ lang.phrases.pass_mismatched }}"></p>
+</form>
+
+<form id="user-delete-form" class="user-form" style="display: none">
+    <p class="admin-target"></p>
+    <p class="admin-error" role="alert"></p>
+</form>
+
+<form id="change-user-service-dialog" class="user-form" style="display: none">
+    <p class="admin-target"></p>
+    <div class="user-access" id="change-user-service-form"></div>
+    <p class="admin-error" role="alert"></p>
+</form>
+
+{% if super_admin %}
+<form id="user-groups-form" class="user-form" style="display: none">
+    <p class="admin-target"></p>
+    <div class="user-access">
+        <table id="all_groups">
+            <caption>{{ t.available }}</caption>
+            <tbody></tbody>
+        </table>
+        <table id="checked_groups">
+            <caption>{{ t.assigned }}</caption>
+            <tbody></tbody>
+        </table>
+    </div>
+    <p class="admin-error" role="alert"></p>
+</form>
+{% else %}
+<form id="user-role-form" class="user-form" style="display: none">
+    <p class="admin-target"></p>
+    <div class="admin-fields">
+        <div class="admin-field admin-field-wide">
+            <label for="user-role">{{ lang.words.role|title }}</label>
+            <select id="user-role">{{ role_options() }}</select>
+        </div>
+    </div>
+    <p class="admin-error" role="alert"></p>
+</form>
+{% endif %}

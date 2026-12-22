@@ -2,112 +2,154 @@
 {% from 'include/admin_action_menu.html' import admin_action_menu %}
 {% set dt = lang.service_diagnostics %}
 {% set u = lang.update_overview %}
+{% set t = lang.admin_tools %}
+{% set desc = lang.admin_page.desc %}
 {% set services_name = {
-	'roxy-wi-web': { 'name': 'Web', 'desc': 'Roxy-WI HTTP API and user interface' },
-	'roxy-wi-scheduler': { 'name': 'Scheduler', 'desc': 'Runs scheduled Roxy-WI jobs' },
-	'roxy-wi-service-events': { 'name': 'Service events', 'desc': 'Consumes service events and worker heartbeats from RabbitMQ' },
-	'roxy-wi-operations': { 'name': 'Operations', 'desc': 'Executes durable installation and Ansible operations' },
-	'roxy-wi-checker': { 'name': 'Checker', 'desc': lang.admin_page.desc.checker_desc },
-	'roxy-wi-keep_alive': { 'name': 'Auto start', 'desc': lang.admin_page.desc.auto_start_desc },
-	'roxy-wi-metrics': { 'name': 'Metrics', 'desc': lang.admin_page.desc.metrics_desc },
-	'roxy-wi-portscanner': { 'name': 'Port scanner', 'desc': lang.admin_page.desc.p_s_desc },
-	'roxy-wi-socket': { 'name': 'Socket', 'desc': lang.admin_page.desc.socket_desc },
-	'roxy-wi-prometheus-exporter': { 'name': 'Prometheus exporter', 'desc': 'Prometheus exporter exports Roxy-WI metrics' },
-	'fail2ban': { 'name': 'Fail2ban', 'desc': 'Fail2ban scans log files and bans IPs that show malicious signs' },
-    'rabbitmq-server': { 'name': 'RabbitMQ', 'desc': 'RabbitMQ server' },
-    }
-%}
+    'roxy-wi-web': {'name': 'Web', 'desc': t.web_desc},
+    'roxy-wi-scheduler': {'name': 'Scheduler', 'label': t.scheduler, 'desc': t.scheduler_desc},
+    'roxy-wi-service-events': {'name': 'Service events', 'label': t.events, 'desc': t.events_desc},
+    'roxy-wi-operations': {'name': 'Operations', 'label': t.operations, 'desc': t.operations_desc},
+    'roxy-wi-checker': {'name': 'Checker', 'desc': desc.checker_desc},
+    'roxy-wi-keep_alive': {'name': 'Auto start', 'label': t.autostart, 'desc': desc.auto_start_desc},
+    'roxy-wi-metrics': {'name': 'Metrics', 'desc': desc.metrics_desc},
+    'roxy-wi-portscanner': {'name': 'Port scanner', 'label': t.scanner, 'desc': desc.p_s_desc},
+    'roxy-wi-socket': {'name': 'Socket', 'desc': desc.socket_desc},
+    'roxy-wi-prometheus-exporter': {'name': 'Prometheus exporter', 'desc': t.exporter_desc},
+    'fail2ban': {'name': 'Fail2ban', 'desc': t.fail2ban_desc},
+    'rabbitmq-server': {'name': 'RabbitMQ', 'desc': t.rabbitmq_desc},
+} %}
+
+{% macro tool_name(id, name, label) %}
+    <td>
+        <button type="button" class="admin-row-title admin-tool-toggle" aria-expanded="false"
+                aria-controls="tool-details-{{ id }}" data-name="{{ name }}">{{ label }}</button>
+    </td>
+{% endmacro %}
+
+{% macro status_badge(state, indicator, label, hint) %}
+    <span class="rw-status-badge rw-status-{{ state }}" title="{{ hint or label }}">
+        <span class="{{ indicator }} server-status" aria-hidden="true"></span>{{ label }}
+    </span>
+{% endmacro %}
+
+{% macro worker_summary(workers, status, activity_label) -%}
+    {%- if workers -%}
+        {{ t.workers }}: {% if status in ('active', 'RUNNING') %}{{ workers.get('active', 0) }}{% else -%}
+            {{ t.active }} {{ workers.get('active', 0) }}; {{ t.degraded }} {{ workers.get('degraded', 0) }};
+            {{ t.draining }} {{ workers.get('draining', 0) }}; {{ t.stale }} {{ workers.get('stale', 0) }};
+            {{ t.stopped }} {{ workers.get('stopped', 0) }}
+        {%- endif %}; {{ activity_label }}: {{ workers.get('assignments', 0) }}
+    {%- endif -%}
+{%- endmacro %}
 
 {% macro render_service(service) %}
-{% set metadata = service.4|default({}) %}
-{% set service_info = services_name.get(service.0, {'name': service.0, 'desc': service.2.get('desc', '')}) %}
-{% set activity_label = 'connections' if service.0 == 'roxy-wi-socket' else 'assignments' %}
-{% set version = service.2 %}
+{% set id, status, version, workers, metadata = service %}
+{% set service_info = services_name.get(id, {'name': id, 'desc': version.get('desc', '')}) %}
+{% set activity = worker_summary(workers, status, t.connections if id == 'roxy-wi-socket' else t.assignments) %}
 {% set is_installed = version.version_known %}
 {% set has_diagnostics = metadata.category in ('internal', 'distributed') %}
-{% set can_install = metadata.category == 'distributed' or (service.0 == 'roxy-wi-keep_alive' and package_deployment) %}
-{% set onclick_start_action = "confirmAjaxServiceAction('start', '"+service.0+"')" %}
-{% set onclick_stop_action = "confirmAjaxServiceAction('stop', '"+service.0+"')" %}
-<tr class="admin-tool-row" id="{{service.0}}">
-    <td class="padding10 first-collumn"><b>{{service_info['name']}}</b></td>
+{% set can_install = metadata.category == 'distributed' or (id == 'roxy-wi-keep_alive' and package_deployment) %}
+{% set onclick_start_action = "confirmAjaxServiceAction('start', '"+id+"')" %}
+{% set onclick_stop_action = "confirmAjaxServiceAction('stop', '"+id+"')" %}
+{% set latest = versions.new_ver if metadata.category == 'internal' else (version.new_version if version.latest_known else none) %}
+{% set known_state = is_installed or workers or version.version_source == 'inventory' %}
+<tr class="admin-row admin-tool-row" id="{{ id }}">
+    {{ tool_name(id, service_info.name, service_info.label|default(service_info.name)) }}
     <td class="admin-tool-status-cell">
-        {% if service.1 in ('active', 'RUNNING') %}
-            <span class="serverUp server-status" title="{{service_info['name']}} is running{% if service.3 %}; workers: {{ service.3.get('active', 0) }}; {{ activity_label }}: {{ service.3.get('assignments', 0) }}{% endif %}{% if metadata.get('last_heartbeat') %}; last heartbeat: {{ metadata.get('last_heartbeat') }}{% endif %}"></span>
-            <span>{{ dt.running }}</span>
-        {% elif service.1 in ('degraded', 'draining') %}
-            <span class="serverWarn server-status" title="{{ service_info['name'] }} workers: active {{ service.3.get('active', 0) }}; degraded {{ service.3.get('degraded', 0) }}; draining {{ service.3.get('draining', 0) }}; stale {{ service.3.get('stale', 0) }}; {{ activity_label }} {{ service.3.get('assignments', 0) }}"></span>
-            <span>{{ dt[service.1] }}</span>
-        {% elif service.1 in ('inactive', 'failed', 'activating', 'STOPPED', 'stale', 'stopped') and (is_installed or service.3 or version.version_source == 'inventory') %}
-            <span class="serverDown server-status" title="{{service_info['name']}} is stopped{% if service.3 %}; stale workers: {{ service.3.get('stale', 0) }}; stopped workers: {{ service.3.get('stopped', 0) }}{% endif %}"></span>
-            <span>{{ dt.stale if service.1 == 'stale' else dt.stopped }}</span>
+        {% if status in ('active', 'RUNNING') %}
+            {{ status_badge('running', 'serverUp', dt.running, activity) }}
+        {% elif status in ('degraded', 'draining') %}
+            {{ status_badge('unavailable', 'serverWarn', dt[status], activity) }}
+        {% elif status == 'activating' and known_state %}
+            {{ status_badge('unavailable', 'serverWarn', dt.starting, activity) }}
+        {% elif status == 'stale' %}
+            {{ status_badge('stale', 'serverNone', dt.stale, dt.stale_hint) }}
+        {% elif status in ('inactive', 'failed', 'STOPPED', 'stopped') and known_state %}
+            {{ status_badge('stopped', 'serverDown', dt.stopped, activity) }}
+        {% elif metadata.inventory_state in ('not_detected', 'not_reported') %}
+            {{ status_badge('stale', 'serverNone', t[metadata.inventory_state], u[metadata.inventory_state]) }}
         {% else %}
-            <span class="serverNone server-status" title="{{service_info['name']}} status is unknown"></span>
-            <span>{{ u[metadata.inventory_state] if metadata.inventory_state in ('not_detected', 'not_reported') else u.unknown_state }}</span>
+            {{ status_badge('stale', 'serverNone', u.unknown_state, '') }}
         {% endif %}
     </td>
-    <td class="admin-tool-instances">
-        {{ metadata.get('instances', 0) }}{% if metadata.get('stale', 0) %} <span class="admin-tool-stale">+ {{ metadata.stale }} {{ dt.stale }}</span>{% endif %}
+    <td class="admin-tool-instances" data-label="{{ t.instances }}">
+        {%- if known_state or status in ('active', 'RUNNING') %}{{ metadata.get('instances', 0) }}{% endif -%}
+        {% if metadata.stale %}<span class="admin-tool-stale">+ {{ metadata.stale }} {{ t.stale }}</span>{% endif -%}
     </td>
-	<td class="admin-version-cell">
-        {% if is_installed %}<b id="current-version-{{ service.0 }}" title="{{ u[version.version_source] }}">{{ version.current_version }}</b>{% else %}<span title="{{ u.unknown_version }}">—</span>{% endif %}
+    <td class="admin-version-cell" data-label="{{ t.current }}">
+        {%- if is_installed %}<b id="current-version-{{ id }}" title="{{ u[version.version_source] }}">{{ version.current_version }}</b>{% endif -%}
     </td>
-    <td class="admin-version-cell">{% if metadata.category == 'internal' %}{{ versions.new_ver or '—' }}{% else %}{{ version.new_version if version.latest_known else '—' }}{% endif %}</td>
-	<td class="admin-actions-cell">
+    <td class="admin-version-cell" data-label="{{ t.latest }}">{{ latest or '' }}</td>
+    <td class="admin-actions-cell">
         {% if has_diagnostics or can_install or (metadata.can_lifecycle and is_installed) %}
-		{% call admin_action_menu(lang.words.actions|title()) %}
+        {% call admin_action_menu(lang.words.actions|title()) %}
         {% if has_diagnostics %}
-        <button type="button" class="admin-action-item service-diagnostics-trigger" data-service-name="{{ service_info.name }}" data-diagnostics-url="{{ url_for('admin.worker_diagnostics', service=service.0) }}">
+        <button type="button" class="admin-action-item service-diagnostics-trigger" data-service-name="{{ service_info.name }}" data-diagnostics-url="{{ url_for('admin.worker_diagnostics', service=id) }}">
             <span class="fas fa-info-circle" aria-hidden="true"></span> {{ dt.open }}
         </button>
         {% endif %}
-        {% if service.0 == 'roxy-wi-prometheus-exporter' and metadata.can_update_package %}
+        {% if id == 'roxy-wi-prometheus-exporter' and metadata.can_update_package %}
         <button type="button" class="admin-action-item" onclick="updateService('roxy-wi-prometheus-exporter')">
             <span class="fas fa-download" aria-hidden="true"></span> {{ lang.words.w_update|title() }}
         </button>
         {% endif %}
         {% if can_install %}
-        <button type="button" class="admin-action-item" data-tool-install="{{ service.0|replace('roxy-wi-', '') }}">
+        <button type="button" class="admin-action-item" data-tool-install="{{ id|replace('roxy-wi-', '') }}">
             <span class="fas fa-download" aria-hidden="true"></span> {{ lang.tool_install.install }}
         </button>
         {% endif %}
         {% if metadata.category == 'distributed' %}
         {% for action, icon in [('start', 'play'), ('restart', 'redo'), ('stop', 'stop')] %}
-        <button type="button" class="admin-action-item{% if action == 'stop' %} admin-action-item-danger{% endif %}" data-tool-action="{{ action }}" data-component="{{ service.0|replace('roxy-wi-', '') }}">
+        <button type="button" class="admin-action-item{% if action == 'stop' %} admin-action-item-danger{% endif %}" data-tool-action="{{ action }}" data-component="{{ id|replace('roxy-wi-', '') }}">
             <span class="fas fa-{{ icon }}" aria-hidden="true"></span> {{ lang.words[action]|title }}
         </button>
         {% endfor %}
         {% elif metadata.get('can_lifecycle') and is_installed %}
-		<button type="button" id="start-{{ service.0 }}" class="admin-action-item" {% if service.1 in ('active', 'RUNNING', 'degraded') %}disabled{% else %}onclick="{{onclick_start_action}}"{% endif %}>
-			<span class="fas fa-play" aria-hidden="true"></span> {{lang.words.start|title()}}
-		</button>
-		<button type="button" id="restart-{{ service.0 }}" class="admin-action-item" onclick="confirmAjaxServiceAction('restart', '{{service.0}}')">
-			<span class="fas fa-redo" aria-hidden="true"></span> {{lang.words.restart|title()}}
-		</button>
-		<button type="button" id="stop-{{ service.0 }}" class="admin-action-item admin-action-item-danger" {% if service.1 in ('inactive', 'failed', 'STOPPED', 'stopped') %}disabled{% else %}onclick="{{onclick_stop_action}}"{% endif %}>
-			<span class="fas fa-stop" aria-hidden="true"></span> {{lang.words.stop|title()}}
-		</button>
-		{% endif %}
-		{% endcall %}
+        <button type="button" id="start-{{ id }}" class="admin-action-item" {% if status in ('active', 'RUNNING', 'degraded') %}disabled{% else %}onclick="{{onclick_start_action}}"{% endif %}>
+            <span class="fas fa-play" aria-hidden="true"></span> {{lang.words.start|title()}}
+        </button>
+        <button type="button" id="restart-{{ id }}" class="admin-action-item" onclick="confirmAjaxServiceAction('restart', '{{id}}')">
+            <span class="fas fa-redo" aria-hidden="true"></span> {{lang.words.restart|title()}}
+        </button>
+        <button type="button" id="stop-{{ id }}" class="admin-action-item admin-action-item-danger" {% if status in ('inactive', 'failed', 'STOPPED', 'stopped') %}disabled{% else %}onclick="{{onclick_stop_action}}"{% endif %}>
+            <span class="fas fa-stop" aria-hidden="true"></span> {{lang.words.stop|title()}}
+        </button>
+        {% endif %}
+        {% endcall %}
         {% elif metadata.get('can_lifecycle') and not is_installed %}
-            {% if service.0 in ('rabbitmq-server', 'fail2ban') %}
-                <a class="link" href="https://roxy-wi.org/tools/{{service.0.split('-')[0]}}" target="_blank" rel="noopener noreferrer">{{lang.words.install|title()}}</a>
+            {% if id in ('rabbitmq-server', 'fail2ban') %}
+                <a class="link" href="https://roxy-wi.org/tools/{{id.split('-')[0]}}" target="_blank" rel="noopener noreferrer">{{lang.words.install|title()}}</a>
             {% else %}
-                <button type="button" class="admin-tool-link" onclick="updateService('{{service.0}}', 'install')">{{lang.words.install|title()}}</button>
+                <button type="button" class="admin-tool-link" onclick="updateService('{{id}}', 'install')">{{lang.words.install|title()}}</button>
             {% endif %}
         {% else %}
             <span class="admin-tool-management">{{ metadata.get('management', 'External') }}</span>
         {% endif %}
-	</td>
-    <td>{{ service_info['desc'] | safe }}</td>
-    <td></td>
+    </td>
+</tr>
+<tr class="admin-tool-details" id="tool-details-{{ id }}" hidden>
+    <td colspan="6">
+        <p>{{ service_info.desc }}</p>
+        <div class="tool-meta">
+            <code>{{ id }}</code>
+            {% if metadata.management and metadata.category != 'distributed' %}<span>{{ metadata.management }}</span>{% endif %}
+            {% if activity %}<span>{{ activity }}</span>{% endif %}
+            {% if metadata.last_heartbeat %}<span>{{ dt.heartbeat }} <time datetime="{{ metadata.last_heartbeat }}">{{ metadata.last_heartbeat }}</time></span>{% endif %}
+        </div>
+        <p>{{ u[version.version_source] if is_installed else u.unknown_version }}
+            {% if not workers and metadata.inventory_state in ('not_detected', 'not_reported') %}{{ u[metadata.inventory_state] }}{% endif %}
+        </p>
+    </td>
 </tr>
 {% endmacro %}
 
-<tr id="roxy-wi" class="admin-tool-row">
-    <td class="padding10 first-collumn"><b>Roxy-WI</b></td>
-    <td>—</td><td>—</td>
-    <td class="admin-version-cell">{{ versions.current_ver }}</td>
-    <td class="admin-version-cell">{{ versions.new_ver or '—' }}</td>
+<tr id="roxy-wi" class="admin-row admin-tool-row">
+    {{ tool_name('roxy-wi', 'Roxy-WI', 'Roxy-WI') }}
+    <td class="admin-tool-status-cell" colspan="2">
+        {% if package_deployment %}{{ desc.main_app }}{% else %}<span title="{{ u.external_help }}">{{ u.external_update }}</span>{% endif %}
+    </td>
+    <td class="admin-version-cell" data-label="{{ t.current }}"><b>{{ versions.current_ver }}</b></td>
+    <td class="admin-version-cell" data-label="{{ t.latest }}">{{ versions.new_ver or '' }}</td>
     <td class="admin-actions-cell">
         {% call admin_action_menu(lang.words.actions|title()) %}
             <button type="button" class="admin-action-item" onclick="checkUpdateRoxy()">
@@ -120,13 +162,17 @@
             {% endif %}
         {% endcall %}
     </td>
-    <td>{{ lang.admin_page.desc.main_app }}{% if not package_deployment %}<br><small title="{{ u.external_help }}">{{ u.external_update }}</small>{% endif %}</td>
-    <td></td>
 </tr>
-{% for category, title in (('internal', 'Roxy-WI processes'), ('distributed', 'Distributed services'), ('local', 'Local and infrastructure services')) %}
+<tr class="admin-tool-details" id="tool-details-roxy-wi" hidden>
+    <td colspan="6">
+        <p>{{ desc.main_app }}</p>
+        {% if not package_deployment %}<p>{{ u.container_note }}</p>{% endif %}
+    </td>
+</tr>
+{% for category in ('internal', 'distributed', 'local') %}
     {% set category_services = services|selectattr('4.category', 'equalto', category)|list %}
     {% if category_services %}
-    <tr class="admin-tools-section"><td colspan="8">{{ title }}</td></tr>
+    <tr class="admin-tools-section"><td colspan="6">{{ t[category] }}</td></tr>
     {% for service in category_services %}{{ render_service(service) }}{% endfor %}
     {% endif %}
 {% endfor %}

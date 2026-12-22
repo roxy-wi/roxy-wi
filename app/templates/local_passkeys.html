@@ -1,44 +1,77 @@
-{% extends "user_settings.html" %}
+{% extends 'user_settings.html' %}
 {% import 'languages/'+lang|default('en')+'.html' as mfa_lang %}
 {% from 'languages/en.html' import local_mfa as mfa_en %}
 {% set mfa = mfa_lang.local_mfa|default(mfa_en) %}
-{% block title %}{{mfa.passkeys}}{% endblock %}
-{% block h2 %}{{mfa.passkeys}}{% endblock %}
+{% block title %}{{ mfa.passkeys }}{% endblock %}
 {% block settings_content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/passkeys.css', v='10.2-4') }}">
-<section class="passkeys-panel" aria-labelledby="passkeys-title">
-    <h3 id="passkeys-title">{{mfa.passkey_heading}}</h3>
-    <p>{{mfa.passkey_intro}}</p>
-    <p><a href="/security" class="link">{{mfa.account_security}}</a></p>
+<section class="passkeys-panel settings-list" aria-labelledby="passkeys-title">
+    <h3 id="passkeys-title">{{ mfa.passkeys }}</h3>
+    <p class="security-help">{{ mfa.passkey_intro }}</p>
     {% if not passkeys_configured %}
-    <div class="alert alert-warning" style="display:block">{{mfa.passkey_unavailable}}</div>
+    <p class="alert alert-warning" role="status">{{ mfa.passkey_unavailable }}</p>
     {% elif not passkeys_enabled %}
-    <div class="alert alert-warning" style="display:block">{{mfa.passkey_wrong_address|default(mfa_en.passkey_wrong_address)}}</div>
+    <p class="alert alert-warning" role="status">{{ mfa.passkey_wrong_address|default(mfa_en.passkey_wrong_address) }}</p>
     {% endif %}
-    {% if passkeys_at_limit %}<p role="status">{{mfa.passkey_limit|default(mfa_en.passkey_limit)}}</p>{% endif %}
-    {% if passkeys_last_required %}<p role="status">{{mfa.passkey_last_required|default(mfa_en.passkey_last_required)}}</p>{% endif %}
-    <table class="overview passkeys-table" role="table">
-        <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">{{mfa.passkey_label}}</th><th role="columnheader" scope="col">{{mfa.passkey_created}}</th><th role="columnheader" scope="col">{{mfa.passkey_last_used}}</th><th role="columnheader" scope="col">{{mfa.passkey_action}}</th></tr></thead>
-        <tbody role="rowgroup">{% for credential in passkeys %}
-        <tr role="row"><td role="cell"><span class="passkey-mobile-label" aria-hidden="true">{{mfa.passkey_label}}</span><span>{{credential.name}}</span></td>
-            <td role="cell"><span class="passkey-mobile-label" aria-hidden="true">{{mfa.passkey_created}}</span><span data-passkey-time="{{credential.created_at}}">{{credential.created_at}}</span></td>
-            <td role="cell"><span class="passkey-mobile-label" aria-hidden="true">{{mfa.passkey_last_used}}</span><span data-passkey-time="{{credential.last_used_at or ''}}">{{mfa.passkey_never}}</span></td>
-            <td role="cell"><span class="passkey-mobile-label" aria-hidden="true">{{mfa.passkey_action}}</span><button type="button" data-passkey-remove="{{credential.credential_hash}}" {% if not passkeys_enabled or passkeys_last_required %}disabled{% endif %}>{{mfa.passkey_remove}}</button></td></tr>
-        {% else %}<tr role="row"><td role="cell" colspan="4">{{mfa.passkey_empty}}</td></tr>{% endfor %}</tbody>
+    {% if passkeys_at_limit %}<p class="settings-feedback" role="status">{{ mfa.passkey_limit|default(mfa_en.passkey_limit) }}</p>{% endif %}
+    {% if passkeys_last_required %}<p class="settings-feedback" role="status">{{ mfa.passkey_last_required|default(mfa_en.passkey_last_required) }}</p>{% endif %}
+    <p class="settings-feedback" id="passkey-status" role="status" aria-live="polite"></p>
+    <table class="overview settings-table passkeys-table" role="table" aria-label="{{ mfa.passkey_heading }}">
+        <thead role="rowgroup">
+            <tr class="overviewHead" role="row">
+                <th scope="col" role="columnheader">{{ mfa.passkey_label }}</th>
+                <th scope="col" role="columnheader">{{ mfa.passkey_created }}</th>
+                <th scope="col" role="columnheader">{{ mfa.passkey_last_used }}</th>
+                <th scope="col" role="columnheader">{{ mfa.passkey_action }}</th>
+            </tr>
+        </thead>
+        <tbody role="rowgroup">
+        {% for credential in passkeys %}
+            <tr role="row">
+                <td role="cell" class="settings-name">{{ credential.name }}</td>
+                <td role="cell" data-label="{{ mfa.passkey_created }}">
+                    <span data-passkey-time="{{ credential.created_at }}">{{ credential.created_at }}</span>
+                </td>
+                <td role="cell" data-label="{{ mfa.passkey_last_used }}">
+                    <span data-passkey-time="{{ credential.last_used_at or '' }}">{{ mfa.passkey_never }}</span>
+                </td>
+                <td role="cell" class="settings-action">
+                    <button type="button" class="rw-button rw-button-secondary" data-passkey-remove="{{ credential.credential_hash }}"
+                            {% if not passkeys_enabled or passkeys_last_required %}disabled{% endif %}>{{ mfa.passkey_remove }}</button>
+                </td>
+            </tr>
+        {% else %}
+            <tr role="row"><td role="cell" colspan="4">{{ mfa.passkey_empty }}</td></tr>
+        {% endfor %}
+        </tbody>
     </table>
-    <div class="passkeys-add">
-        <label for="passkey-name">{{mfa.passkey_name}}</label>
-        <input class="form-control" id="passkey-name" maxlength="80" placeholder="{{mfa.passkey_example}}" autocomplete="off">
-        <button type="button" id="passkey-add" {% if not passkeys_enabled or passkeys_at_limit %}disabled{% endif %}>{{mfa.passkey_add}}</button>
-    </div>
-    <p id="recovery-count" aria-live="polite"></p>
-    <p id="passkey-status" role="status" aria-live="polite"></p>
-    <div id="passkey-recovery" hidden>
-        <h3>{{mfa.recovery_codes}}</h3>
-        <p>{{mfa.save_once}}</p>
-        <pre id="passkey-recovery-codes"></pre>
-        <a class="link" href="/security/passkeys">{{mfa.passkey_saved}}</a>
+    <div class="settings-add">
+        <button type="button" class="add-button" id="passkey-add" aria-haspopup="dialog"
+                {% if not passkeys_enabled or passkeys_at_limit %}disabled{% endif %}>+ {{ mfa.passkey_add }}</button>
     </div>
 </section>
-<script>document.querySelectorAll('[data-passkey-time]').forEach(element => { if (element.dataset.passkeyTime) element.textContent = new Date(Number(element.dataset.passkeyTime) * 1000).toISOString().slice(0, 19).replace('T', ' '); });</script>
+<section class="security-card" aria-labelledby="passkey-recovery-title">
+    <div class="security-row">
+        <div>
+            <h3 id="passkey-recovery-title">{{ mfa.recovery_codes }}</h3>
+            <p id="recovery-count" aria-live="polite">{{ mfa.loading }}</p>
+            <p class="security-help" id="recovery-help"></p>
+        </div>
+        <a id="passkey-security-link" href="{{ url_for('local_auth.security_page') }}#regenerate-recovery" class="rw-button ui-button ui-widget ui-corner-all">{{ mfa.account_security }}</a>
+    </div>
+    <div id="passkey-recovery" tabindex="-1" hidden>
+        <p>{{ mfa.save_once }}</p>
+        <pre class="security-recovery" id="passkey-recovery-codes"></pre>
+        <a class="rw-button ui-button ui-widget ui-corner-all" href="{{ url_for('passkeys.page') }}">{{ mfa.passkey_saved }}</a>
+    </div>
+</section>
+{% if passkeys_enabled and not passkeys_at_limit %}
+<template id="passkey-editor">
+    <form autocomplete="off">
+        <label for="passkey-name">{{ mfa.passkey_name }}</label>
+        <input class="form-control" id="passkey-name" maxlength="80" placeholder="{{ mfa.passkey_example }}"
+               aria-describedby="passkey-error" required>
+        <p role="alert" class="security-error" id="passkey-error"></p>
+    </form>
+</template>
+{% endif %}
 {% endblock %}

@@ -1,42 +1,8 @@
-.personal-tokens-page > p {
-    margin: 0 0 16px;
-}
-
-#personal-token-status:empty,
 .token-editor [hidden],
 .token-disclosure {
     display: none !important;
 }
 
-#personal-token-status:not(:empty) {
-    padding: 10px 12px;
-    background: var(--rw-surface);
-    border-left: 3px solid var(--rw-primary);
-    border-radius: 4px;
-}
-
-#personal-token-table {
-    width: 100% !important;
-}
-
-#personal-token-table th,
-#personal-token-table td {
-    padding: 10px 8px;
-    overflow-wrap: anywhere;
-    vertical-align: middle;
-}
-
-#personal-token-table tr {
-    border-bottom: 1px solid var(--rw-border);
-}
-
-#personal-token-table .token-empty {
-    padding: 28px 12px;
-    text-align: center;
-    color: var(--rw-text-muted);
-}
-
-.token-name,
 .token-group {
     max-width: 220px;
 }
@@ -56,25 +22,12 @@
     font-size: 12px;
 }
 
-.token-add {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: 12px;
-}
-
 body:has(.security-confirm-dialog) .token-dialog {
     visibility: hidden;
 }
 
 .token-dialog .ui-dialog-titlebar {
     padding: 10px 16px;
-}
-
-.token-editor-footer button.rw-button,
-.token-actions button.rw-button {
-    min-height: 36px;
-    padding: 7px 16px;
-    white-space: normal;
 }
 
 .token-dialog.ui-dialog {
@@ -223,44 +176,6 @@ body:has(.security-confirm-dialog) .token-dialog {
 }
 
 @media (max-width: 1080px) {
-    #personal-token-table thead {
-        position: absolute;
-        clip-path: inset(50%);
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-    }
-
-    #personal-token-table,
-    #personal-token-table tbody {
-        display: block;
-    }
-
-    #personal-token-table tr {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: start;
-        gap: 8px;
-        padding: 12px 14px;
-        margin-bottom: 12px;
-        border: 1px solid var(--rw-border);
-        border-radius: var(--rw-radius);
-        background: var(--rw-surface);
-    }
-
-    #personal-token-table td {
-        grid-column: 1 / -1;
-        max-width: none;
-        padding: 0;
-    }
-
-    #personal-token-table .token-name {
-        grid-row: 1;
-        grid-column: 1;
-        font-size: 16px;
-        font-weight: bold;
-    }
-
     #personal-token-table .token-state {
         grid-column: 2;
         grid-row: 1;
@@ -274,13 +189,6 @@ body:has(.security-confirm-dialog) .token-dialog {
     #personal-token-table tr:not(.token-expanded) :is(.token-group, .token-scopes, .token-used, .token-actions),
     #personal-token-table .token-actions:empty {
         display: none;
-    }
-
-    #personal-token-table :is(.token-group, .token-scopes, .token-expiry, .token-used)::before {
-        content: attr(data-label);
-        display: inline-block;
-        margin-right: 10px;
-        color: var(--rw-text-muted);
     }
 
     #personal-token-table .token-disclosure {
@@ -302,7 +210,6 @@ body:has(.security-confirm-dialog) .token-dialog {
 
 @media (max-width: 900px) {
     .token-editor-body { flex: 1; }
-    .token-editor-footer button.rw-button, .token-actions button.rw-button, .token-add button { min-height: 44px; }
     .token-dialog.ui-dialog { max-height: calc(100dvh - 16px); }
 }
 

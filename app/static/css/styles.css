@@ -374,41 +374,6 @@ pre {
 .overview tr {
     border: none;
 }
-.admin-tools-section td {
-	padding: 14px 10px 8px;
-	font-weight: 600;
-	background: var(--color-gray-alpha);
-}
-.admin-tool-row td {
-	padding-top: 10px;
-	padding-bottom: 10px;
-	vertical-align: middle;
-}
-.admin-tool-status-cell {
-	white-space: nowrap;
-}
-.admin-tool-status-cell .server-status {
-	margin-right: 6px;
-}
-.admin-tool-instances {
-	white-space: nowrap;
-}
-.admin-tool-stale {
-	color: var(--color-wanring);
-	font-size: 12px;
-}
-.admin-tool-management {
-	color: var(--color-secondary);
-	white-space: nowrap;
-}
-.admin-tool-link {
-	padding: 0;
-	border: 0;
-	background: transparent;
-	color: var(--blue-color);
-	text-decoration: underline;
-	cursor: pointer;
-}
 .services-overview-content {
 	padding: 5px 14px 0;
 }
@@ -465,12 +430,6 @@ pre {
 }
 .checkbox-head {
 	padding: 0 0 0 10px;
-}
-.ip-field {
-	width: 100px;
-}
-.cred-field {
-	min-width: 225px;
 }
 .syn-flood-protection-field {
 	padding-left: 45px;

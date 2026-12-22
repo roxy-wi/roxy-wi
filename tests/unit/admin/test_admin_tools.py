@@ -177,7 +177,7 @@ def test_tools_template_renders_worker_health_and_version_before_actions(app):
     assert html.index('admin-version-cell') < html.index('admin-actions-cell')
 
     admin_template = Path('app/templates/admin.html').read_text(encoding='utf-8')
-    tools_header = admin_template.split('<div id="tools">', 1)[1].split('</thead>', 1)[0]
+    tools_header = admin_template.split('id="services_table"', 1)[1].split('</thead>', 1)[0]
     assert tools_header.index('admin-version-cell') < tools_header.index('admin-actions-cell')
 
 
