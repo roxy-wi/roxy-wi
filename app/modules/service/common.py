@@ -159,7 +159,7 @@ def overview_backends(server_ip: str, service: str) -> Union[str, dict]:
 		try:
 			config_file = roxywi_common.get_files(config_dir, format_file, server_ip)
 			if len(config_file) == 0:
-				raise 'there is no config file'
+				raise Exception('there is no config file')
 			sections = section_mod.get_sections(config_dir + config_file[0], service=service)
 		except Exception as e:
 			cfg = config_common.generate_config_path(service, server_ip)

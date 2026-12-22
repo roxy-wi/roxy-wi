@@ -174,7 +174,7 @@ def select_chart_samples(service, addresses, since):
 def select_table_metrics(group_id):
 	try:
 		# Get current time
-		now = datetime.now()
+		now = utc_now()
 
 		# Define time ranges
 		one_hour_ago = now - timedelta(hours=1)
@@ -309,7 +309,7 @@ def select_service_table_metrics(service: str, group_id: int):
 			return []  # Unsupported service
 
 		# Get current time
-		now = datetime.now()
+		now = utc_now()
 
 		# Define time ranges
 		one_hour_ago = now - timedelta(hours=1)
