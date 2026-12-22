@@ -2,7 +2,7 @@ import json
 import time
 from typing import Union, Literal
 
-from flask import render_template, request, jsonify, g, Response, stream_with_context
+from flask import abort, render_template, request, jsonify, g, Response, stream_with_context
 from flask_jwt_extended import jwt_required
 from flask_pydantic import validate
 from pydantic import IPvAnyAddress
@@ -84,7 +84,8 @@ def metrics_ram(body: IpRequest):
 @bp.route('/<service>/table-metrics')
 @check_services
 def table_metrics(service):
-    roxywi_common.check_user_group_for_flask()
+    if not roxywi_common.check_user_group_for_flask():
+        abort(403)
     lang = roxywi_common.get_user_lang_for_flask()
     group_id = roxywi_common.get_user_group(id=1)
 
