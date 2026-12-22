@@ -46,6 +46,8 @@ def check_login():
         'static', 'main.get_version', 'service.check_service', 'favicon',
         'health.live', 'health.ready', 'local_auth.login_complete',
         'local_totp.enrollment_start', 'local_totp.enrollment_confirm',
+        'passkeys.login_options', 'passkeys.login_finish', 'passkeys.factor_options',
+        'passkeys.enrollment_options', 'passkeys.enrollment_finish', 'passkeys.register_status',
     )
     if request.endpoint not in allowed_endpoints:
         try:
