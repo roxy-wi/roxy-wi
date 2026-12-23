@@ -45,7 +45,12 @@ def test_update_endpoint_does_not_claim_seeded_components_are_installed(product_
     assert 'No current report' in response.text
     table = BeautifulSoup(response.text, 'html.parser')
     for name in ('fail2ban', 'rabbitmq-server'):
-        assert table.find(id=name).select('.admin-version-cell')[1].get_text(strip=True) == '—'
+        row = table.find(id=name)
+        assert [cell.get_text(strip=True) for cell in row.select('.admin-version-cell')] == ['', '']
+        assert row.find(id=f'current-version-{name}') is None
+        assert 'No recent data' in row.get_text(strip=True)
+        details = table.find(id=f'tool-details-{name}')
+        assert 'The installed version could not be verified.' in details.get_text(strip=True)
 
 
 def test_non_admin_cannot_read_deployment_versions(product_client, product, monkeypatch):

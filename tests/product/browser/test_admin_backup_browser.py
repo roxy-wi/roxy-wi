@@ -62,6 +62,7 @@ def test_remote_save_edit_clone_and_delete(logged_in, product_url, product):
     expect(row).to_contain_text('Next run')
     row.locator('.backup-name').click()
     expect(page.locator('#backup-server')).to_be_disabled()
+    expect(page.locator('#backup-description')).to_have_value(name)
     choose(page, 'backup-time', 'Daily')
     with page.expect_response(f'**/api/server/backup/fs/{job.id}') as changed:
         submit(page)
