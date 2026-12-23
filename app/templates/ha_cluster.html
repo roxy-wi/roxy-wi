@@ -4,7 +4,7 @@
 {% block content %}
 {% from 'include/input_macros.html' import input, checkbox, copy_to_clipboard, select %}
 <link rel="stylesheet" href="{{ url_for('static',filename='css/pacemaker.css',v='10.0-3') }}">
-<script src="{{ url_for('static', filename='js/ha.js', v='10.1-2') }}"></script>
+<script src="{{ url_for('static', filename='js/ha.js', v='10.1-3') }}"></script>
 <script src="/static/js/overview.js"></script>
 <link href="{{ url_for('static', filename='css/servers.css') }}" rel="stylesheet"/>
 <link href="{{ url_for('static', filename='css/ha.css') }}" rel="stylesheet">
@@ -96,6 +96,7 @@
     <div class="checks"></div>
 </div>
 <div id="create-ha-cluster-step-2" class="rw-operations-workspace" style="display: none;">
+    <div id="ha-cluster-save-progress" role="status" class="alert alert-warning" hidden></div>
     <table class="overview" id="create-ha-cluster-step-2-overview"
            title="{{lang.words.create|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}"
            data-edit="{{lang.words.edit|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}">

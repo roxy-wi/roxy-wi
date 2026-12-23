@@ -1,4 +1,21 @@
 ---
+- name: Pull and verify the selected HAProxy image before writing configuration
+  when: not ansible_check_mode
+  block:
+    - ansible.builtin.command:
+        argv: [docker, pull, "{{ HAPROXY_IMAGE }}"]
+      register: haproxy_docker_pull
+      changed_when: "'Downloaded newer image' in haproxy_docker_pull.stdout"
+
+    - ansible.builtin.command:
+        argv: [docker, run, --rm, --network, none, --entrypoint, haproxy, "{{ HAPROXY_IMAGE }}", -v]
+      register: haproxy_docker_version
+      changed_when: false
+
+    - ansible.builtin.assert:
+        that: haproxy_docker_version.stdout is match('^HAProxy version ' ~ (HAPVER | regex_escape) ~ '[.][0-9]+')
+        fail_msg: The HAProxy container executable is outside the requested series.
+
 - name: Ensuring config directories exist.
   file:
     path: "{{ HAP_DIR }}"
@@ -39,7 +56,7 @@
 - name: Create HAProxy.
   docker_container:
     name: "{{ CONT_NAME }}"
-    image: "haproxytech/haproxy-alpine:{{haproxy_version}}"
+    image: "{{ HAPROXY_IMAGE }}"
     recreate: yes
     network_mode: host
     volumes:

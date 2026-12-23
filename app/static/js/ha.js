@@ -254,8 +254,29 @@ function createHaClusterStep2(edited=false, cluster_id=0, jsonData='') {
 	if (edited) {
 		tabel_title = $("#create-ha-cluster-step-2-overview").attr('data-edit');
 	}
+	let pending = false;
+	function submit(reconfigure) {
+		if (pending) return;
+		const dialog = $('#create-ha-cluster-step-2');
+		const widget = dialog.dialog('widget');
+		pending = true;
+		widget.find('.ui-dialog-buttonpane button, .ui-dialog-titlebar-close').button('disable');
+		dialog.attr('aria-busy', 'true');
+		dialog.find('table').prop('inert', true);
+		dialog.find('#ha-cluster-save-progress').text(wait_mess_word).prop('hidden', false);
+		function finish(success) {
+			pending = false;
+			dialog.attr('aria-busy', 'false');
+			dialog.find('table').prop('inert', false);
+			dialog.find('#ha-cluster-save-progress').prop('hidden', true);
+			widget.find('.ui-dialog-buttonpane button, .ui-dialog-titlebar-close').button('enable');
+			if (success) dialog.dialog('close');
+		}
+		if (!saveCluster(jsonData, cluster_id, edited, reconfigure, finish)) finish(false);
+	}
 	let dialog_div = $("#create-ha-cluster-step-2").dialog({
 		autoOpen: false,
+		beforeClose: function () { return !pending; },
 		classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
 		open: function () {
 			$('.ui-widget-overlay').last().addClass('ha-cluster-overlay');
@@ -277,12 +298,12 @@ function createHaClusterStep2(edited=false, cluster_id=0, jsonData='') {
 		buttons: [{
 			text: save_word,
 			click: function () {
-				if (saveCluster(jsonData, cluster_id, edited)) $(this).dialog("close");
+				submit(0);
 			}
 		}, {
 			text: apply_word,
 			click: function () {
-				if (saveCluster(jsonData, cluster_id, edited, 1)) $(this).dialog("close");
+				submit(1);
 			}
 		}, {
 			text: back_word,
@@ -311,7 +332,7 @@ function readHaVrid(selector) {
 	}
 	return value;
 }
-function saveCluster(jsonData, cluster_id=0, edited=0, reconfigure=0) {
+function saveCluster(jsonData, cluster_id=0, edited=0, reconfigure=0, finish) {
 	const vrid = readHaVrid('#ha-cluster-vrid');
 	if (vrid === undefined) return false;
 	jsonData.vrid = vrid;
@@ -365,16 +386,18 @@ function saveCluster(jsonData, cluster_id=0, edited=0, reconfigure=0) {
 	jsonData['services']['nginx'] = {'enabled': nginx, 'docker': nginx_docker, 'container_engine': $('#nginx_cluster_engine').val()};
 	jsonData['services']['apache'] = {'enabled': apache, 'docker': $('#apache_cluster_engine').val() === 'native' ? 0 : 1, 'container_engine': $('#apache_cluster_engine').val()};
 	jsonData['router_id'] = $('#router_id-' + cluster_id).val();
+	jsonData.reconfigure = Boolean(reconfigure);
 	$.ajax({
 		url: url,
 		type: req_method,
-		async: false,
+		complete: function () { finish(saved); },
 		data: JSON.stringify(jsonData),
 		contentType: "application/json; charset=utf-8",
 		success: function (data) {
 			if (data.status === 'failed') {
 				toastr.error(data.error);
 			} else {
+				if (reconfigure && data.tasks_ids?.length) runInstallationTaskCheck(data.tasks_ids);
 				if (!edited) {
 					saved = true;
 					cluster_id = data.id;
@@ -390,69 +413,7 @@ function saveCluster(jsonData, cluster_id=0, edited=0, reconfigure=0) {
 			}
 		}
 	});
-	if (reconfigure && saved) {
-		Reconfigure(jsonData, cluster_id);
-	}
-	return saved;
-}
-function Reconfigure(jsonData, cluster_id) {
-	let servers = JSON.parse(JSON.stringify(jsonData));
-	$.when(installServiceCluster(jsonData, 'keepalived', cluster_id)).done(function () {
-		if (servers['services']['haproxy']['enabled']) {
-			$.when(installServiceCluster(jsonData, 'haproxy', cluster_id)).done(function () {
-				if (servers['services']['nginx']['enabled']) {
-					$.when(installServiceCluster(jsonData, 'nginx', cluster_id)).done(function () {
-						if (servers['services']['apache']['enabled']) {
-							installServiceCluster(jsonData, 'apache', cluster_id);
-						}
-					});
-				} else {
-					if (servers['services']['apache']['enabled']) {
-						installServiceCluster(jsonData, 'apache', cluster_id);
-					}
-				}
-			});
-		} else {
-			if (servers['services']['nginx']['enabled']) {
-				$.when(installServiceCluster(jsonData, 'nginx', cluster_id)).done(function () {
-					if (servers['services']['apache']['enabled']) {
-						installServiceCluster(jsonData, 'apache', cluster_id);
-					}
-				});
-			} else {
-				if (servers['services']['apache']['enabled']) {
-					installServiceCluster(jsonData, 'apache', cluster_id);
-				}
-			}
-		}
-	});
-}
-function installServiceCluster(jsonData, service, cluster_id) {
-	let servers = JSON.parse(JSON.stringify(jsonData));
-	servers['cluster_id'] = cluster_id;
-	let timeout_mess = translate_div.attr('data-roxywi_timeout');
-	let something_wrong = translate_div.attr('data-something_wrong');
-	return $.ajax({
-		url: "/install/" + service,
-		type: "POST",
-		data: JSON.stringify(servers),
-		contentType: "application/json; charset=utf-8",
-		statusCode: {
-			500: function () {
-				toastr.error(something_wrong);
-			},
-			504: function () {
-				toastr.error(timeout_mess);
-			},
-		},
-		success: function (data) {
-			if (data.status === 'failed') {
-				toastr.error(data.error);
-			} else {
-				runInstallationTaskCheck(data.tasks_ids);
-			}
-		}
-	});
+	return true;
 }
 function add_vip_ha_cluster(cluster_id, cluster_name, vip_id='', vip='', edited=0) {
 	$('#vrrp-ip-add-vrid').val('');

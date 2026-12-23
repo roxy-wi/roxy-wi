@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 from flask_jwt_extended import create_access_token
 
@@ -5,6 +7,7 @@ import app.api.routes.routes as api
 import app.views.install.views as install
 import app.views.ha.views as ha
 from app.modules.db.db_model import InstallationTasks, Groups
+from app.modules.service.haproxy_releases import Target
 
 
 @pytest.fixture()
@@ -75,9 +78,24 @@ def test_installation_returns_id_and_operation(client, monkeypatch, api_headers)
 
 @pytest.mark.parametrize('reconfigure', [True, False])
 def test_cluster_create_preserves_id_and_returns_operations(client, monkeypatch, api_headers, reconfigure):
-    monkeypatch.setattr(ha.ha_cluster, 'create_cluster', lambda *_: 12)
     monkeypatch.setattr(ha.ha_cluster, 'get_services_dict', lambda _: {'haproxy': {'enabled': True}})
+    # The cluster is synthetic; satisfy the real release preflight without SSH.
+    monkeypatch.setattr(ha.service_mod.server_sql, 'get_server',
+                        lambda server_id: SimpleNamespace(ip=f'192.0.2.{server_id}', group_id=1, registration_key=f'{server_id:032x}'))
+    monkeypatch.setattr(ha.service_mod, 'active_haproxy_installations', lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(ha.service_mod, '_locked_installation_servers', lambda ids: {
+        ident: (f'192.0.2.{ident}', f'{ident:032x}', 1) for ident in ids})
+    probes = []
+    def inspect(ip):
+        probes.append(ip)
+        return Target('debian', '13', 'trixie', 'x86_64', 'apt'), ['3.0.12']
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target', inspect)
     calls = []
+
+    def create_cluster(*_):
+        assert probes == (['192.0.2.10', '192.0.2.11'] if reconfigure else [])
+        return 12
+    monkeypatch.setattr(ha.ha_cluster, 'create_cluster', create_cluster)
 
     def install_service(service, *_):
         calls.append(service)
@@ -86,7 +104,21 @@ def test_cluster_create_preserves_id_and_returns_operations(client, monkeypatch,
     monkeypatch.setattr(ha.service_mod, 'install_service', install_service)
     response = client.post('/api/ha/cluster', headers=api_headers,
                            json={'name': 'test', 'services': {'haproxy': {'enabled': True}},
+                                 'servers': [{'id': 10, 'eth': 'eth0', 'master': True},
+                                             {'id': 11, 'eth': 'eth0', 'master': False}],
                                  'reconfigure': reconfigure})
     assert response.status_code == 201
     assert response.get_json() == {'id': 12, 'tasks_ids': [101, 102] if reconfigure else []}
     assert calls == (['keepalived', 'haproxy'] if reconfigure else [])
+    assert probes == (['192.0.2.10', '192.0.2.11'] if reconfigure else [])
+
+
+def test_reconfigure_cluster_without_members_does_not_save_or_queue(client, monkeypatch, api_headers):
+    def unexpected(*_):
+        pytest.fail('A cluster without targets must not save or queue installation')
+    monkeypatch.setattr(ha.ha_cluster, 'create_cluster', unexpected)
+    monkeypatch.setattr(ha.service_mod, 'install_service', unexpected)
+    response = client.post('/api/ha/cluster', headers=api_headers,
+                           json={'name': 'test', 'services': {'haproxy': {'enabled': True}},
+                                 'reconfigure': True})
+    assert response.status_code == 400

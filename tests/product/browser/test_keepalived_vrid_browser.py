@@ -6,6 +6,7 @@ from playwright.sync_api import expect
 
 from app.modules.db.db_model import HaClusterRouter, HaClusterVip, InstallationTasks
 from tests.product.test_keepalived_vrid import members, cluster_body
+from app.modules.service.haproxy_releases import Target
 
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(
@@ -16,6 +17,8 @@ pytestmark = [pytest.mark.browser, pytest.mark.skipif(
 def cluster_page(logged_in, product_url, members, monkeypatch):
     # Replace external package/probe availability; keep forms and mutation APIs real.
     monkeypatch.setattr('app.modules.common.common.is_tool', lambda _name: True)
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target',
+                        lambda _ip: (Target('debian', '13', 'trixie', 'x86_64', 'apt'), ['3.0.12']))
     page = logged_in
     page.route('**/api/service/**/status', lambda route: route.fulfill(
         json={'status': 'running', 'Version': '2.2.8'}))

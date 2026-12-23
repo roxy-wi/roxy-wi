@@ -4,6 +4,7 @@
   become: yes
   become_method: sudo
   gather_facts: yes
+  any_errors_fatal: true
   roles:
     - role: haproxy
       environment:
@@ -18,6 +19,11 @@
   become: yes
   become_method: sudo
   gather_facts: yes
+  any_errors_fatal: true
+  pre_tasks:
+    - ansible.builtin.include_role:
+        name: haproxy
+        tasks_from: verify_target
   roles:
     - role: docker
       environment:

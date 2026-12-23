@@ -114,6 +114,48 @@ jobs:
           python -m pytest tests/integration/test_haproxy_config_files_linux.py
           tests/integration/test_waf_haproxy_install_linux.py -q --no-cov
 
+  haproxy-34-apt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ['debian:trixie-slim', 'ubuntu:26.04']
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify native HAProxy installation in a disposable APT target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bash tests/integration/test_haproxy_34_apt.sh "$TARGET"
+
+  haproxy-34:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install -r requirements.txt -r requirements-dev.txt
+          python -m playwright install --with-deps chromium --only-shell
+      - name: Verify the installer template and Stats actions against HAProxy 3.4 LTS
+        env:
+          ROXYWI_TEST_BROWSER: '1'
+        run: |
+          config="$RUNNER_TEMP/haproxy-34.cfg"
+          python tests/fixtures/haproxy_34.py > "$config"
+          image=haproxytech/haproxy-alpine:3.4.9
+          docker run --rm --network none -v "$config:/tmp/test.cfg:ro" "$image" haproxy -c -f /tmp/test.cfg
+          id=$(docker run -d -p 127.0.0.1::1999 -v "$config:/tmp/test.cfg:ro" "$image" haproxy -db -f /tmp/test.cfg)
+          trap 'docker rm -f "$id"' EXIT
+          address=$(docker port "$id" 1999/tcp)
+          [[ "$address" =~ ^127[.]0[.]0[.]1:[0-9]+$ ]]
+          export ROXYWI_TEST_HAPROXY_34_PORT="${address##*:}"
+          python -m pytest -q --no-cov tests/product/browser/test_haproxy_stats_browser.py::test_live_haproxy_34_stats_and_state_transitions
+
   unit-tests:
     runs-on: ubuntu-latest
     # Includes dependency setup and the full growing coverage suite. A passing

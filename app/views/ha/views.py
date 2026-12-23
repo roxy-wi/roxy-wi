@@ -17,6 +17,7 @@ from app.middleware import get_user_params, page_for_admin, check_group, check_s
 from app.modules.common.common_classes import SupportClass
 from app.modules.roxywi.class_models import BaseResponse, IdResponse, HAClusterRequest, HAClusterVIP, GroupQuery
 from app.modules.roxywi.exception import RoxywiConflictError, RoxywiValidationError
+from app.modules.service.haproxy_releases import ReleaseSelectionError
 
 
 def _guard_requested_installation(function):
@@ -24,8 +25,11 @@ def _guard_requested_installation(function):
     def wrapped(self, *args, body, **kwargs):
         if not body.reconfigure:
             return function(self, *args, body=body, **kwargs)
-        with service_mod.cluster_installation_guard(body):
-            return function(self, *args, body=body, **kwargs)
+        try:
+            with service_mod.cluster_installation_guard(body):
+                return function(self, *args, body=body, **kwargs)
+        except ReleaseSelectionError as error:
+            return jsonify(status='failed', error=error.public_message), 400
     return wrapped
 
 
@@ -311,22 +315,21 @@ class HAView(HAMutationView):
           default:
             description: Unexpected error
         """
+        if body.reconfigure:
+            # The request guard owns the outer transaction. Exceptions must
+            # escape it: converting an enqueue error to a response here would
+            # commit a partially mutated cluster and its earlier jobs.
+            cluster_id = ha_cluster.create_cluster(body, self.group_id)
+            response, _ = self._install_service(body, cluster_id)
+            return {'id': cluster_id, 'tasks_ids': response.get_json()['tasks_ids']}, 201
+
         try:
             cluster_id = ha_cluster.create_cluster(body, self.group_id)
         except (RoxywiConflictError, RoxywiValidationError):
             raise
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot create cluster')
-
-        tasks_ids = []
-        if body.reconfigure:
-            try:
-                response, _ = self._install_service(body, cluster_id)
-                tasks_ids = response.get_json()['tasks_ids']
-            except Exception as e:
-                return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot reconfigure cluster')
-
-        return {'id': cluster_id, 'tasks_ids': tasks_ids}, 201
+        return {'id': cluster_id, 'tasks_ids': []}, 201
 
     @validate(body=HAClusterRequest)
     @_guard_requested_installation
@@ -407,19 +410,16 @@ class HAView(HAMutationView):
           default:
             description: Unexpected error
         """
+        if body.reconfigure:
+            ha_cluster.update_cluster(body, cluster_id, self.group_id)
+            return self._install_service(body, cluster_id)
+
         try:
             ha_cluster.update_cluster(body, cluster_id, self.group_id)
         except RoxywiConflictError:
             raise
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot update cluster')
-
-        if body.reconfigure:
-            try:
-                return self._install_service(body, cluster_id)
-            except Exception as e:
-                return roxywi_common.handler_exceptions_for_json_data(e, 'Cannot reconfigure cluster')
-
         return BaseResponse().model_dump(mode='json'), 201
 
     @staticmethod

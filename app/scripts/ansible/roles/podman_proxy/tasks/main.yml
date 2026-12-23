@@ -8,6 +8,11 @@
       - service in ['haproxy', 'nginx', 'apache']
     fail_msg: Podman proxy provisioning requires Python 3.9+ as python3, systemd and a supported Debian/Ubuntu or EL 8/9 host
 
+- ansible.builtin.include_role:
+    name: haproxy
+    tasks_from: verify_target
+  when: service == 'haproxy'
+
 - name: Install the distribution Podman package
   ansible.builtin.package:
     name: [podman, openssl]
@@ -29,7 +34,7 @@
     - name: Provision and verify the proxy without changing SELinux enforcement
       ansible.builtin.command:
         argv: [python3, "{{ podman_helper.path }}/proxy.py"]
-        stdin: "{{ {'service': service, 'name': CONT_NAME, 'image': IMAGE, 'directory': service_dir, 'config': CONFIG_PATH, 'certificates': CERT_DIR, 'log_directory': LOG_DIR, 'user': ansible_user, 'stats_port': STAT_PORT, 'stats_user': STATS_USER, 'stats_password': STATS_PASS, 'stats_page': STAT_PAGE | default('stats'), 'runtime_port': SOCK_PORT | default(1999), 'syn_flood': SYN_FLOOD | bool} | to_json }}"
+        stdin: "{{ {'service': service, 'name': CONT_NAME, 'image': IMAGE, 'release_series': HAPVER | default(''), 'directory': service_dir, 'config': CONFIG_PATH, 'certificates': CERT_DIR, 'log_directory': LOG_DIR, 'user': ansible_user, 'stats_port': STAT_PORT, 'stats_user': STATS_USER, 'stats_password': STATS_PASS, 'stats_page': STAT_PAGE | default('stats'), 'runtime_port': SOCK_PORT | default(1999), 'syn_flood': SYN_FLOOD | bool} | to_json }}"
       no_log: true
       register: podman_result
       failed_when: false

@@ -5,7 +5,9 @@ import shlex
 import subprocess
 import tempfile
 from pathlib import PurePosixPath
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
+from contextvars import ContextVar
+from copy import deepcopy
 from typing import Callable, Union, Literal
 from urllib.parse import urlparse
 
@@ -14,6 +16,7 @@ from ansible.module_utils.common.json import AnsibleJSONEncoder
 from ansible.utils.unsafe_proxy import wrap_var
 from packaging import version
 from packaging.specifiers import SpecifierSet
+from peewee import SqliteDatabase, fn
 from werkzeug.utils import secure_filename
 
 import app.modules.db.sql as sql
@@ -22,6 +25,8 @@ import app.modules.db.ha_cluster as ha_sql
 import app.modules.db.server as server_sql
 from app.modules.service.ha_mutation import guarded_service
 from app.modules.service import haproxy_install_mode
+from app.modules.service.haproxy_releases import ReleaseSelectionError
+from app.modules.roxywi.exception import RoxywiResourceNotFound, RoxywiConflictError
 import app.modules.db.service as service_sql
 import app.modules.service.udp as udp_mod
 import app.modules.service.common as service_common
@@ -33,7 +38,7 @@ import app.modules.server.server as server_mod
 import app.modules.roxywi.common as roxywi_common
 from app.modules.roxy_wi_tools import GetConfigVar
 from app.modules.server.ssh import return_ssh_keys_path
-from app.modules.db.db_model import InstallationTasks
+from app.modules.db.db_model import InstallationTasks, Server
 from app.modules.roxywi.class_models import ServiceInstall, HAClusterRequest, HaproxyGlobalRequest, \
 	HaproxyDefaultsRequest, HaproxyConfigRequest
 
@@ -376,6 +381,95 @@ def generate_waf_inv(server_ip: str, installed_service: str) -> object:
 	return inv, server_ips
 
 
+def _verify_haproxy_server_address(server_id, address, registration_key):
+	if (not isinstance(server_id, int) or not isinstance(address, str) or not address
+			or not isinstance(registration_key, str) or not registration_key):
+		raise ReleaseSelectionError('legacy_job')
+	try:
+		server = server_sql.get_server(server_id)
+	except RoxywiResourceNotFound:
+		raise ReleaseSelectionError('changed_address') from None
+	if server is None or server.ip != address:
+		raise ReleaseSelectionError('changed_address')
+	if server.registration_key != registration_key:
+		raise ReleaseSelectionError('changed_registration')
+
+
+def _haproxy_installation_action(action):
+	return bool(action and action.get('type') == 'service-installed' and action.get('service') == 'haproxy')
+
+
+def _verify_haproxy_inventory(inv, server_ips, action=None):
+	"""Use only the registration, ID and address captured before the release probe.
+
+	Legacy queued jobs lack this binding: they must be resubmitted rather than
+	implicitly acquiring consent or running against whatever now owns the IP.
+	"""
+	hosts = (inv or {}).get('server', {}).get('hosts', {})
+	if not hosts or not server_ips or set(hosts) != set(server_ips) or len(hosts) != len(server_ips):
+		raise ReleaseSelectionError('legacy_job')
+	server_ids = []
+	registrations = {}
+	for address in server_ips:
+		host = hosts[address]
+		server_id = host.get('HAPROXY_SERVER_ID')
+		if not host.get('HAPROXY_TARGET') or host.get('HAPROXY_SERVER_IP') != address:
+			raise ReleaseSelectionError('legacy_job')
+		registration = host.get('HAPROXY_SERVER_REGISTRATION')
+		_verify_haproxy_server_address(server_id, address, registration)
+		registrations[address] = (server_id, registration)
+		server_ids.append(server_id)
+	if len(set(server_ids)) != len(server_ids):
+		raise ReleaseSelectionError('changed_address')
+	if action is not None:
+		nodes = action.get('request', {}).get('servers') or []
+		approved = {node.get('haproxy_approved_ip'): (node.get('id'), node.get('haproxy_approved_registration')) for node in nodes}
+		if (len(nodes) != len(server_ids) or approved != registrations
+				or action.get('server_ips') != server_ips):
+			raise ReleaseSelectionError('changed_address')
+	return server_ids
+
+
+def _validate_haproxy_target_releases(json_data):
+	from app.modules.service.haproxy_target import inspect_target
+	from app.modules.service.haproxy_releases import (
+		container_image, requested_series, source_consent, validate_native,
+	)
+
+	engine = installation_engine(json_data['services']['haproxy'])
+	for node in json_data.get('servers') or []:
+		# Cluster and legacy API requests omit the selector. Explicit invalid
+		# releases still fail instead of falling back.
+		selected = node.get('version')
+		if selected is None:
+			selected = 'system' if engine == 'native' else '3.3'
+		requested_series(selected, engine)
+		server = server_sql.get_server(node['id'])
+		server_ip, registration = server.ip, server.registration_key
+		target, versions = inspect_target(server_ip)
+		_verify_haproxy_server_address(node['id'], server_ip, registration)
+		if engine == 'native':
+			series, source = validate_native(target, versions, selected, node.get('configure_haproxy_apt'))
+			if source and node.get('haproxy_apt_consent') != source_consent(
+					node['id'], server_ip, registration, target, series, source):
+				raise ReleaseSelectionError('changed_source')
+			node['haproxy_source'] = source
+		else:
+			series, image = container_image(target, selected, engine)
+			node['haproxy_image'] = image
+		node['version'] = series
+		node['haproxy_approved_ip'] = server_ip
+		node['haproxy_approved_registration'] = registration
+		node['haproxy_target'] = {
+			'distribution': target.distribution, 'version': target.version,
+			'codename': target.codename, 'architecture': target.architecture,
+			'manager': target.manager,
+		}
+	# A later cluster-member probe must not invalidate an earlier member.
+	for node in json_data.get('servers') or []:
+		_verify_haproxy_server_address(node['id'], node['haproxy_approved_ip'], node['haproxy_approved_registration'])
+
+
 def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> object:
 	inv = {"server": {"hosts": {}}}
 	slaves = []
@@ -391,16 +485,17 @@ def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> o
 	is_docker = json_data['services']['haproxy']['docker']
 
 	for v in json_data['servers']:
-		s = server_sql.get_server(v['id'])
+		address = v.get('haproxy_approved_ip')
+		_verify_haproxy_server_address(v['id'], address, v.get('haproxy_approved_registration'))
 		if not v['master']:
-			slaves.append(s.ip)
+			slaves.append(address)
 		else:
-			master_ip = s.ip
+			master_ip = address
 
 		if 'version' in v:
 			haproxy_ver = v['version']
 
-		inv['server']['hosts'][s.ip] = {
+		inv['server']['hosts'][address] = {
 			"SOCK_PORT": hap_sock_p,
 			"STAT_PORT": stats_port,
 			"STATS_USER": stats_user,
@@ -408,13 +503,20 @@ def generate_haproxy_inv(json_data: ServiceInstall, installed_service: str) -> o
 			"HAP_DIR": haproxy_dir,
 			"STATS_PASS": stats_password,
 			"HAPVER": haproxy_ver,
+			"HAPROXY_APT_REPOSITORY": v.get('configure_haproxy_apt') is True,
+			"HAPROXY_SOURCE": v.get('haproxy_source', {}),
+			"HAPROXY_TARGET": v.get('haproxy_target', {}),
+			"HAPROXY_SERVER_ID": v['id'],
+			"HAPROXY_SERVER_IP": address,
+			"HAPROXY_SERVER_REGISTRATION": v['haproxy_approved_registration'],
+			"HAPROXY_IMAGE": v.get('haproxy_image', ''),
 			"SYN_FLOOD": '0',
 			"M_OR_S": v['master'],
 			"MASTER": master_ip,
 			"slaves": slaves,
 			"DOCKER": is_docker
 		}
-		server_ips.append(s.ip)
+		server_ips.append(address)
 
 	return inv, server_ips
 
@@ -441,10 +543,7 @@ def podman_inventory(inv, service, json_data):
 		host['service_dir'] = host.get('service_dir', host.get('HAP_DIR'))
 		host['CONFIG_PATH'] = host.get('CONFIG_PATH', sql.get_setting(service + '_config_path'))
 		if service == 'haproxy':
-			version = re.sub(r'-\d+$', '', host['HAPVER'])
-			if not re.fullmatch(r'\d+\.\d+\.\d+', version):
-				raise ValueError('Select an available HAProxy version before installing Podman')
-			host['IMAGE'] = 'docker.io/haproxytech/haproxy-alpine:' + version
+			host['IMAGE'] = host['HAPROXY_IMAGE']
 		else:
 			host['IMAGE'] = {'nginx': 'docker.io/library/nginx:stable-alpine', 'apache': 'docker.io/library/httpd:2.4-alpine'}[service]
 	return inv
@@ -564,6 +663,9 @@ def run_ansible(inv: dict, server_ips: list, ansible_role: str) -> dict:
 		_prepare_service_collections(inv, ansible_role)
 		_install_ansible_roles(ansible_role)
 
+		bound_haproxy = any('HAPROXY_SERVER_ID' in host for host in inv['server']['hosts'].values())
+		if bound_haproxy:
+			_verify_haproxy_inventory(inv, server_ips)
 		for server_ip in server_ips:
 			if server_ip != 'localhost':
 				ssh_settings = return_ssh_keys_path(server_ip)
@@ -619,6 +721,8 @@ def run_ansible(inv: dict, server_ips: list, ansible_role: str) -> dict:
 			'ANSIBLE_COLLECTIONS_PATH': os.pathsep.join(ANSIBLE_COLLECTION_SEARCH_PATHS),
 			**ansible_runtime_environment,
 		}
+		if bound_haproxy:
+			_verify_haproxy_inventory(inv, server_ips)
 		result = _ansible_runner().run(
 			private_data_dir=ANSIBLE_PRIVATE_DATA_DIR,
 			inventory=inventory,
@@ -771,20 +875,85 @@ def _create_default_config_in_db(server_id: int, *, container=False) -> None:
 	add_sql.insert_new_section(server_id, 'listen', 'stats', stats_config)
 
 
+_cluster_haproxy_selection = ContextVar('cluster_haproxy_selection', default=None)
+
+
+def _cluster_registration_snapshot(data):
+	"""Bind every selected member before probing any remote target."""
+	approved = {}
+	for member in data.get('servers') or []:
+		server = server_sql.get_server(member['id'])
+		roxywi_common.require_active_group_access(server.group_id)
+		approved[member['id']] = (server.ip, server.registration_key, server.group_id)
+	return approved
+
+
+def _locked_installation_servers(server_ids):
+	# A stable row-lock order also serializes standalone and cluster enqueue
+	# requests on MySQL. SQLite takes the write reservation before this read.
+	query = Server.select(Server.server_id, Server.ip, Server.registration_key, Server.group_id).where(
+		Server.server_id.in_(server_ids)).order_by(Server.server_id)
+	if not isinstance(Server._meta.database, SqliteDatabase):
+		query = query.for_update()
+	return {row.server_id: (row.ip, row.registration_key, row.group_id) for row in query}
+
+
+@contextmanager
+def _reserve_cluster_enqueue(approved, *, install_haproxy, engine):
+	"""Commit the cluster and all its durable outbox inserts as one DB mutation."""
+	database = InstallationTasks._meta.database
+	with database.atomic(*(('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ())):
+		locked = _locked_installation_servers(list(approved))
+		if {ident: values[0] for ident, values in locked.items()} != {
+				ident: values[0] for ident, values in approved.items()}:
+			raise ReleaseSelectionError('changed_address')
+		if locked != approved:
+			raise ReleaseSelectionError('changed_registration')
+		for _address, _registration, group_id in locked.values():
+			roxywi_common.require_active_group_access(group_id)
+		if install_haproxy:
+			haproxy_install_mode.validate_switch('haproxy', list(approved), engine)
+			# This is a current read under the same reservation used by the
+			# standalone enqueue. The earlier probe-time check was advisory.
+			if active_haproxy_installations(list(approved), locking=True):
+				raise RoxywiConflictError('HAProxy installation is already queued or running on the selected server')
+		yield
+
+
 @contextmanager
 def cluster_installation_guard(body: HAClusterRequest):
-	"""Reject incompatible members before any service in the cluster is queued."""
-	data = body.model_dump(mode='json')
-	options = data['services'].get('haproxy', {})
-	engine = installation_engine(options)
-	if not options.get('enabled') or engine == 'native':
+	"""Probe first, then hold the DB reservation through cluster save and enqueue."""
+	previous = _cluster_haproxy_selection.get()
+	if previous is not None and previous[0] is body:
 		yield
 		return
-	_authorize_installation_servers(data)
-	server_ids = [server['id'] for server in data.get('servers') or []]
-	with haproxy_install_mode.guard('haproxy', server_ids):
-		haproxy_install_mode.validate_switch('haproxy', server_ids, engine)
+	data = body.model_dump(mode='json')
+	options = data['services'].get('haproxy', {})
+	install_haproxy = bool(options.get('enabled'))
+	engine = installation_engine(options)
+	if not install_haproxy and not body.reconfigure:
 		yield
+		return
+	server_ids = [server['id'] for server in data.get('servers') or []]
+	if body.reconfigure and not server_ids:
+		raise ReleaseSelectionError('no_members')
+	approved = _cluster_registration_snapshot(data)
+	with haproxy_install_mode.guard('haproxy' if install_haproxy else 'keepalived', server_ids):
+		if install_haproxy:
+			haproxy_install_mode.validate_switch('haproxy', server_ids, engine)
+			_validate_haproxy_target_releases(data)
+			if body.reconfigure and active_haproxy_installations(server_ids):
+				raise RoxywiConflictError('HAProxy installation is already queued or running on the selected server')
+		token = _cluster_haproxy_selection.set((body, data['servers']))
+		try:
+			# All remote inspection happened before the write transaction.
+			# Nested create/update/queue transactions become savepoints; no job
+			# becomes visible to a publisher until the complete request commits.
+			with (_reserve_cluster_enqueue(approved, install_haproxy=install_haproxy, engine=engine)
+				  if body.reconfigure else nullcontext()):
+				yield
+		finally:
+			_cluster_haproxy_selection.reset(token)
 
 
 @guarded_service
@@ -796,7 +965,11 @@ def install_service(service: str, json_data: Union[str, ServiceInstall, HACluste
 		'keepalived': generate_kp_inv,
 	}
 
+	prepared = _cluster_haproxy_selection.get()
+	use_prepared = service == 'haproxy' and prepared is not None and prepared[0] is json_data
 	json_data = json_data.model_dump(mode='json')
+	if use_prepared:
+		json_data['servers'] = deepcopy(prepared[1])
 	for name, options in (json_data.get('services') or {}).items():
 		if options.get('container_engine') is None and json_data.get('container_engine') is not None:
 			options['container_engine'] = json_data['container_engine']
@@ -804,17 +977,26 @@ def install_service(service: str, json_data: Union[str, ServiceInstall, HACluste
 		if name == 'keepalived' and engine == 'podman':
 			raise ValueError('Keepalived provisioning uses native packages; adopt a supported existing container in service settings')
 		options['docker'] = engine != 'native'
+	for node in json_data.get('servers') or []:
+		if node.get('configure_haproxy_apt') and (
+			service != 'haproxy' or installation_engine(json_data['services'][service]) != 'native'
+		):
+			raise ValueError('APT repository setup requires native HAProxy')
 	if cluster_id:
 		json_data['cluster_id'] = cluster_id
 	_authorize_installation_servers(json_data)
 	server_ids = [node['id'] for node in json_data.get('servers') or []]
 	engine = installation_engine((json_data.get('services') or {}).get(service, {}))
-	with haproxy_install_mode.guard(service, server_ids if engine != 'native' else []):
+	with haproxy_install_mode.guard(service, server_ids):
 		haproxy_install_mode.validate_switch(service, server_ids, engine)
+		if service == 'haproxy' and not use_prepared:
+			_validate_haproxy_target_releases(json_data)
 		try:
 			inv, server_ips = generate_functions[service](json_data, service)
 			if engine == 'podman':
 				inv = podman_inventory(inv, service, json_data)
+		except ReleaseSelectionError:
+			raise
 		except Exception as e:
 			raise Exception(f'Cannot generate inv {service}: {e}')
 		try:
@@ -825,9 +1007,13 @@ def install_service(service: str, json_data: Union[str, ServiceInstall, HACluste
 				'request': json_data,
 			}
 			role = 'podman_proxy' if engine == 'podman' else service
+			if service == 'haproxy':
+				_verify_haproxy_inventory(inv, server_ips, success_action)
 			return run_ansible_thread(
 				inv, server_ips, role, service.title(), success_action=success_action
 			)
+		except (ReleaseSelectionError, RoxywiConflictError):
+			raise
 		except Exception as e:
 			raise Exception(f'Cannot install {service}: {e}')
 
@@ -978,29 +1164,61 @@ def _install_ansible_collections(collections=None) -> None:
 					raise Exception(f'error: Ansible collection installation was not successful: {exit_code}. {trouble_link}')
 
 
+def active_haproxy_installations(server_ids, *, locking=False):
+    """Return active HAProxy service jobs intersecting the requested server IDs."""
+    ids = {int(ident) for ident in server_ids}
+    query = InstallationTasks.select(InstallationTasks.id, InstallationTasks.server_ids,
+                                     InstallationTasks.group_id).where(
+        (InstallationTasks.operation_type == 'ansible') &
+        (fn.LOWER(InstallationTasks.service_name) == 'haproxy') &
+        InstallationTasks.status.in_(('created', 'published', 'running')))
+    if locking and not isinstance(InstallationTasks._meta.database, SqliteDatabase):
+        query = query.for_update()
+    return [task for task in query if ids.intersection(int(ident) for ident in (task.server_ids or []))]
+
+
+@contextmanager
+def _reserve_haproxy_enqueue(inv, server_ips, action, server_ids):
+    """Serialize check + enqueue across controllers, not just local file locks."""
+    database = InstallationTasks._meta.database
+    with database.atomic(*(('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ())):
+        locked = {ident: values[:2] for ident, values in _locked_installation_servers(server_ids).items()}
+        hosts = inv['server']['hosts']
+        approved = {hosts[address]['HAPROXY_SERVER_ID']: (address, hosts[address]['HAPROXY_SERVER_REGISTRATION'])
+                    for address in server_ips}
+        if locked != approved:
+            raise ReleaseSelectionError('changed_registration')
+        if active_haproxy_installations(server_ids, locking=True):
+            raise RoxywiConflictError('HAProxy installation is already queued or running on the selected server')
+        yield
+
+
 def run_ansible_thread(
 		inv: dict, server_ips: list, ansible_role: str, service_name: str,
 		success_action: dict = None,
 		run_locally: bool = False,
 ) -> int:
-	server_ids = []
 	claims = roxywi_common.get_jwt_token_claims()
-	for server_ip in server_ips:
-		server_id = server_sql.get_server_by_ip(server_ip).server_id
-		server_ids.append(server_id)
+	if _haproxy_installation_action(success_action):
+		server_ids = _verify_haproxy_inventory(inv, server_ips, success_action)
+	else:
+		server_ids = [server_sql.get_server_by_ip(ip).server_id for ip in server_ips]
 
 	from app.modules.operations.queue import create_ansible_task
-	return create_ansible_task(
-		service_name=service_name,
-		server_ids=server_ids,
-		user_id=claims.get('user_id'),
-		group_id=claims.get('group'),
-		inventory=inv,
-		server_ips=server_ips,
-		ansible_role=ansible_role,
-		success_action=success_action,
-		run_locally=run_locally,
-	)
+	reservation = (_reserve_haproxy_enqueue(inv, server_ips, success_action, server_ids)
+				   if _haproxy_installation_action(success_action) else nullcontext())
+	with reservation:
+		return create_ansible_task(
+			service_name=service_name,
+			server_ids=server_ids,
+			user_id=claims.get('user_id'),
+			group_id=claims.get('group'),
+			inventory=inv,
+			server_ips=server_ips,
+			ansible_role=ansible_role,
+			success_action=success_action,
+			run_locally=run_locally,
+		)
 
 
 def run_ansible_workflow(steps: list[dict], service_name: str) -> int:
@@ -1024,11 +1242,10 @@ def run_ansible_workflow(steps: list[dict], service_name: str) -> int:
 
 
 @contextmanager
-def _installation_mode_reservation(action):
-	if not action or action.get('type') != 'service-installed' or action.get('service') != 'haproxy':
+def _installation_mode_reservation(action, server_ids):
+	if not _haproxy_installation_action(action):
 		yield
 		return
-	server_ids = [server_sql.get_server_by_ip(ip).server_id for ip in action['server_ips']]
 	engine = installation_engine(action['request']['services']['haproxy'])
 	# A cluster request may still hold the mode locks after queuing its
 	# HAProxy task. Wait in the worker, then validate the live settings
@@ -1057,8 +1274,12 @@ def run_installations(
 			'ansible_role': service,
 			'run_locally': run_locally,
 		}]
-		with _installation_mode_reservation(success_action):
+		approved_ids = (_verify_haproxy_inventory(inv, server_ips, success_action)
+						if _haproxy_installation_action(success_action) else [])
+		with _installation_mode_reservation(success_action, approved_ids):
 			for step in operation_steps:
+				if approved_ids:
+					_verify_haproxy_inventory(step['inventory'], step['server_ips'], success_action)
 				if step.get('run_locally'):
 					output = run_ansible_locally(step['inventory'], step['ansible_role'])
 				else:
@@ -1068,6 +1289,8 @@ def run_installations(
 				if output.get('failures') or output.get('dark'):
 					raise RuntimeError(_ansible_stats_error(output))
 			if on_success is not None:
+				if approved_ids:
+					_verify_haproxy_inventory(inv, server_ips, success_action)
 				on_success()
 	except Exception as e:
 		InstallationTasks.update(

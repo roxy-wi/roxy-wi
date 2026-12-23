@@ -39,7 +39,13 @@ $.ajax = options => {
     return {abort() {options.error({status: 0}, 'abort');}};
 };
 $('#exporter-check-messages').text(JSON.stringify(messages));
-const context = {$};
+// The installer registers its asynchronous task completion listener on load.
+// This harness tests exporter checks, not HAProxy task completion (covered in Chromium).
+const document = {addEventListener(name, callback) {
+    assert.strictEqual(typeof name, 'string');
+    assert.strictEqual(typeof callback, 'function');
+}};
+const context = {$, document};
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), context);
 for (const exporter of ['haproxy', 'nginx', 'apache', 'node', 'keepalived', 'ha_cluster']) {
