@@ -2,19 +2,22 @@
 {% block title %}{{ lang.user_settings.title }}{% endblock %}
 {% block h2 %}{{ lang.user_settings.title }}{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/user_settings.css', v='10.2-3') }}">
-<div class="user-settings">
-    <nav class="settings-tabs" aria-label="{{ lang.user_settings.title }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/user_settings.css', v='10.2-4') }}">
+<div class="user-settings admin-page admin-list">
+    <nav class="settings-tabs ui-tabs ui-widget" aria-label="{{ lang.user_settings.title }}">
         {% set current_tab = 'local_auth.security_page' if request.endpoint == 'passkeys.page' else request.endpoint %}
-        {% for endpoint, icon, label in [
-            ('user.settings_page', 'sliders-h', lang.user_settings.general),
-            ('local_auth.security_page', 'shield-alt', lang.user_settings.security),
-            ('user.api_access_page', 'key', lang.user_settings.tokens)
-        ] %}
-        <a href="{{ url_for(endpoint) }}"{% if current_tab == endpoint %} aria-current="page"{% endif %}>
-            <i class="fas fa-{{ icon }}" aria-hidden="true"></i> {{ label }}
-        </a>
-        {% endfor %}
+        <ul class="ui-tabs-nav ui-widget-header ui-helper-reset">
+            {% for endpoint, label in [
+                ('user.settings_page', lang.user_settings.general),
+                ('local_auth.security_page', lang.user_settings.security),
+                ('user.api_access_page', lang.user_settings.tokens)
+            ] %}
+            <li class="ui-tabs-tab ui-state-default ui-corner-top{% if current_tab == endpoint %} ui-tabs-active ui-state-active{% endif %}">
+                <a class="ui-tabs-anchor" href="{{ url_for(endpoint) }}"{% if current_tab == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>
+            </li>
+            {% endfor %}
+        </ul>
     </nav>
     {% block settings_content %}{% endblock %}
 </div>

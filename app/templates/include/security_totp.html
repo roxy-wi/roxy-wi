@@ -3,13 +3,13 @@
         <div>
             <h3>{{ mfa.authenticator }}</h3>
             <p id="totp-status" class="rw-status-badge">{{ mfa.loading }}</p>
+            <p class="security-help" id="totp-help">{{ mfa.authenticator_intro }}</p>
         </div>
         <div class="security-actions">
             <button id="setup-totp" type="button" disabled>{{ mfa.setup }}</button>
             <button id="remove-totp" type="button" hidden>{{ mfa.remove }}</button>
         </div>
     </div>
-    <p class="security-help" id="totp-help">{{ mfa.authenticator_intro }}</p>
     <div id="totp-setup" hidden>
         <p>{{ mfa.setup_description }}</p>
         <div class="totp-setup-grid">

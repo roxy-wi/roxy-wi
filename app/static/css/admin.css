@@ -1,7 +1,31 @@
-/* Shared layout for the admin tabs. Only lists using .admin-table opt into mobile rows. */
-:is(#admin-tabs, #backup_tabs > ul) .ui-tabs-active { background: var(--rw-primary-hover) !important; }
-:is(#admin-tabs, #backup_tabs > ul) .ui-tabs-active a { color: #fff !important; }
+/* Shared layout for admin tabs and standalone settings pages. */
+:is(#admin-tabs, #backup_tabs > ul, .settings-tabs) .ui-tabs-active { background: var(--rw-primary-hover) !important; }
+:is(#admin-tabs, #backup_tabs > ul, .settings-tabs) .ui-tabs-active a { color: #fff !important; }
 #tabs > .admin-list { padding: 6px var(--indent) 10px !important; }
+.admin-page {
+    padding: 0 var(--indent) 24px;
+    overflow-wrap: anywhere;
+}
+.admin-page .admin-list-footer .add-button { white-space: normal; }
+.admin-page .admin-help { background-color: var(--rw-surface-muted); }
+.admin-page .overview tbody tr:nth-child(even of :not([hidden])) { background-color: var(--rw-surface-muted); }
+.admin-page .rw-status-stale { color: var(--rw-text-muted); background: var(--rw-surface-muted); }
+/* Keep an open dialog above its overlay when resizing across the mobile breakpoint. */
+body:has(.admin-page) .ui-dialog { z-index: 1003 !important; }
+body:has(.admin-page) .ui-dialog-titlebar {
+    background: var(--rw-surface-muted) !important;
+    color: inherit !important;
+}
+body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
+.admin-page .settings-feedback:not(:empty) {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    background: var(--rw-surface);
+    border-left: 3px solid var(--rw-primary);
+    border-radius: 4px;
+}
+.admin-page .settings-feedback:is(.profile-error, .admin-error) { border-color: var(--rw-danger); }
+.admin-page .settings-feedback:empty,
 .admin-table [hidden], .admin-editor-dialog [hidden], .admin-error:empty,
 #settings-sections [hidden], .admin-load-status:empty {
     display: none !important;
@@ -53,12 +77,12 @@
 }
 
 /* Data rows use .admin-row. Section headings and expanded details keep their own layout. */
-.admin-table {
+.admin-table { table-layout: fixed; }
+.admin-table, .settings-table {
     width: 100% !important;
-    table-layout: fixed;
     overflow: visible;
 }
-.admin-table :is(th, td) {
+:is(.admin-table, .settings-table) :is(th, td) {
     padding: 10px 12px;
     text-align: left;
     vertical-align: middle;
@@ -142,6 +166,7 @@
 .admin-list .rw-table-toolbar :is(input[type="search"], button) {
     padding: 8px 10px !important;
 }
+.admin-controls :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
 .admin-list .rw-table-toolbar :is(input[type="search"], button),
 .admin-fields :is(input, textarea, .ui-selectmenu-button, .select2-selection) {
     box-sizing: border-box;
@@ -150,13 +175,20 @@
     border: 1px solid var(--rw-border) !important;
     border-radius: 6px !important;
 }
+.admin-controls :is(input:not([type="checkbox"], [type="radio"]), select, textarea),
 .admin-fields :is(input, textarea, .ui-selectmenu-button, .select2-selection) {
     display: block;
     width: 100% !important;
     min-height: 30px;
     padding: 4px 8px !important;
-    margin: 6px 0 0;
     font-weight: normal;
+}
+.admin-fields :is(input, textarea, .ui-selectmenu-button, .select2-selection) { margin: 6px 0 0; }
+.admin-controls :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    min-width: 0;
+    margin: 0;
+    font-family: inherit;
+    font-size: inherit;
 }
 .admin-fields .ui-selectmenu-button {
     display: flex;
@@ -261,15 +293,16 @@
         flex-wrap: wrap;
     }
     #admin-tabs::before, #admin-tabs::after { display: none; }
-    .container:has(#admin-tabs) > h2 {
+    .container:has(#admin-tabs, .admin-page) > h2 {
         font-size: 24px;
         margin-right: var(--indent);
         overflow-wrap: anywhere;
     }
-    .container:has(#admin-tabs) #show-user-settings-button {
+    .container:has(#admin-tabs, .admin-page) #show-user-settings-button {
         position: absolute;
         top: 5px;
         right: 52px;
+        margin: 0;
         max-width: calc(100% - 110px);
         white-space: nowrap;
         overflow: hidden;
@@ -278,6 +311,11 @@
     body:has(#admin-tabs):has(.ui-widget-overlay) #app-mobile-nav-toggle {
         visibility: hidden;
     }
+    .admin-controls :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+        min-height: 44px;
+        font-size: 16px;
+    }
+    .admin-page .admin-list-footer .add-button { min-height: 44px; }
 }
 @media (max-width: 620px) {
     .admin-list .rw-table-toolbar input[type="search"] {
@@ -470,7 +508,7 @@
     border-radius: 0 0 var(--rw-radius) var(--rw-radius);
 }
 .settings-actions button { justify-self: start; min-height: 30px; white-space: normal; margin: 0; }
-.setting-info label { display: block; padding: 0; margin: 0; font-weight: 600; cursor: pointer; }
+.setting-info label, .setting-row > label:first-child { display: block; padding: 0; margin: 0; font-weight: 600; cursor: pointer; }
 .setting-info span { color: var(--rw-text-muted); }
 .setting-control { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .setting-control :is(input, .select2-selection, .ui-selectmenu-button) { margin: 0; }
@@ -513,7 +551,7 @@
     #settings .rw-table-toolbar { flex-wrap: wrap; }
     #settings-filter { flex: 1; }
     .settings-autosave { order: 1; width: 100%; }
-    .setting-row:has(input[type="checkbox"]) { grid-template-columns: minmax(0, 1fr) auto; }
+    #settings .setting-row:has(input[type="checkbox"]) { grid-template-columns: minmax(0, 1fr) auto; }
     #admin-general-settings .select2-search__field { font-size: 16px; }
 }
 

@@ -1,21 +1,16 @@
-.account-security {
-    max-width: 930px;
-    box-sizing: border-box;
+.security-card {
+    padding: 10px 14px;
 }
 
-.security-card {
-    border: 1px solid var(--rw-border);
-    border-radius: var(--rw-radius);
-    background: var(--rw-surface);
-    margin-bottom: 14px;
-    padding: 18px 20px;
-    color: inherit;
+.security-card + .security-card {
+    border-top: 1px solid var(--rw-border);
 }
 
 .security-card h3,
 .settings-list h3 {
-    font-size: 16px;
-    margin: 0 0 8px;
+    font-size: 14px;
+    margin: 0 0 4px;
+    border: 0;
     background: transparent;
     color: inherit;
     padding: 0;
@@ -23,7 +18,7 @@
 
 .security-card p {
     line-height: 1.5;
-    margin: 6px 0 0;
+    margin: 4px 0 0;
 }
 
 .security-card[hidden],
@@ -55,11 +50,15 @@
     color: var(--rw-text-muted);
 }
 
-#security-feedback:not(:empty) {
-    padding: 10px 12px;
-    border-left: 3px solid var(--rw-danger);
-    margin: 10px 0;
-    background: var(--rw-surface);
+.security-row .ui-button:not(:hover) {
+    background: var(--rw-surface-muted) !important;
+    color: inherit !important;
+}
+
+.security-row a.ui-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 .security-card label,
@@ -69,7 +68,6 @@
     padding: 0;
 }
 
-.security-card .form-control,
 .security-confirm-dialog input {
     display: block;
     width: 100%;
@@ -169,13 +167,11 @@
         gap: 4px;
     }
 
-    .security-card .form-control,
     .security-confirm-dialog input {
         min-height: 44px;
         font-size: 16px;
     }
 
-    .security-card .ui-button,
     .security-confirm-dialog .ui-dialog-buttonpane button {
         min-height: 44px;
         white-space: normal;

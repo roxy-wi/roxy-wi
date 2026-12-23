@@ -1,62 +1,5 @@
-.connection-profiles-page {
-	padding: 0 var(--indent) 24px;
-	overflow-wrap: anywhere;
-}
-
-.connection-profiles-page > p {
-	margin: 0 0 16px;
-}
-
-.profile-status:not(:empty) {
-	margin: 0 0 12px;
-	padding: 10px 12px;
-	background: var(--rw-surface);
-	border-left: 3px solid var(--rw-primary);
-	border-radius: 4px;
-}
-
-.profile-status.profile-error {
-	border-color: var(--rw-danger);
-}
-
-.connection-profiles-page .profile-table {
-	width: 100% !important;
-	table-layout: fixed;
-}
-
-.connection-profiles-page .profile-table th,
-.connection-profiles-page .profile-table td {
-	padding: 8px 12px;
-	vertical-align: middle;
-}
-
-.connection-profiles-page .profile-table th:first-child {
-	width: 31%;
-}
-
-.connection-profiles-page .profile-table .admin-actions-cell {
-	width: 100px;
-}
-
-.connection-profiles-page .profile-table tbody tr {
-	border-bottom: 1px solid var(--rw-border);
-}
-
-.connection-profiles-page .profile-table .profile-empty {
-	padding: 28px 12px;
-	text-align: center;
-	color: var(--rw-text-muted);
-}
-
-.profile-add {
-	display: flex;
-	justify-content: flex-end;
-	margin-top: 12px;
-}
-
-body:has(.connection-profiles-page) .ui-dialog {
-	z-index: 1003 !important;
-}
+.profile-table th:first-child { width: 31%; }
+.profile-table .profile-name { font-weight: 600; }
 
 .profile-dialog.ui-dialog {
 	display: grid;
@@ -77,14 +20,8 @@ body:has(.connection-profiles-page) .ui-dialog {
 	}
 }
 
-body:has(.connection-profiles-page) .ui-dialog-titlebar {
-	background: var(--rw-surface-muted) !important;
-	color: inherit !important;
+.profile-dialog .ui-dialog-titlebar {
 	padding: 10px 16px;
-}
-
-body:has(.connection-profiles-page) .ui-dialog-title {
-	color: inherit !important;
 }
 
 .profile-dialog form.profile-form.ui-dialog-content {
@@ -127,23 +64,7 @@ form.profile-form label {
 	padding: 0;
 }
 
-form.profile-form input:not([type="checkbox"], [type="radio"]),
-form.profile-form select,
-form.profile-form textarea {
-	box-sizing: border-box;
-	width: 100%;
-	min-width: 0;
-	min-height: 36px;
-	border: 1px solid var(--rw-border);
-	border-radius: 6px;
-	padding: 7px 10px;
-	background: var(--rw-surface);
-	color: inherit;
-	font: inherit;
-	font-weight: 400;
-}
-
-form.profile-form textarea {
+form.profile-form.admin-controls textarea {
 	font-family: monospace;
 	resize: vertical;
 }
@@ -162,7 +83,7 @@ form.profile-form .profile-check {
 
 .profile-fields > .profile-check {
 	align-self: end;
-	min-height: 36px;
+	min-height: 30px;
 }
 
 .profile-check input {
@@ -236,24 +157,11 @@ form.profile-form .profile-clear-unused {
 }
 
 .profile-editor-footer .rw-button {
-	min-height: 36px;
-	padding: 7px 18px;
+	min-height: 30px;
+	padding: 5px 14px;
 }
 
 @media (max-width: 900px) {
-	.container:has(.connection-profiles-page) > h2 {
-		font-size: 24px;
-		margin-right: var(--indent);
-		overflow-wrap: anywhere;
-	}
-
-	.container:has(.connection-profiles-page) #show-user-settings-button {
-		position: absolute;
-		top: 5px;
-		right: 52px;
-		margin: 0;
-	}
-
 	.profile-dialog.ui-dialog.rw-dialog-responsive {
 		max-height: calc(100dvh - 16px);
 	}
@@ -262,7 +170,6 @@ form.profile-form .profile-clear-unused {
 		flex: 1;
 	}
 
-	.profile-add .add-button,
 	.profile-editor-footer .rw-button,
 	.connection-profiles-page .profile-table .admin-action-item {
 		min-height: 44px;
@@ -270,69 +177,6 @@ form.profile-form .profile-clear-unused {
 }
 
 @media (max-width: 690px) {
-	.connection-profiles-page .profile-table,
-	.connection-profiles-page .profile-table tbody {
-		display: block;
-	}
-
-	.connection-profiles-page .profile-table thead {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-	}
-
-	.connection-profiles-page .profile-table tbody tr {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		align-items: center;
-		padding: 8px 12px;
-		margin-bottom: 12px;
-		border: 1px solid var(--rw-border);
-		border-radius: var(--rw-radius);
-		background: var(--rw-surface);
-	}
-
-	.connection-profiles-page .profile-table td {
-		grid-column: 1 / -1;
-		padding: 5px 0;
-		font-size: 14px;
-	}
-
-	.connection-profiles-page .profile-table .profile-name {
-		grid-column: 1;
-		font-size: 16px;
-		font-weight: bold;
-	}
-
-	.connection-profiles-page .profile-table .admin-actions-cell {
-		grid-column: 2;
-		grid-row: 1;
-		min-width: 0;
-		width: auto;
-		padding: 0 !important;
-	}
-
-	.connection-profiles-page .profile-table .admin-actions-toggle {
-		width: 44px !important;
-		height: 44px;
-	}
-
-	.connection-profiles-page .profile-table [data-label] {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		text-align: right;
-	}
-
-	.connection-profiles-page .profile-table [data-label]::before {
-		content: attr(data-label);
-		color: var(--rw-text-muted);
-		text-align: left;
-	}
-
 	.profile-fields {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -340,13 +184,6 @@ form.profile-form .profile-clear-unused {
 	.profile-editor-body,
 	.profile-editor-footer {
 		padding: 12px 14px;
-	}
-
-	form.profile-form input:not([type="checkbox"], [type="radio"]),
-	form.profile-form select,
-	form.profile-form textarea {
-		min-height: 44px;
-		font-size: 16px;
 	}
 
 	.profile-editor-footer .rw-button {

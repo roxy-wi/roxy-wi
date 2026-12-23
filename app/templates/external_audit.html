@@ -1,32 +1,15 @@
 {% extends 'base.html' %}
-{% from 'include/admin_action_menu.html' import admin_action_menu %}
-{% from 'include/connection_fields.html' import connection_fields %}
+{% from 'include/connection_fields.html' import connection_fields, connection_list %}
 {% block title %}{{ lang.external_audit.title }}{% endblock %}
 {% block h2 %}{{ lang.external_audit.title }}{% endblock %}
 {% block content %}
 {% set t = lang.external_audit %}
-{% set actions = lang.words.actions|title %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-2') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/external_audit.css', v='10.2-1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/external_audit.css', v='10.2-2') }}">
 <script id="audit-receiver-translations" type="application/json">{{ t|tojson }}</script>
-<div class="connection-profiles-page audit-receivers-page" data-group-id="{{ g.user_params.group_id }}" data-role="{{ g.user_params.role }}">
-    <p>{{ t.intro }}</p>
-    <div id="audit-receiver-status" class="profile-status" role="status" aria-live="polite"></div>
-    <table class="overview profile-table" id="audit-receiver-table">
-        <thead>
-        <tr class="overviewHead">
-            <th scope="col">{{ t.name }}</th>
-            <th scope="col">{{ t.transport }}</th>
-            <th scope="col">{{ t.scope }}</th>
-            <th scope="col">{{ lang.words.status|title }}</th>
-            <th scope="col" class="admin-actions-cell">{{ actions }}</th>
-        </tr>
-        </thead>
-        <tbody></tbody>
-    </table>
-    <div class="profile-add">
-        <button type="button" class="add-button" id="audit-receiver-new" aria-label="{{ t.new }}" disabled>+ {{ lang.words.add|title }}</button>
-    </div>
+<div class="admin-page admin-list connection-profiles-page audit-receivers-page" data-group-id="{{ g.user_params.group_id }}" data-role="{{ g.user_params.role }}">
+    {{ connection_list('audit-receiver', t, lang, audit=true) }}
     <section class="rw-panel audit-queue">
         <h3>{{ t.queue }}</h3>
         <div id="audit-receiver-queue" role="status"></div>
@@ -34,33 +17,8 @@
     </section>
 </div>
 
-<template id="audit-receiver-row">
-    <tr>
-        <td class="profile-name"><span></span><small></small></td>
-        <td class="profile-transport" data-label="{{ t.transport }}"></td>
-        <td class="profile-scope" data-label="{{ t.scope }}"></td>
-        <td data-label="{{ lang.words.status|title }}"><span class="rw-status-badge"></span></td>
-        <td class="admin-actions-cell">
-            {% call admin_action_menu(actions) %}
-                <button type="button" class="admin-action-item" role="menuitem" data-action="edit">
-                    <i class="fas fa-pen" aria-hidden="true"></i> {{ t.edit }}
-                </button>
-                <button type="button" class="admin-action-item" role="menuitem" data-action="test">
-                    <i class="fas fa-plug" aria-hidden="true"></i> {{ t.test }}
-                </button>
-                <button type="button" class="admin-action-item" role="menuitem" data-action="retry">
-                    <i class="fas fa-redo" aria-hidden="true"></i> {{ t.retry }}
-                </button>
-                <button type="button" class="admin-action-item admin-action-item-danger" role="menuitem" data-action="delete">
-                    <i class="fas fa-trash" aria-hidden="true"></i> {{ t.remove }}
-                </button>
-            {% endcall %}
-        </td>
-    </tr>
-</template>
-
 <template id="audit-receiver-editor">
-    <form id="audit-receiver-form" class="profile-form" autocomplete="off">
+    <form id="audit-receiver-form" class="profile-form admin-controls" autocomplete="off">
         <div class="profile-editor-body">
             <div class="profile-fields">
                 <label class="rw-form-field">{{ t.name }}
@@ -117,6 +75,6 @@
         </div>
     </form>
 </template>
-<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-1') }}"></script>
-<script src="{{ url_for('static', filename='js/admin/external_audit.js', v='10.2-1') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-2') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/external_audit.js', v='10.2-2') }}"></script>
 {% endblock %}

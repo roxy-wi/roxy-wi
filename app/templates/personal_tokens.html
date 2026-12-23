@@ -3,11 +3,10 @@
 {% block settings_content %}
 {% set t = lang.personal_tokens %}
 {% set group_id = g.user_params.group_id|int %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css', v='10.2-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/personal_tokens.css', v='10.2-4') }}">
 <script id="personal-token-translations" type="application/json">{{ t|tojson }}</script>
 <script id="personal-token-groups" type="application/json">{{ group_names|tojson }}</script>
 <div class="settings-list">
-    <p>{{ t.intro }}</p>
     <p class="settings-feedback" id="personal-token-status" role="status" aria-live="polite"></p>
     <table class="overview settings-table" id="personal-token-table">
         <thead><tr class="overviewHead">
@@ -19,12 +18,13 @@
         <tbody></tbody>
     </table>
     {% if can_create %}
-    <div class="settings-add">
+    <div class="admin-list-footer">
         <button type="button" class="add-button" id="personal-token-new">+ {{ t.create }}</button>
     </div>
     {% else %}
     <p>{{ t.local_only }}</p>
     {% endif %}
+    <div class="admin-help alert alert-info">{{ t.intro }}</div>
 </div>
 <template id="personal-token-row">
     <tr>
@@ -44,7 +44,7 @@
 </template>
 {% if can_create %}
 <template id="personal-token-editor">
-    <div class="token-editor">
+    <div class="token-editor admin-controls">
         <form id="personal-token-form" data-group="{{ group_id }}" autocomplete="off">
             <div class="token-editor-body">
                 <div class="token-fields">
@@ -81,7 +81,7 @@
                 </label>
                 {% endif %}
             </div>
-            <div class="token-editor-footer settings-dialog-actions">
+            <div class="token-editor-footer">
                 <div role="alert"></div>
                 <button type="submit" class="rw-button rw-button-primary">{{ t.create }}</button>
                 <button type="button" id="personal-token-cancel" class="rw-button rw-button-secondary">{{ lang.words.cancel|title }}</button>
@@ -93,7 +93,7 @@
                 <textarea id="personal-token-value" readonly rows="6" autocomplete="off" spellcheck="false"></textarea>
             </label>
             <div role="status" aria-live="polite"></div>
-            <div class="token-editor-footer settings-dialog-actions">
+            <div class="token-editor-footer">
                 <button type="button" id="personal-token-copy" class="rw-button rw-button-primary">{{ t.copy }}</button>
                 <button type="button" id="personal-token-hide" class="rw-button rw-button-secondary">{{ t.hide }}</button>
             </div>

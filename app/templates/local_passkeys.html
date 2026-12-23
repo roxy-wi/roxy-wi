@@ -6,7 +6,6 @@
 {% block settings_content %}
 <section class="passkeys-panel settings-list" aria-labelledby="passkeys-title">
     <h3 id="passkeys-title">{{ mfa.passkeys }}</h3>
-    <p class="security-help">{{ mfa.passkey_intro }}</p>
     {% if not passkeys_configured %}
     <p class="alert alert-warning" role="status">{{ mfa.passkey_unavailable }}</p>
     {% elif not passkeys_enabled %}
@@ -44,12 +43,13 @@
         {% endfor %}
         </tbody>
     </table>
-    <div class="settings-add">
+    <div class="admin-list-footer">
         <button type="button" class="add-button" id="passkey-add" aria-haspopup="dialog"
                 {% if not passkeys_enabled or passkeys_at_limit %}disabled{% endif %}>+ {{ mfa.passkey_add }}</button>
     </div>
+    <div class="admin-help alert alert-info">{{ mfa.passkey_intro }}</div>
 </section>
-<section class="security-card" aria-labelledby="passkey-recovery-title">
+<section class="security-card rw-panel" aria-labelledby="passkey-recovery-title">
     <div class="security-row">
         <div>
             <h3 id="passkey-recovery-title">{{ mfa.recovery_codes }}</h3>
@@ -66,7 +66,7 @@
 </section>
 {% if passkeys_enabled and not passkeys_at_limit %}
 <template id="passkey-editor">
-    <form autocomplete="off">
+    <form class="admin-controls" autocomplete="off">
         <label for="passkey-name">{{ mfa.passkey_name }}</label>
         <input class="form-control" id="passkey-name" maxlength="80" placeholder="{{ mfa.passkey_example }}"
                aria-describedby="passkey-error" required>

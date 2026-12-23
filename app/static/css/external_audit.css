@@ -1,14 +1,15 @@
 .audit-queue {
     margin-top: 20px;
-    padding: 16px 18px;
+    padding: 12px 14px;
 }
 
 .audit-queue h3 {
-    margin: 0 0 12px;
+    margin: 0 0 8px;
+    border: 0;
     padding: 0;
     background: transparent;
     color: inherit;
-    font-size: 16px;
+    font-size: 14px;
 }
 
 .audit-queue p,

@@ -45,7 +45,7 @@
 <script src="/static/js/toastr.js"></script>
 <script src="{{ url_for('static', filename='js/ui-components.js', v='10.0-1') }}"></script>
 
-<link href="{{ url_for('static', filename='css/security.css', v='10.2-5') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/security.css', v='10.2-6') }}" rel="stylesheet">
 {% from 'languages/en.html' import local_mfa as mfa_en %}
 <script type="application/json" id="local-mfa-messages">{{ lang.local_mfa|default(mfa_en)|tojson }}</script>
 <script src="{{ url_for('static', filename='js/security.js', v='10.2-6') }}"></script>

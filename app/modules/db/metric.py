@@ -172,18 +172,18 @@ def select_chart_samples(service, addresses, since):
 
 
 def select_table_metrics(group_id):
+	"""Return HAProxy session rates and connection counts for each reporting window."""
 	try:
-		# Get current time
 		now = utc_now()
-
-		# Define time ranges
-		one_hour_ago = now - timedelta(hours=1)
-		one_day_ago = now - timedelta(hours=24)
-		three_days_ago = now - timedelta(days=3)
+		windows = (
+			('1h', now - timedelta(hours=1)),
+			('24h', now - timedelta(hours=24)),
+			('3d', now - timedelta(days=3)),
+		)
 
 		# Get servers with haproxy metrics enabled
 		server_query = Server.select(Server.ip, Server.hostname).where(
-			(Server.haproxy_metrics == 1) & 
+			(Server.haproxy_metrics == 1) &
 			(Server.enabled == 1) &
 			(Server.group_id == group_id)
 		)
@@ -215,78 +215,28 @@ def select_table_metrics(group_id):
 				'max_con_3d': 0
 			}
 
-		# Calculate metrics for each time range
-		# 1 hour metrics
-		one_hour_metrics = (Metrics
-			.select(
-				Metrics.serv,
-				fn.ROUND(fn.AVG(Metrics.sess_rate), 1).alias('avg_sess'),
-				fn.MAX(Metrics.sess_rate).alias('max_sess'),
-				fn.ROUND(fn.AVG(Metrics.curr_con + Metrics.cur_ssl_con), 1).alias('avg_cur'),
-				fn.MAX(Metrics.curr_con).alias('max_con')
+		# Use CurrConns for both aggregates. CurrSslConns tracks TLS endpoints on both sides.
+		for period, since in windows:
+			metrics = (Metrics
+				.select(
+					Metrics.serv,
+					fn.ROUND(fn.AVG(Metrics.sess_rate), 1).alias('avg_sess'),
+					fn.MAX(Metrics.sess_rate).alias('max_sess'),
+					fn.ROUND(fn.AVG(Metrics.curr_con), 1).alias('avg_cur'),
+					fn.MAX(Metrics.curr_con).alias('max_con'),
+				)
+				.where(Metrics.serv.in_(server_ips), Metrics.date.between(since, now))
+				.group_by(Metrics.serv)
 			)
-			.where(
-				(Metrics.serv.in_(server_ips)) &
-				(Metrics.date >= one_hour_ago) &
-				(Metrics.date <= now)
-			)
-			.group_by(Metrics.serv)
-		)
 
-		for metric in one_hour_metrics:
-			if metric.serv in results:
-				results[metric.serv]['avg_sess_1h'] = metric.avg_sess or 0
-				results[metric.serv]['max_sess_1h'] = metric.max_sess or 0
-				results[metric.serv]['avg_cur_1h'] = metric.avg_cur or 0
-				results[metric.serv]['max_con_1h'] = metric.max_con or 0
-
-		# 24 hour metrics
-		day_metrics = (Metrics
-			.select(
-				Metrics.serv,
-				fn.ROUND(fn.AVG(Metrics.sess_rate), 1).alias('avg_sess'),
-				fn.MAX(Metrics.sess_rate).alias('max_sess'),
-				fn.ROUND(fn.AVG(Metrics.curr_con + Metrics.cur_ssl_con), 1).alias('avg_cur'),
-				fn.MAX(Metrics.curr_con).alias('max_con')
-			)
-			.where(
-				(Metrics.serv.in_(server_ips)) &
-				(Metrics.date >= one_day_ago) &
-				(Metrics.date <= now)
-			)
-			.group_by(Metrics.serv)
-		)
-
-		for metric in day_metrics:
-			if metric.serv in results:
-				results[metric.serv]['avg_sess_24h'] = metric.avg_sess or 0
-				results[metric.serv]['max_sess_24h'] = metric.max_sess or 0
-				results[metric.serv]['avg_cur_24h'] = metric.avg_cur or 0
-				results[metric.serv]['max_con_24h'] = metric.max_con or 0
-
-		# 3 day metrics
-		three_day_metrics = (Metrics
-			.select(
-				Metrics.serv,
-				fn.ROUND(fn.AVG(Metrics.sess_rate), 1).alias('avg_sess'),
-				fn.MAX(Metrics.sess_rate).alias('max_sess'),
-				fn.ROUND(fn.AVG(Metrics.curr_con + Metrics.cur_ssl_con), 1).alias('avg_cur'),
-				fn.MAX(Metrics.curr_con).alias('max_con')
-			)
-			.where(
-				(Metrics.serv.in_(server_ips)) &
-				(Metrics.date >= three_days_ago) &
-				(Metrics.date <= now)
-			)
-			.group_by(Metrics.serv)
-		)
-
-		for metric in three_day_metrics:
-			if metric.serv in results:
-				results[metric.serv]['avg_sess_3d'] = metric.avg_sess or 0
-				results[metric.serv]['max_sess_3d'] = metric.max_sess or 0
-				results[metric.serv]['avg_cur_3d'] = metric.avg_cur or 0
-				results[metric.serv]['max_con_3d'] = metric.max_con or 0
+			for metric in metrics:
+				row = results.get(metric.serv)
+				if row is None:
+					continue
+				row[f'avg_sess_{period}'] = metric.avg_sess or 0
+				row[f'max_sess_{period}'] = metric.max_sess or 0
+				row[f'avg_cur_{period}'] = metric.avg_cur or 0
+				row[f'max_con_{period}'] = metric.max_con or 0
 
 		# Convert dictionary to list of dictionaries
 		return list(results.values())

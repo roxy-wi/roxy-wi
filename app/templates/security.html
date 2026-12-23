@@ -3,8 +3,8 @@
 {% set mfa = mfa_lang.local_mfa %}
 {% block title %}{{ mfa.account_security }}{% endblock %}
 {% block settings_content %}
-<div class="account-security" id="account-security">
-    <p role="status" id="security-feedback" aria-live="polite"></p>
+<p role="status" class="settings-feedback admin-error" id="security-feedback" aria-live="polite"></p>
+<div class="account-security rw-panel admin-controls" id="account-security">
     <section class="security-card">
         <div class="security-row">
             <div>
@@ -26,7 +26,7 @@
     {% if local_passkeys_installed %}
     <section class="security-card security-row">
         <div><h3>{{ mfa.passkeys }}</h3><p>{{ mfa.passkey_description }}</p></div>
-        <a class="ui-button ui-widget ui-corner-all" href="/security/passkeys">{{ mfa.manage_passkeys }}</a>
+        <a class="ui-button ui-widget ui-corner-all" href="{{ url_for('passkeys.page') }}">{{ mfa.manage_passkeys }}</a>
     </section>
     {% endif %}
     <section class="security-card security-row">

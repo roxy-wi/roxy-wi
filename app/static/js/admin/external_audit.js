@@ -13,6 +13,7 @@ $(function () {
     const error = form.querySelector('[role="alert"]');
     const save = form.querySelector('[type="submit"]');
     const table = page.querySelector('#audit-receiver-table tbody');
+    const renderRows = initConnectionList(page, table);
     const rowTemplate = document.getElementById('audit-receiver-row');
     const add = page.querySelector('#audit-receiver-new');
     const queue = page.querySelector('#audit-receiver-queue');
@@ -270,14 +271,7 @@ $(function () {
             if (id !== refreshId) return;
             profilesAvailable = data.profiles_available;
             profiles = data.profiles;
-            table.replaceChildren(...data.receivers.map(receiverRow));
-            if (!data.receivers.length) {
-                const cell = table.insertRow().insertCell();
-                cell.colSpan = 5;
-                cell.className = 'profile-empty';
-                cell.textContent = t.empty;
-            }
-            if (window.FontAwesome) window.FontAwesome.dom.i2svg({node: table});
+            renderRows(data.receivers.map(receiverRow));
             $(add).button('enable');
             message(notice);
         } catch (failure) {

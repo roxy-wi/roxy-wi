@@ -1,3 +1,33 @@
+/* Reapply the current filter when a profile or receiver is saved or removed. */
+function initConnectionList(page, table) {
+    const filter = page.querySelector('input[type="search"]');
+    const empty = page.querySelector('.profile-empty');
+    const noEntries = empty.textContent;
+
+    function applyFilter() {
+        const query = filter.value.trim().toLocaleLowerCase();
+        let visible = 0;
+        for (const row of table.rows) {
+            row.hidden = !row.dataset.search.includes(query);
+            if (!row.hidden) visible++;
+        }
+        empty.textContent = table.rows.length ? empty.dataset.noResults : noEntries;
+        empty.hidden = visible > 0;
+    }
+
+    filter.addEventListener('input', applyFilter);
+    return function renderRows(rows) {
+        for (const row of rows) {
+            row.dataset.search = Array.from(row.cells)
+                .filter(cell => !cell.classList.contains('admin-actions-cell'))
+                .map(cell => cell.textContent.trim()).join(' ').toLocaleLowerCase();
+        }
+        table.replaceChildren(...rows);
+        applyFilter();
+        if (window.FontAwesome) window.FontAwesome.dom.i2svg({node: table});
+    };
+}
+
 /* Transport-specific inputs shared by connection profiles and inline audit receivers. */
 function createConnectionEditor(form) {
     'use strict';

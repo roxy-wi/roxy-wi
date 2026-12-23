@@ -2,9 +2,9 @@
 {% from 'languages/languages.html' import languages %}
 {% block settings_content %}
 {% set t = lang.user_settings %}
-<form id="user-settings-form" class="rw-panel" data-user-id="{{ g.user_params.user_id }}"
+<form id="user-settings-form" class="rw-panel admin-controls" data-user-id="{{ g.user_params.user_id }}"
       data-saved="{{ t.saved }}" data-failed="{{ t.failed }}">
-    <div class="preference-row">
+    <div class="setting-row">
         <label for="newCurrentGroup">{{ t.group }}</label>
         <select id="newCurrentGroup" name="group" required>
             {% for membership in groups %}
@@ -14,7 +14,7 @@
             {% endfor %}
         </select>
     </div>
-    <div class="preference-row">
+    <div class="setting-row">
         <label for="lang_select">{{ lang.words.language|title }}</label>
         <select id="lang_select" name="language">
             {% for code, name in languages.items() %}
@@ -22,14 +22,14 @@
             {% endfor %}
         </select>
     </div>
-    <div class="preference-row">
+    <div class="setting-row">
         <label for="theme_select">{{ lang.words.theme|title }}</label>
         <select id="theme_select" name="theme">
             <option value="light">{{ lang.words.light|title }}</option>
             <option value="dark">{{ lang.words.dark|title }}</option>
         </select>
     </div>
-    <div class="preference-row">
+    <div class="setting-row">
         <label for="disable_alerting">{{ lang.words.alerts|title }}</label>
         <label class="preference-alerts">
             <input id="disable_alerting" name="alerts" type="checkbox" checked>

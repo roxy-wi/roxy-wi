@@ -3,6 +3,7 @@ $(function () {
     'use strict';
     const page = document.querySelector('.connection-profiles-page');
     const table = document.querySelector('#connection-profile-table tbody');
+    const renderRows = initConnectionList(page, table);
     const rowTemplate = document.getElementById('connection-profile-row');
     const status = document.getElementById('connection-profile-status');
     const t = JSON.parse(document.getElementById('connection-profile-translations').textContent);
@@ -134,14 +135,7 @@ $(function () {
     async function reload(notice = '') {
         try {
             const data = await request('GET', endpoint);
-            table.replaceChildren(...data.profiles.map(profileRow));
-            if (!data.profiles.length) {
-                const cell = table.insertRow().insertCell();
-                cell.colSpan = 5;
-                cell.className = 'profile-empty';
-                cell.textContent = t.empty;
-            }
-            if (window.FontAwesome) window.FontAwesome.dom.i2svg({node: table});
+            renderRows(data.profiles.map(profileRow));
             message(notice);
         } catch (failure) {
             message(failure.message, true);

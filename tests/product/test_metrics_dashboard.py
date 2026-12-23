@@ -1,9 +1,52 @@
 from datetime import timedelta
 
 import pytest
+from bs4 import BeautifulSoup
 
 from app.modules.common.time import utc_now
+from app.modules.db import metric
 from app.modules.db.db_model import ApacheMetrics, Metrics, MetricsHttpStatus, NginxMetrics, Server
+
+
+def test_haproxy_table_uses_total_connections_for_average_and_peak(product_client, product):
+    Server.update(haproxy_metrics=1).where(Server.ip == product.server.ip).execute()
+    now = utc_now()
+    for age, connections, ssl_endpoints in (
+        (timedelta(minutes=5), 10, 4),
+        (timedelta(hours=2), 15, 0),
+        (timedelta(days=2), 21, 12),
+        (timedelta(days=4), 100, 50),
+    ):
+        Metrics.create(
+            serv=product.server.ip, date=now - age, curr_con=connections,
+            cur_ssl_con=ssl_endpoints, sess_rate=2, max_sess_rate=3,
+        )
+
+    response = product_client.get('/metrics/haproxy/table-metrics')
+    assert response.status_code == 200
+    table = BeautifulSoup(response.data, 'html.parser')
+    row = table.find('span', title=product.server.ip).find_parent('tr')
+    # The last six columns are averages followed by peaks, each for 1h, 24h and 3d.
+    values = [float(cell.get_text(strip=True)) for cell in row.find_all('td')[-6:]]
+    assert values == [10, 12.5, 15.3, 10, 15, 21]
+
+
+def test_haproxy_table_handles_empty_and_boundary_windows(product, monkeypatch):
+    Server.update(haproxy_metrics=1).where(Server.ip == product.server.ip).execute()
+    now = utc_now().replace(microsecond=0)
+    monkeypatch.setattr(metric, 'utc_now', lambda: now)
+    for hours_ago, connections, rate in ((24, 6, 2), (72, 10, 5), (-1, 100, 50)):
+        Metrics.create(
+            serv=product.server.ip, date=now - timedelta(hours=hours_ago), curr_con=connections,
+            cur_ssl_con=0, sess_rate=rate, max_sess_rate=rate,
+        )
+
+    row, = metric.select_table_metrics(group_id=1)
+    periods = ('1h', '24h', '3d')
+    assert [row[f'avg_cur_{period}'] for period in periods] == [0, 6, 8]
+    assert [row[f'max_con_{period}'] for period in periods] == [0, 6, 10]
+    assert [row[f'avg_sess_{period}'] for period in periods] == [0, 2, 3.5]
+    assert [row[f'max_sess_{period}'] for period in periods] == [0, 2, 5]
 
 
 def test_snapshot_scopes_and_batches_chart_queries(product_client, product, monkeypatch, service_worker_controls):

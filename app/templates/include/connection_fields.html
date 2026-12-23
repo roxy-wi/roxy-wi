@@ -1,3 +1,57 @@
+{% from 'include/admin_action_menu.html' import admin_action_menu %}
+
+{% macro connection_list(prefix, t, lang, audit=false) %}
+    {% set actions = lang.words.actions|title %}
+    <div class="rw-table-toolbar">
+        <input type="search" id="{{ prefix }}-filter" placeholder="{{ lang.ux.search }}"
+               aria-label="{{ lang.ux.search }}" aria-controls="{{ prefix }}-table">
+    </div>
+    <div id="{{ prefix }}-status" class="settings-feedback" role="status" aria-live="polite"></div>
+    <table class="overview admin-table profile-table" id="{{ prefix }}-table" aria-label="{{ t.title }}">
+        <thead>
+        <tr class="overviewHead">
+            <th scope="col">{{ t.name }}</th>
+            <th scope="col">{{ t.transport }}</th>
+            <th scope="col">{{ t.scope }}</th>
+            <th scope="col">{{ lang.words.status|title }}</th>
+            <th scope="col" class="admin-actions-cell">{{ actions }}</th>
+        </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+    <p class="admin-list-empty profile-empty" role="status" data-no-results="{{ lang.ux.no_matches }}" hidden>{{ t.empty }}</p>
+    <div class="admin-list-footer">
+        <button type="button" class="add-button" id="{{ prefix }}-new" aria-label="{{ t.new }}"{% if audit %} disabled{% endif %}>+ {{ lang.words.add|title }}</button>
+    </div>
+    <div class="admin-help alert alert-info">{{ t.intro }}</div>
+    <template id="{{ prefix }}-row">
+        <tr class="admin-row">
+            <td class="profile-name">{% if audit %}<span></span><small></small>{% endif %}</td>
+            <td class="profile-transport" data-label="{{ t.transport }}"></td>
+            <td class="profile-scope" data-label="{{ t.scope }}"></td>
+            <td data-label="{{ lang.words.status|title }}"><span class="rw-status-badge"></span></td>
+            <td class="admin-actions-cell">
+                {% call admin_action_menu(actions) %}
+                    <button type="button" class="admin-action-item" role="menuitem" data-action="edit">
+                        <i class="fas fa-pen" aria-hidden="true"></i> {{ t.edit }}
+                    </button>
+                    <button type="button" class="admin-action-item" role="menuitem" data-action="test">
+                        <i class="fas fa-plug" aria-hidden="true"></i> {{ t.test }}
+                    </button>
+                    {% if audit %}
+                    <button type="button" class="admin-action-item" role="menuitem" data-action="retry">
+                        <i class="fas fa-redo" aria-hidden="true"></i> {{ t.retry }}
+                    </button>
+                    {% endif %}
+                    <button type="button" class="admin-action-item admin-action-item-danger" role="menuitem" data-action="delete">
+                        <i class="fas fa-trash" aria-hidden="true"></i> {{ t.remove }}
+                    </button>
+                {% endcall %}
+            </td>
+        </tr>
+    </template>
+{% endmacro %}
+
 {% macro secret_field(prefix, t, key, label, multiline=false) %}
     <div class="profile-secret rw-form-field" data-secret="{{ key }}">
         <div class="profile-secret-heading">

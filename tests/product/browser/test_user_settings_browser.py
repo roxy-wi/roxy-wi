@@ -23,6 +23,9 @@ def test_username_and_settings_navigation(logged_in, product_url):
     expect(page).to_have_url(product_url + '/user/settings')
     expect(page.locator('.settings-tabs [aria-current]')).to_have_text('General')
     expect(page.locator('#newCurrentGroup option')).to_have_count(1)
+    controls = page.locator('#user-settings-form select, #user-settings-form button')
+    heights = {control.bounding_box()['height'] for control in controls.all()}
+    assert len(heights) == 1 and max(heights) <= 32
     page.locator('.settings-tabs').get_by_text('Security').click()
     expect(page).to_have_url(product_url + '/security')
     expect(page.locator('#account-security')).to_be_visible()
@@ -118,6 +121,9 @@ def test_settings_fit_a_small_phone(logged_in, product_url, product_client):
         page.locator(f'.settings-tabs a[href="{path}"]').tap()
         expect(page).to_have_url(product_url + path)
         expect(page.locator('.settings-tabs [aria-current]')).to_be_in_viewport(ratio=1)
+        if path == '/user/settings':
+            for control in page.locator('#user-settings-form select, .settings-tabs a').all():
+                assert control.bounding_box()['height'] >= 44
         if path == '/security':
             page.locator('#account-change-password').tap()
             dialog = page.locator('#user-change-password-table')
@@ -127,4 +133,5 @@ def test_settings_fit_a_small_phone(logged_in, product_url, product_client):
             expect(dialog).to_be_hidden()
         if path == '/user/api-access':
             expect(page.locator('#personal-token-table tbody tr')).to_be_visible()
+            expect(page.locator('.admin-help')).to_be_visible()
         assert page.evaluate('document.documentElement.scrollWidth') <= 320

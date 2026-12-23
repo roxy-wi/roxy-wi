@@ -77,20 +77,6 @@ body:has(.security-confirm-dialog) .token-dialog {
     gap: 12px 18px;
 }
 
-.token-editor input:not([type="checkbox"]),
-.token-editor textarea {
-    color: inherit;
-    font: inherit;
-    font-weight: normal;
-    width: 100%;
-    box-sizing: border-box;
-    background: var(--rw-surface);
-    border: 1px solid var(--rw-border);
-    border-radius: 6px;
-    min-height: 38px;
-    padding: 8px;
-}
-
 .token-editor .token-bound-group {
     margin: 16px 0;
 }
@@ -224,6 +210,5 @@ body:has(.security-confirm-dialog) .token-dialog {
     }
 
     .personal-token-scope { min-height: 36px; }
-    .token-editor input:not([type="checkbox"]), .token-editor textarea { font-size: 16px; }
     .token-editor-footer .rw-button { flex: 1; padding-inline: 8px; }
 }
