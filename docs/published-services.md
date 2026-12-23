@@ -98,3 +98,5 @@ Confirmation reads and per-snapshot limits use an `assessment_id` database index
 ## Shared interface
 
 The map uses the shared workspace, buttons, status badges and responsive jQuery UI dialog. The shared table supports search, sorting, pagination and mobile column labels. The Actions column is not sortable and reserves space for three compact icon buttons; available actions depend on permissions and confirmation state. Changing the theme uses the existing application theme. Empty results and refresh errors remain distinct, and a failed refresh keeps the last successful map visible.
+
+See [HA service readiness](service-readiness.md) for per-member runtime evidence on registered HAProxy cluster publications.

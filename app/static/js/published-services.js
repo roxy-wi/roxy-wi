@@ -16,6 +16,14 @@ document.addEventListener('DOMContentLoaded', () => {
         classes: {'ui-dialog': 'rw-dialog-responsive'}
     });
     let selected, timer, generation = 0, discoveryPending = false;
+    let readinessSelection, readinessTimer, readinessGeneration = 0;
+    const readinessJobs = new Map();
+    const readinessDialog = service === 'haproxy' ? jQuery(el('readiness-dialog')).removeClass('ui-helper-hidden').dialog({
+        autoOpen: false, modal: true, title: 'HA service readiness',
+        width: Math.min(640, window.innerWidth - 32), maxHeight: window.innerHeight - 32,
+        classes: {'ui-dialog': 'rw-dialog-responsive'},
+        close: () => { clearTimeout(readinessTimer); readinessGeneration++; }
+    }) : null;
     function message(text, error = false, busy = false) {
         el('message').classList.toggle('rw-error-state', error);
         window.RoxywiUI.operationStatus(el('message'), null, text, busy);
@@ -61,6 +69,151 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         container.append(button);
     }
+    const readinessFields = ['cluster', 'listener', 'backend'];
+    function validReadinessSelection() {
+        return readinessFields.every(id => {
+            const input = el('readiness-' + id);
+            return input.selectedIndex >= 0 && !input.options[input.selectedIndex].disabled && input.value !== '';
+        });
+    }
+    function refreshReadinessMenus() {
+        readinessFields.forEach(id => {
+            const menu = jQuery(el('readiness-' + id));
+            if (menu.selectmenu('instance')) menu.selectmenu('refresh');
+            else menu.selectmenu();
+        });
+    }
+    function readinessBusy(busy) {
+        disabled(el('readiness-run'), busy || !validReadinessSelection());
+        readinessFields.forEach(id => {
+            const input = el('readiness-' + id);
+            const unavailable = !Array.from(input.options).some(option => !option.disabled);
+            input.disabled = busy || unavailable;
+            const menu = jQuery(input);
+            if (menu.selectmenu('instance')) menu.selectmenu('option', 'disabled', input.disabled);
+        });
+    }
+    function readinessKey(item) {
+        return item.assessment_id + ':' + item.frontend_id;
+    }
+    function selectReadinessOptions(id, options, previous) {
+        const input = el('readiness-' + id);
+        input.replaceChildren(...options);
+        const available = options.filter(option => !option.disabled);
+        input.value = available.some(option => option.value === previous) ? previous : (available[0]?.value || '');
+    }
+    function openReadiness(item) {
+        readinessGeneration++;
+        clearTimeout(readinessTimer);
+        readinessSelection = item;
+        el('readiness-publication').textContent = (item.domain || item.frontend) + ' · ' + item.frontend;
+        const key = readinessKey(item);
+        let saved = readinessJobs.get(key);
+        const clusters = item.ha.filter(c => c.members.length > 1 && c.registration_key).map(c => {
+            const option = new Option(c.provider + ': ' + c.name + (c.members.length > 16 ? ' (maximum 16 members)' : ''), JSON.stringify(c));
+            option.disabled = c.members.length > 16;
+            return option;
+        });
+        const listeners = item.listeners.map((v, i) => {
+            const option = new Option(endpoint(v) + (i >= 128 ? ' (maximum 128 listeners)' : ''), String(i));
+            option.disabled = i >= 128;
+            return option;
+        });
+        selectReadinessOptions('cluster', clusters, saved?.cluster);
+        selectReadinessOptions('listener', listeners, saved?.listener);
+        selectReadinessOptions('backend', item.backend_names.map(v => new Option(v, v)), saved?.backend);
+        if (saved && (el('readiness-cluster').value !== saved.cluster || el('readiness-listener').value !== saved.listener
+                      || el('readiness-backend').value !== saved.backend)) {
+            readinessJobs.delete(key);
+            saved = undefined;
+        }
+        el('readiness-message').textContent = '';
+        el('readiness-report').replaceChildren();
+        el('readiness-limits').hidden = !clusters.some(option => option.disabled) && !listeners.some(option => option.disabled);
+        readinessDialog.dialog('open');
+        refreshReadinessMenus();
+        readinessBusy(!!saved?.pending);
+        if (saved?.id) pollReadiness(saved.id, readinessGeneration, key);
+    }
+    function currentReadiness(id, current, key) {
+        return current === readinessGeneration && readinessJobs.get(key)?.id === id;
+    }
+    async function pollReadiness(id, current, key) {
+        try {
+            const result = await api('/readiness/' + id);
+            if (!currentReadiness(id, current, key)) return;
+            const data = result.data;
+            el('readiness-message').textContent = data.error || (data.status + ' · assessment #' + id);
+            if (['created', 'published', 'running'].includes(data.status)) {
+                readinessTimer = setTimeout(() => pollReadiness(id, current, key), 2000);
+                return;
+            }
+            readinessJobs.get(key).pending = false;
+            readinessBusy(false);
+            if (data.report) {
+                el('readiness-message').textContent = data.report.summary;
+                el('readiness-report').replaceChildren(...data.report.nodes.map(member => {
+                    const li = node('li');
+                    const title = node('strong', member.name + ' · #' + member.server_id + ': ' + member.state);
+                    li.append(title, node('p', member.reason),
+                        node('p', 'Frontend: ' + member.frontend_state + ' · Listener: ' + member.listener_state
+                            + ' · Backend: ' + member.backend_state + ' · Checked healthy: ' + member.healthy_members),
+                        node('p', new Date(member.observed_at).toLocaleString()));
+                    return li;
+                }));
+            }
+        } catch (error) {
+            if (!currentReadiness(id, current, key)) return;
+            el('readiness-message').textContent = error.message;
+            // Do not display evidence if its authorization/identity was lost.
+            el('readiness-report').replaceChildren();
+            readinessJobs.get(key).pending = false;
+            readinessBusy(false);
+        }
+    }
+    if (readinessDialog) el('readiness-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const selected = readinessSelection, key = readinessKey(selected);
+        if (readinessJobs.get(key)?.pending || !validReadinessSelection()) return;
+        ++readinessGeneration;
+        clearTimeout(readinessTimer);
+        const clusterValue = el('readiness-cluster').value, cluster = JSON.parse(clusterValue);
+        const listener = el('readiness-listener').value, backend = el('readiness-backend').value;
+        const job = {pending: true, cluster: clusterValue, listener, backend};
+        readinessJobs.set(key, job);
+        readinessBusy(true);
+        el('readiness-report').replaceChildren();
+        el('readiness-message').textContent = 'Queueing service readiness assessment…';
+        try {
+            const result = await api('/readiness', {assessment_id: selected.assessment_id, frontend_id: selected.frontend_id,
+                provider: cluster.provider, cluster_id: cluster.id, registration_key: cluster.registration_key,
+                listener_index: Number(listener), backend});
+            if (readinessJobs.get(key) !== job) return;
+            job.id = result.id;
+            if (readinessSelection && readinessKey(readinessSelection) === key && readinessDialog.dialog('isOpen'))
+                pollReadiness(result.id, readinessGeneration, key);
+        } catch (error) {
+            if (readinessJobs.get(key) !== job) return;
+            readinessJobs.delete(key);
+            if (readinessSelection && readinessKey(readinessSelection) === key && readinessDialog.dialog('isOpen')) {
+                el('readiness-message').textContent = error.message;
+                readinessBusy(false);
+            }
+        }
+    });
+    if (readinessDialog) readinessFields.forEach(id => {
+        jQuery(el('readiness-' + id)).on('change selectmenuchange', () => {
+            const key = readinessKey(readinessSelection);
+            if (readinessJobs.get(key)?.pending) return;
+            readinessJobs.delete(key);
+            readinessGeneration++;
+            clearTimeout(readinessTimer);
+            el('readiness-report').replaceChildren();
+            el('readiness-message').textContent = '';
+            refreshReadinessMenus();
+            readinessBusy(false);
+        });
+    });
     function render(item) {
         const row = node('tr'), domain = node('td'), proxy = node('td'), details = node('td'), actions = node('td');
         domain.append(node('strong', item.domain || 'Domain unknown'));
@@ -87,6 +240,10 @@ document.addEventListener('DOMContentLoaded', () => {
         wrapper.setAttribute('aria-label', text.actions_for + ' ' + (item.domain || item.frontend) + ' · ' + item.server);
         action(wrapper, text.diagnose, 'stethoscope', '/insights/diagnostics?' +
             new URLSearchParams({service: item.service, server_id: String(item.server_id)}));
+        if (service === 'haproxy' && root.dataset.write === '1' && item.identity_current &&
+            item.listeners.length && item.backend_names?.length && item.ha.some(c => c.members.length > 1 && c.registration_key)) {
+            action(wrapper, 'HA service readiness', 'heartbeat', () => openReadiness(item));
+        }
         if (root.dataset.write === '1' && item.identity_current) action(wrapper, text.confirm, 'check', () => {
             selected = item; el('domain').value = item.domain; el('note').value = ''; el('confirm-message').textContent = '';
             dialog.dialog('open');
@@ -162,5 +319,5 @@ document.addEventListener('DOMContentLoaded', () => {
         discoveryButton();
         select(el('impact'), data.nodes.map(s => ({id: s.id, name: s.name + ' (#' + s.id + ')'})), 'All discovered services'); refresh();
     }).catch(() => message('Could not load registered proxy choices', true));
-    window.addEventListener('pagehide', () => { clearTimeout(timer); generation++; });
+    window.addEventListener('pagehide', () => { clearTimeout(timer); clearTimeout(readinessTimer); readinessGeneration++; generation++; });
 });
