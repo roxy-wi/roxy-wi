@@ -174,7 +174,7 @@ def select_chart_samples(service, addresses, since):
 def select_table_metrics(group_id):
 	try:
 		# Get current time
-		now = datetime.now()
+		now = utc_now()
 
 		# Define time ranges
 		one_hour_ago = now - timedelta(hours=1)
@@ -309,22 +309,19 @@ def select_service_table_metrics(service: str, group_id: int):
 			return []  # Unsupported service
 
 		# Get current time
-		now = datetime.now()
+		now = utc_now()
 
 		# Define time ranges
 		one_hour_ago = now - timedelta(hours=1)
 		one_day_ago = now - timedelta(hours=24)
 		three_days_ago = now - timedelta(days=3)
 
-		# Get servers with service metrics enabled
+		# Scope aggregate metrics to the user's active group, including group 1.
 		server_query = Server.select(Server.ip, Server.hostname).where(
-			(metrics_field == 1) & 
-			(Server.enabled == 1)
+			(metrics_field == 1) &
+			(Server.enabled == 1) &
+			(Server.group_id == group_id)
 		)
-
-		# Apply group filter if not admin group
-		if group_id != 1:
-			server_query = server_query.where(Server.group_id == group_id)
 
 		# Get list of server IPs
 		servers = list(server_query.execute())
