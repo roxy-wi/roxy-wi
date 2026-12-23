@@ -14,6 +14,9 @@ from tests.fixtures.haproxy_maxconn import maxconn_host  # noqa: F401
 def server_host(maxconn_host, product, monkeypatch):
     state = maxconn_host
     state.records = []
+    monkeypatch.setattr(servers.haproxy_files, 'discover_sources', lambda *_args, **_kwargs:
+                        {'state': 'single', 'files': ['/etc/haproxy/haproxy.cfg'], 'verified_running': True})
+    state.weights = {ip: {'one': (100, 1), 'two': (50, 1)} for ip in state.rows}
     state.configs[state.linked.ip] += '# replica-specific configuration\n'
     for node in (product.server, state.linked):
         path = '/etc/haproxy/haproxy.cfg'
@@ -60,12 +63,19 @@ def server_host(maxconn_host, product, monkeypatch):
 
     def write(ip, port, command):
         assert int(port) == 1999
+        parts = command.split()
+        if parts[:2] == ['get', 'weight']:
+            current, initial = state.weights[ip][parts[2].split('/')[1]]
+            return f'{current} (initial {initial})\n'
         state.writes.append((ip, command))
         if ip == state.fail_runtime:
             if state.reply:
                 return state.reply
             raise TimeoutError('private-runtime-detail')
-        parts = command.split()
+        if parts[:2] == ['set', 'server'] and parts[3] == 'weight':
+            name = parts[2].split('/')[1]
+            state.weights[ip][name] = (int(parts[4]), state.weights[ip][name][1])
+            return ''
         if parts[:2] == ['add', 'server']:
             assert 'no-check' not in parts, 'HAProxy does not accept no-check for dynamic servers'
             proxy, name = parts[2].split('/')

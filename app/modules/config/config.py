@@ -355,7 +355,15 @@ def upload_and_restart(server_ip: str, cfg: str, just_save: str, service: str, *
 			if service == 'waf':
 				operations.enter_context(waf_state.operation_lock(server_ip, kwargs['waf']))
 				operations.enter_context(waf_state.track_changes(server_id, kwargs['waf'], applying=just_save in ('reload', 'restart')))
+			# Stats operations can supply an approved-target guard. Recheck
+			# after preparing the diff and again after staging, before the
+			# configuration transaction can modify the live file.
+			before_config_write = kwargs.get('before_config_write')
+			if before_config_write is not None:
+				before_config_write()
 			upload(server_ip, tmp_file, cfg)
+			if before_config_write is not None:
+				before_config_write()
 			output = server_mod.ssh_command(server_ip, commands, rc=1, timeout=candidate.REMOTE_TIMEOUT,
 				error_context='Configuration transaction did not complete')
 			candidate.check_result(output)

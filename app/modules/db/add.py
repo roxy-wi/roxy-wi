@@ -237,12 +237,23 @@ def update_haproxy_section_maxconn(server_id, section_type, section_name, maxcon
 	raise RuntimeError('Section settings changed concurrently')
 
 
-def update_haproxy_server_settings(section, updated):
-	"""Save the prepared server edit only while the form still matches its snapshot."""
+def update_haproxy_server_settings(section, updated, *, server_id, section_type, section_name, config_path):
+	"""Save the prepared edit only while the same form (or absence) is current."""
+	identity = _section_identity(HaproxySection, server_id, section_type, section_name, 'haproxy', config_path)
 	if section is None or updated == section.config:
-		return
+		# A no-op is still a compare against the original snapshot. A concurrent
+		# creation, deletion or replacement must not be reported as synchronized.
+		current = HaproxySection.get_or_none(identity)
+		if section is None:
+			if current is None:
+				return
+		elif current is not None and (current.id, current.config_path, current.config) == (
+				section.id, section.config_path, section.config):
+			return
+		raise RuntimeError('Section settings changed concurrently')
 	if not HaproxySection.update(config=updated).where(
-		(HaproxySection.id == section.id) & (HaproxySection.config == section.config)
+		identity & (HaproxySection.id == section.id) & (HaproxySection.config_path == section.config_path) &
+		(HaproxySection.config == section.config)
 	).execute():
 		raise RuntimeError('Section settings changed concurrently')
 
