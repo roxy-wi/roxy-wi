@@ -58,8 +58,11 @@ or `latest` aliases.
 | Ubuntu 26.04 (resolute) | [vbernat HAProxy 3.4 PPA](https://launchpad.net/~vbernat/+archive/ubuntu/haproxy-3.4) |
 
 Other native targets must already have a compatible package source. No source
-is added on RPM hosts. The role verifies the downloaded key's pinned SHA-256
-digest and restricts the signing fingerprint with `Signed-By`. If index or
+is added on RPM hosts. The role downloads the Debian archive key and ships
+the public Ubuntu PPA key in `roles/haproxy/files/vbernat-haproxy-3.4.asc`
+so installation does not depend on the Ubuntu keyserver. In both cases the
+role verifies the staged key against the SHA-256 digest in `haproxy_releases.py`
+and restricts the signing fingerprint with `Signed-By`. If index or
 package verification fails, the role removes only the source and key it created.
 Existing operator-managed files are preserved. The image catalog and signing
 data must be updated when adding versions or rotating source keys.

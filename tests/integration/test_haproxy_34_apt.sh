@@ -6,8 +6,10 @@ case "${1:-}" in
   *) echo "Pass debian:trixie-slim or ubuntu:26.04" >&2; exit 2 ;;
 esac
 repo="$(cd "$(dirname "$0")"/../.. && pwd)"
-tasks="$repo/app/scripts/ansible/roles/haproxy/tasks"
-"${CONTAINER_ENGINE:-docker}" run --rm -i -v "$tasks:/recipe:ro" \
+role="$repo/app/scripts/ansible/roles/haproxy"
+# The Ubuntu installer must work even when the keyserver is unreachable.
+"${CONTAINER_ENGINE:-docker}" run --rm -i -v "$role:/recipe:ro" \
+  --add-host=keyserver.ubuntu.com:127.0.0.1 \
   -v "$repo/app/modules/service/haproxy_releases.py:/catalog.py:ro" \
   -e DEBIAN_FRONTEND=noninteractive "docker.io/library/$1" bash -sEeuo pipefail <<'CONTAINER'
 # Keep assertion failures distinguishable from package-source/network issues.
@@ -30,7 +32,8 @@ apt-get update -qq
 apt-get install -y --no-install-recommends ansible-core ca-certificates >/dev/null
 phase='prepare disposable playbook'
 cd "$(mktemp -d)"
-cp /recipe/{check_series,check_series_apt,probe_series_apt,repository_series,install_apt,verify_binary}.yml .
+cp /recipe/tasks/{check_series,check_series_apt,probe_series_apt,repository_series,install_apt,verify_binary}.yml .
+cp -R /recipe/files .
 cat > target.yml <<'PLAYBOOK'
 - hosts: localhost
   connection: local

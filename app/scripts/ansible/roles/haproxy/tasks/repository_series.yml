@@ -36,7 +36,28 @@
         prefix: roxywi-haproxy-
       register: haproxy_key_stage
 
-    - name: Download and verify the pinned key in private staging
+    - name: Stage the pinned Ubuntu PPA key without contacting the keyserver
+      when: ansible_facts.distribution == 'Ubuntu'
+      block:
+        - name: Copy the bundled HAProxy PPA key into private staging
+          ansible.builtin.copy:
+            src: vbernat-haproxy-3.4.asc
+            dest: "{{ haproxy_key_stage.path }}/key"
+            mode: '0644'
+
+        - name: Compute the SHA-256 digest of the staged PPA key
+          ansible.builtin.stat:
+            path: "{{ haproxy_key_stage.path }}/key"
+            checksum_algorithm: sha256
+          register: haproxy_ppa_key
+
+        - name: Require the approved PPA key before publishing it
+          ansible.builtin.assert:
+            that: haproxy_ppa_key.stat.checksum == haproxy_repo.sha256
+            fail_msg: HAProxy PPA key checksum mismatch.
+
+    - name: Download and verify the pinned Debian key in private staging
+      when: ansible_facts.distribution == 'Debian'
       ansible.builtin.get_url:
         url: "{{ haproxy_repo.key }}"
         dest: "{{ haproxy_key_stage.path }}/key"

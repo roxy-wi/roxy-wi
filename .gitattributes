@@ -1,0 +1,2 @@
+# Keep the exact keyserver armor (including the space in the Comment header) covered by SHA-256.
+app/scripts/ansible/roles/haproxy/files/vbernat-haproxy-3.4.asc -text whitespace=-blank-at-eol

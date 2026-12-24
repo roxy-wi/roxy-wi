@@ -1,8 +1,11 @@
+import hashlib
+from pathlib import Path
+
+import pytest
+
 from app.modules.service.haproxy_releases import (
     Target, native_choices, optional_source, requested_series, validate_native,
 )
-
-import pytest
 
 DEBIAN = Target('debian', '13', 'trixie', 'x86_64', 'apt')
 UBUNTU = Target('ubuntu', '26.04', 'resolute', 'aarch64', 'apt')
@@ -26,6 +29,13 @@ def test_source_is_selected_by_series_and_exact_target():
     assert validate_native(UBUNTU, [], '3.4', True)[1]['suite'] == 'resolute'
     assert optional_source(Target('ubuntu', '24.04', 'noble', 'amd64', 'apt'), '3.4') is None
     assert optional_source(Target('debian', '13', 'trixie', 'riscv64', 'apt'), '3.4') is None
+
+
+def test_bundled_ubuntu_ppa_key_matches_approved_digest():
+    _, source = validate_native(UBUNTU, [], '3.4', True)
+    role = Path(__file__).resolve().parents[3] / 'app/scripts/ansible/roles/haproxy'
+    key = (role / 'files/vbernat-haproxy-3.4.asc').read_bytes()
+    assert hashlib.sha256(key).hexdigest() == source['sha256']
 
 
 def test_native_default_and_unsupported_or_missing_consent():
@@ -121,7 +131,6 @@ def test_dnf_package_probe_and_install_query_keep_each_record(tmp_path, dnf_vers
     import os
     import shutil
     import subprocess
-    from pathlib import Path
 
     import yaml
     from app.modules.service.haproxy_target import TARGET_COMMAND, parse_target
