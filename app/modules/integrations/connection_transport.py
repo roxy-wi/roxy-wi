@@ -163,6 +163,8 @@ def http_headers(settings, credentials):
 
 def check_connection(connection):
     settings, credentials = connection.settings, connection.credentials
+    if settings.get('purpose'):
+        return {'status': 'unverified', 'detail': 'Use the provider check'}
     if settings['transport'] == 'udp':
         return {'status': 'unverified', 'detail': 'UDP has no connection or delivery acknowledgement'}
     deadline = monotonic()+settings['timeout']
