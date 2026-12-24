@@ -751,3 +751,35 @@ def test_global_maxconn_edit_section_shows_value_saved_from_stats(logged_in, pro
     section.locator('.cv-edit-section').click()
     expect(page.locator('#edit-section')).to_be_visible()
     expect(page.locator('#edit-global input[name=maxconn]')).to_have_value('1900')
+
+
+@pytest.mark.skipif(not os.environ.get('ROXYWI_TEST_HAPROXY_34_PORT'), reason='Requires the isolated HAProxy 3.4 fixture')
+def test_live_haproxy_34_stats_and_state_transitions(logged_in, product_url, product):
+    """Drive real reads, preflight, writes and refreshes through the Stats UI."""
+    port = int(os.environ['ROXYWI_TEST_HAPROXY_34_PORT'])
+    product.server.ip = '127.0.0.1'
+    product.server.save()
+    Setting.update(value=str(port)).where(Setting.param == 'haproxy_sock_port', Setting.group_id == 1).execute()
+
+    def snapshot():
+        data = haproxy_stats.collect_stats('127.0.0.1', port)
+        assert data['info']['Version'].startswith('3.4.')
+        server, = [r for r in data['rows'] if r['kind'] == 'server']
+        assert (server['proxy'], server['name']) == ('roxywi_ci', 'one')
+        return server
+
+    assert snapshot()['status'] == 'UP'
+    page = logged_in
+    page.goto(product_url + '/stats/haproxy/127.0.0.1')
+    row = page.locator('.hs-row[data-kind=server]')
+    expect(row.locator('[data-column=status]')).to_have_text('UP')
+    select_stats_option(page, 'interval', '0')
+    page.locator('#hs-kind').select_option('server')
+    for action, status in [('drain', 'DRAIN'), ('maint', 'MAINT'), ('ready', 'UP')]:
+        open_server_action(page, action)
+        dialog = page.get_by_role('dialog')
+        expect(dialog).to_contain_text('roxywi_ci/one')
+        dialog.get_by_role('button', name='Apply', exact=True).click()
+        expect(page.locator('#hs-action-result')).to_contain_text('Change applied')
+        expect(row.locator('[data-column=status]')).to_have_text(status)
+        assert snapshot()['status'] == status

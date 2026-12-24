@@ -6,6 +6,10 @@
 - name: populate service facts
   service_facts:
 
+- ansible.builtin.include_tasks: verify_target.yml
+
+- ansible.builtin.include_tasks: check_series.yml
+
 - include_tasks: configure.yml
 
 - include_tasks: installation.yml

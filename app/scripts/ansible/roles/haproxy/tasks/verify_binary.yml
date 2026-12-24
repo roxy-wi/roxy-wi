@@ -1,0 +1,10 @@
+---
+- name: Read the installed HAProxy version
+  ansible.builtin.command: /usr/sbin/haproxy -v
+  register: haproxy_binary
+  changed_when: false
+
+- name: Require the selected series
+  ansible.builtin.assert:
+    that: haproxy_binary.stdout is match('^HAProxy version ' ~ haproxy_series_pattern ~ '[0-9]+')
+    fail_msg: The installed HAProxy executable is outside the requested series.

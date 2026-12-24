@@ -1,0 +1,17 @@
+---
+- name: Check HAProxy target and release selection
+  ansible.builtin.assert:
+    that:
+      - HAPVER == 'system' or HAPVER is match('^[0-9]+[.][0-9]+$')
+      - HAPROXY_TARGET.manager == 'apt' and ansible_facts.pkg_mgr == 'apt' or HAPROXY_TARGET.manager == 'dnf' and ansible_facts.pkg_mgr in ['dnf', 'dnf5', 'yum']
+    fail_msg: The native HAProxy release or package manager is no longer available.
+
+- name: Resolve the selected series before changing the service
+  when: HAPVER != 'system'
+  block:
+    - ansible.builtin.set_fact:
+        haproxy_series_pattern: "{{ HAPVER | regex_escape }}[.]"
+    - ansible.builtin.include_tasks: check_series_apt.yml
+      when: HAPROXY_TARGET.manager == 'apt'
+    - ansible.builtin.include_tasks: check_series_rpm.yml
+      when: HAPROXY_TARGET.manager == 'dnf'

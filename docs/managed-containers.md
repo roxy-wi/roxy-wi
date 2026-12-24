@@ -21,10 +21,53 @@ runtime choice for its HAProxy, NGINX and Apache components.
 | Docker | Existing Docker installation, retaining legacy API compatibility |
 | Podman | Rootful, host-network Podman container supervised by a native Quadlet |
 
+Choose the registered server and runtime before selecting an HAProxy release.
+Roxy-WI reads the target OS, architecture, and cached package metadata over
+its existing SSH connection. Use **Refresh server information** to query it again.
+Native **System default** is the only selection that installs an unversioned package.
+The HA cluster wizard and older API requests without a version use this default
+for Native, or the pinned 3.3 series for Docker and Podman.
+For an explicit series, the installer checks that the target can supply it before
+changing HAProxy configuration or firewall rules and verifies the installed binary
+before activation.
+
+Native installation tries configured APT or RPM sources first. The opt-in to
+configure an additional APT source applies to one selected server and series and
+starts unchecked on each change. The API equivalent is
+`"configure_haproxy_apt": true` and `"haproxy_apt_consent"` (the `consent`
+value returned by the selected release in `GET /install/haproxy/releases/<server_id>`)
+on the individual server entry. If the target or backend-selected source changes,
+refresh the choices and review the new source before submitting again. The
+selected server ID, address and registration identity are checked again before an installation is
+queued or executed. A deleted/re-added server requires fresh consent even if its ID and
+address are reused. An active HAProxy installation prevents another installation for the same
+server; the Install button remains disabled for that host until its task finishes.
+If submission fails, the operator can retry. If the address or registration changes,
+review the target and resubmit.
+Before upgrading to this release, drain pending HAProxy installation jobs
+(Native, Docker and Podman). Any older queued job without a verified target and registration
+is rejected before remote work; review the target and submit a new job.
+No additional APT repository consent is inferred from old job data.
+Docker and Podman use verified stable image indexes for Linux amd64 and arm64.
+The 3.4 LTS and 3.5 releases use separate pinned images, not floating `lts`
+or `latest` aliases.
+
+| Target | Optional source (amd64 and arm64) |
+| --- | --- |
+| Debian 13 (trixie) | [haproxy.debian.net](https://haproxy.debian.net/), separate suites for 3.2, 3.3, 3.4 and 3.5 |
+| Ubuntu 26.04 (resolute) | [vbernat HAProxy 3.4 PPA](https://launchpad.net/~vbernat/+archive/ubuntu/haproxy-3.4) |
+
+Other native targets must already have a compatible package source. No source
+is added on RPM hosts. The role verifies the downloaded key's pinned SHA-256
+digest and restricts the signing fingerprint with `Signed-By`. If index or
+package verification fails, the role removes only the source and key it created.
+Existing operator-managed files are preserved. The image catalog and signing
+data must be updated when adding versions or rotating source keys.
+
 Podman proxy provisioning requires Python 3.9+ available as `python3`, systemd,
 cgroup v2 and **Podman 4.9+ with Quadlet**.
 The supported Debian/Ubuntu or EL 8/9 repositories must supply that version;
-Roxy-WI does not add repositories or change kernel boot settings. The installer
+Podman provisioning does not add repositories or change kernel boot settings. The installer
 installs Podman/OpenSSL, selects a fixed proxy image recipe and pins its resolved
 image ID. It does not install Docker, Docker Ansible collections or a compatibility
 socket. SELinux enforcement remains enabled.

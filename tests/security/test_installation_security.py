@@ -16,7 +16,7 @@ from app.views.ha.views import HAView
 
 def _service_install(*server_ids: int) -> ServiceInstall:
     return ServiceInstall(
-        servers=[ServerInstall(id=server_id, master=False) for server_id in server_ids],
+        servers=[ServerInstall(id=server_id, master=False, version='system') for server_id in server_ids],
         services={'haproxy': HAClusterService(enabled=True, docker=False)},
         checker=False,
         metrics=False,
@@ -52,20 +52,20 @@ def test_installation_authorizes_every_server_from_request_body(app, monkeypatch
 
 @pytest.mark.security
 def test_service_activation_is_serialized_for_the_operations_worker(app, monkeypatch):
+    from app.modules.service.haproxy_releases import Target
     captured = {}
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target',
+                        lambda *_: (Target('debian', '13', 'trixie', 'x86_64', 'apt'), ['3.0.12']))
 
     monkeypatch.setattr(
         installation.server_sql,
         'get_server',
-        lambda server_id: SimpleNamespace(server_id=server_id, ip='192.0.2.10', group_id=7),
+        lambda server_id: SimpleNamespace(server_id=server_id, ip='192.0.2.10', group_id=7, registration_key='a' * 32),
     )
-    monkeypatch.setattr(
-        installation,
-        'generate_haproxy_inv',
-        lambda json_data, service: ({'server': {'hosts': {'192.0.2.10': {}}}}, ['192.0.2.10']),
-    )
+    monkeypatch.setattr(installation.sql, 'get_setting', lambda _key: 'synthetic')
     def start_task(inv, server_ips, ansible_role, service_name, success_action=None):
         captured['success_action'] = success_action
+        captured['inventory'] = inv
         return 123
 
     monkeypatch.setattr(installation, 'run_ansible_thread', start_task)
@@ -77,6 +77,10 @@ def test_service_activation_is_serialized_for_the_operations_worker(app, monkeyp
     assert captured['success_action']['type'] == 'service-installed'
     assert captured['success_action']['server_ips'] == ['192.0.2.10']
     assert captured['success_action']['service'] == 'haproxy'
+    host = captured['inventory']['server']['hosts']['192.0.2.10']
+    assert host['HAPROXY_SERVER_ID'] == 10
+    assert host['HAPROXY_SERVER_IP'] == '192.0.2.10'
+    assert host['HAPROXY_SERVER_REGISTRATION'] == 'a' * 32
 
 
 @pytest.mark.security

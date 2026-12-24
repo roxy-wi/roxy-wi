@@ -13,6 +13,7 @@ import app.modules.db.service_command as service_command_sql
 from app.modules.db.db_model import ServiceSetting
 import app.modules.service.installation as service_mod
 from app.modules.service import haproxy_install_mode
+from app.modules.service.haproxy_releases import ReleaseSelectionError
 from app.middleware import get_user_params, check_services, page_for_admin, check_group
 from app.modules.common.common_classes import SupportClass
 from app.modules.roxywi.class_models import ServiceInstall, IdStrResponse, BaseResponse, ServerInstall, HAClusterService
@@ -161,6 +162,8 @@ class InstallView(MethodView):
             task_id = service_mod.install_service(service, body)
         except haproxy_install_mode.HaproxyStatsModeError as exc:
             return jsonify(status='failed', code='stats_invalid_method', error=exc.public_message), 400
+        except ReleaseSelectionError as exc:
+            return jsonify({'status': 'failed', 'error': exc.public_message}), 400
         except Exception as e:
             return roxywi_common.handler_exceptions_for_json_data(e, f'Cannot install {service.title()}')
 

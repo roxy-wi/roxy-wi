@@ -94,6 +94,42 @@ def install_exporter(exporter):
         return jsonify({'status': 'failed', 'error': f'Cannot install {exporter.title()} exporter: {safe_error_message(e)}'})
 
 
+@bp.get('/haproxy/releases/<int:server_id>')
+def haproxy_releases(server_id: int):
+    from app.modules.db.server import get_server
+    from app.modules.service.haproxy_target import inspect_target
+    from app.modules.service.haproxy_releases import (
+        ReleaseSelectionError, container_choices, native_choices, optional_source, source_consent,
+    )
+
+    if not roxywi_auth.is_access_permit_to_service('haproxy'):
+        abort(403)
+    target_server = get_server(server_id)
+    roxywi_common.require_active_group_access(target_server.group_id)
+    engine = request.args.get('engine', 'native')
+    if engine not in {'native', 'docker', 'podman'}:
+        return jsonify(error='Unsupported installation runtime'), 400
+    try:
+        # Capture the immutable registration before probing the remote address.
+        address, registration = target_server.ip, target_server.registration_key
+        target, versions = inspect_target(address)
+        service_mod._verify_haproxy_server_address(server_id, address, registration)
+        choices = native_choices(target, versions) if engine == 'native' else container_choices(target, engine)
+        for choice in choices:
+            if choice['availability'] == 'optional_source':
+                series = choice['version']
+                choice['consent'] = source_consent(server_id, address, registration, target, series,
+                                                   optional_source(target, series).inventory(series))
+    except ReleaseSelectionError:
+        choices = []
+    # Group authorization has already been checked; expose only this group's task IDs.
+    active_tasks = [task.id for task in service_mod.active_haproxy_installations([server_id])
+                    if str(task.group_id_id) == str(g.user_params['group_id'])]
+    response = jsonify(choices=choices, active_tasks=active_tasks)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 @bp.route('/exporter/<exporter>/version/<server_ip>')
 @validate()
 def get_exporter_version(

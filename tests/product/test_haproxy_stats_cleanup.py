@@ -60,9 +60,9 @@ def test_haproxy_installation_keeps_prometheus_endpoint_and_runtime(monkeypatch)
                     haproxy_dir='/etc/haproxy', haproxy_container_name='haproxy', haproxy_stats_port='8085',
                     haproxy_stats_user='exporter', haproxy_stats_password='custom-password')
     monkeypatch.setattr(installation.sql, 'get_setting', settings.__getitem__)
-    monkeypatch.setattr(installation.server_sql, 'get_server', lambda _: SimpleNamespace(ip='192.0.2.10'))
+    monkeypatch.setattr(installation.server_sql, 'get_server', lambda _: SimpleNamespace(ip='192.0.2.10', registration_key='a' * 32))
     inv, hosts = installation.generate_haproxy_inv(dict(
-        servers=[dict(id=1, master=True, version='2.8.14')], services=dict(haproxy=dict(docker=False))), 'haproxy')
+        servers=[dict(id=1, master=True, version='2.8.14', haproxy_approved_ip='192.0.2.10', haproxy_approved_registration='a' * 32)], services=dict(haproxy=dict(docker=False))), 'haproxy')
     assert hosts == ['192.0.2.10']
     environment = Environment(loader=FileSystemLoader(ANSIBLE), undefined=StrictUndefined)
     config = environment.get_template('haproxy/templates/haproxy.cfg.j2').render(**inv['server']['hosts'][hosts[0]])

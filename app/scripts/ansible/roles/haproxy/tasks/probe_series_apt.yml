@@ -1,0 +1,19 @@
+---
+- name: Find a package from the exact selected series in configured APT indexes
+  ansible.builtin.command:
+    argv: [apt-cache, madison, haproxy]
+  register: haproxy_versions
+  changed_when: false
+  check_mode: false
+
+- name: Select a versioned package, preserving any packaging epoch
+  ansible.builtin.set_fact:
+    haproxy_apt_version: "{{ (haproxy_versions.stdout | regex_findall('[|] +((?:[0-9]+:)?' ~ haproxy_series_pattern ~ '[A-Za-z0-9.+~:-]+) +[|]') | first) | default('') }}"
+
+- name: Check the package transaction without applying it or allowing downgrades
+  ansible.builtin.command:
+    argv: [apt-get, --simulate, --assume-yes, --no-remove, install, "haproxy={{ haproxy_apt_version }}", socat, rsyslog, netcat-openbsd]
+  changed_when: false
+  check_mode: false
+  register: haproxy_apt_check
+  failed_when: false

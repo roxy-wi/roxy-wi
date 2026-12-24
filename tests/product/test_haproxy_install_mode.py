@@ -66,9 +66,14 @@ def test_worker_rechecks_all_targets_before_remote_work(product_client, product,
     monkeypatch.setattr(installation, 'run_ansible_locally', forbidden)
     action = {'type': 'service-installed', 'service': 'haproxy',
               'server_ips': [product.server.ip],
-              'request': {'services': {'haproxy': {'container_engine': engine}}}}
+              'request': {'services': {'haproxy': {'container_engine': engine}},
+                          'servers': [{'id': product.server.server_id, 'haproxy_approved_ip': product.server.ip, 'haproxy_approved_registration': product.server.registration_key}]}}
+    inventory = {'server': {'hosts': {product.server.ip: {
+        'HAPROXY_SERVER_ID': product.server.server_id, 'HAPROXY_SERVER_IP': product.server.ip, 'HAPROXY_SERVER_REGISTRATION': product.server.registration_key,
+        'HAPROXY_TARGET': {'distribution': 'debian', 'version': '13'},
+    }}}}
     role = 'podman_proxy' if engine == 'podman' else 'haproxy'
-    installation.run_installations({}, [product.server.ip], role, task.id, forbidden, success_action=action)
+    installation.run_installations(inventory, [product.server.ip], role, task.id, forbidden, success_action=action)
     task = InstallationTasks.get_by_id(task.id)
     assert task.status == 'failed' and 'Select TCP for HAProxy Stats' in task.error
     assert service_sql.select_service_setting(11, 'haproxy', 'stats_transport') == 'ssh'
@@ -318,6 +323,11 @@ def test_cluster_haproxy_worker_waits_for_install_request(product_client, produc
     from app.modules.service import haproxy_install_mode
     from tests.integration.test_operation_queue import RecordingChannel, RecordingConnection, _settings
 
+    # Keep the new release-policy preflight active using a synthetic target.
+    from app.modules.service.haproxy_releases import Target
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target',
+                        lambda *_: (Target('debian', '13', 'trixie', 'x86_64', 'apt'), ['3.0.12-2']))
+
     secondary = Server.create(server_id=33, hostname='Secondary HAProxy', ip='192.0.2.33',
                               group_id=1, cred_id=11, haproxy=1, nginx=1)
     settings_seed(stats_transport='tcp')
@@ -325,17 +335,37 @@ def test_cluster_haproxy_worker_waits_for_install_request(product_client, produc
     channel = RecordingChannel()
     monkeypatch.setattr(queue.pika, 'BlockingConnection', lambda _params: RecordingConnection(channel))
     request_thread = get_ident()
-    contended = Event()
+    contended, invisible = Event(), Event()
     calls = []
     task_ids = []
     original_inventory = installation.generate_service_inv
     original_lock = haproxy_install_mode.file_lock
+    original_guard = haproxy_install_mode.guard
+    request_depth = 0
+
+    @contextmanager
+    def hold_outer_guard(service, ids, **kwargs):
+        # The outbox can only become visible after DB commit. Keep the outer
+        # request's actual mode lock held long enough to prove the worker
+        # still waits rather than treating transient contention as failure.
+        nonlocal request_depth
+        request_haproxy = get_ident() == request_thread and service == 'haproxy'
+        if request_haproxy:
+            request_depth += 1
+        try:
+            with original_guard(service, ids, **kwargs):
+                yield
+                if request_haproxy and request_depth == 1:
+                    assert contended.wait(10)
+        finally:
+            if request_haproxy:
+                request_depth -= 1
 
     @contextmanager
     def observe_lock(path, *, blocking=True):
         if get_ident() != request_thread and not contended.is_set():
-            # Prove the worker reached the real lock while Nginx was being
-            # prepared. Synchronize on contention, not thread scheduling.
+            # Prove the worker reached the real lock after the transaction
+            # committed, but before the request released the mode lock.
             with pytest.raises(BlockingIOError):
                 with original_lock(path, blocking=False):
                     pytest.fail('The request must still hold the mode lock')
@@ -346,7 +376,11 @@ def test_cluster_haproxy_worker_waits_for_install_request(product_client, produc
             yield
 
     def execute_haproxy():
-        assert queue.publish_pending_operations(settings=_settings()) == 2
+        # This is a separate DB connection, while the request is generating
+        # Nginx's inventory. It must not observe just the first two tasks.
+        assert InstallationTasks.select().count() == 0
+        invisible.set()
+        assert queue.publish_pending_operations(settings=_settings()) == 3
         tasks = [json.loads(data['body'])['task_id']
                  for name, data in channel.calls if name == 'basic_publish']
         task = InstallationTasks.get(InstallationTasks.id.in_(tasks),
@@ -363,6 +397,7 @@ def test_cluster_haproxy_worker_waits_for_install_request(product_client, produc
         calls.append(ansible_role)
         return {}
 
+    monkeypatch.setattr(haproxy_install_mode, 'guard', hold_outer_guard)
     monkeypatch.setattr(haproxy_install_mode, 'file_lock', observe_lock)
     monkeypatch.setattr(installation, 'run_ansible', fake_ansible)
     with ThreadPoolExecutor(max_workers=1) as executor:
@@ -371,7 +406,8 @@ def test_cluster_haproxy_worker_waits_for_install_request(product_client, produc
         def prepare_nginx(data, service):
             assert service == 'nginx'
             futures.append(executor.submit(execute_haproxy))
-            assert contended.wait(5)
+            assert invisible.wait(5)
+            assert not contended.is_set()
             assert calls == []
             return original_inventory(data, service)
 

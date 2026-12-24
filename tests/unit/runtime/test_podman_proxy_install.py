@@ -105,19 +105,21 @@ def test_actual_quadlet_generator_preserves_mount_arguments(recipe, options, tmp
 
 
 def test_podman_installer_uses_durable_queue_and_does_not_run_the_docker_role(app,monkeypatch):
+    from app.modules.service.haproxy_releases import Target
     monkeypatch.setattr(installation,'_authorize_installation_servers',lambda *_:None)
-    monkeypatch.setattr(installation,'generate_haproxy_inv',lambda *_:({'server':{'hosts':{'192.0.2.10':{
-        'CONT_NAME':'haproxy','HAP_DIR':'/etc/haproxy','HAPVER':'3.3.1-1'}}}},['192.0.2.10']))
-    monkeypatch.setattr(installation.sql,'get_setting',lambda *_:'/etc/haproxy/haproxy.cfg')
+    monkeypatch.setattr(installation.server_sql, 'get_server', lambda *_: SimpleNamespace(ip='192.0.2.10', registration_key='a' * 32))
+    monkeypatch.setattr('app.modules.service.haproxy_target.inspect_target',
+                        lambda *_: (Target('debian', '13', 'trixie', 'x86_64', 'apt'), []))
+    monkeypatch.setattr(installation.sql,'get_setting',lambda key:'haproxy' if key=='haproxy_container_name' else '/etc/haproxy/haproxy.cfg')
     saved=[]
     monkeypatch.setattr(installation,'run_ansible_thread',lambda *args,**kw:saved.append((args,kw)) or 81)
-    body=ServiceInstall(servers=[{'id':11}],services={'haproxy':{'enabled':True,'container_engine':'podman'}},syn_flood=True)
+    body=ServiceInstall(servers=[{'id':11,'version':'3.3'}],services={'haproxy':{'enabled':True,'container_engine':'podman'}},syn_flood=True)
     assert installation.install_service('haproxy',body)==81
     args,kw=saved[0]
     assert args[2]=='podman_proxy'
     host=args[0]['server']['hosts']['192.0.2.10']
     assert host['CONTAINER_ENGINE']=='podman' and host['SYN_FLOOD'] is True
-    assert host['IMAGE']=='docker.io/haproxytech/haproxy-alpine:3.3.1'
+    assert host['IMAGE'].startswith('docker.io/haproxytech/haproxy-alpine:3.3.20@sha256:')
     assert kw['success_action']['request']['services']['haproxy']['docker'] is True
 
 
