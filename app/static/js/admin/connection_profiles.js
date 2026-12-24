@@ -16,12 +16,17 @@ $(function () {
     const transportLabels = new Map(Array.from(fields.transport.options, option => [option.value, option.text]));
     let editing;
 
+    function feedback(code) {
+        const text = t.messages[code];
+        return typeof text === 'string' ? text : t.failed;
+    }
+
     function request(method, url, data) {
         return new Promise((resolve, reject) => $.ajax({
             type: method, url, contentType: 'application/json', suppressGlobalError: true,
             data: data === undefined ? undefined : JSON.stringify(data),
             success: resolve,
-            error: xhr => reject(new Error(xhr.responseJSON?.error || t.failed))
+            error: xhr => reject(new Error(feedback(xhr.responseJSON?.code || (xhr.status === 403 ? 'forbidden' : null))))
         }));
     }
 
@@ -83,8 +88,8 @@ $(function () {
         if (action === 'test') {
             message(t.checking);
             const result = await request('POST', url + '/test', {});
-            const code = result.http_status ? ' (' + result.http_status + ')' : '';
-            message((result.detail || result.status) + code, result.status === 'failed');
+            const suffix = Number.isInteger(result.http_status) ? ' (HTTP ' + result.http_status + ')' : '';
+            message(feedback(result.code) + suffix, result.status === 'failed');
         } else if (action === 'delete') {
             const confirmed = await RoxywiUI.confirm({
                 title: t.remove + ' · ' + profile.name, message: t.confirm_remove,
