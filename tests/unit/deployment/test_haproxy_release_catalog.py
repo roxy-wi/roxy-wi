@@ -159,3 +159,79 @@ for package in ('3.4.9', '3.4.10') if args[-1]=='haproxy-3.4.*' else ('3.2.18', 
     query = [str(x).replace('{{ ansible_facts.architecture }}', 'x86_64').replace('{{ HAPVER }}', '3.4') for x in query]
     out = subprocess.run(query, env=env, capture_output=True, text=True, check=True).stdout.splitlines()
     assert [line for line in out if line] == ['haproxy-3.4.9-2.fc42.x86_64', 'haproxy-3.4.10-2.fc42.x86_64']
+
+
+def test_bundled_ubuntu_key_matches_existing_source_consent():
+    import hashlib
+    from pathlib import Path
+
+    source = optional_source(UBUNTU, '3.4')
+    bundled = Path(__file__).resolve().parents[3] / (
+        'app/scripts/ansible/roles/haproxy/files/ubuntu-haproxy-34.asc')
+    assert hashlib.sha256(bundled.read_bytes()).hexdigest() == source.sha256
+
+
+@pytest.mark.parametrize('bundled', [True, False])
+@pytest.mark.parametrize('valid_checksum', [True, False])
+def test_apt_key_staging_uses_pinned_bytes_before_publication(tmp_path, bundled, valid_checksum):
+    """Run the actual role's key tasks in an isolated role and temporary paths."""
+    import hashlib
+    import json
+    import os
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import yaml
+
+    ansible = shutil.which('ansible-playbook')
+    if not ansible:
+        pytest.skip('Ansible required')
+    source_role = (Path(__file__).resolve().parents[3]
+                   / 'app/scripts/ansible/roles/haproxy')
+    role = tmp_path / 'roles/haproxy'
+    (role / 'tasks').mkdir(parents=True)
+    (role / 'files').symlink_to(source_role / 'files')
+    tasks = yaml.safe_load((source_role / 'tasks/repository_series.yml').read_text())
+    selection = next(task for task in tasks if task['name'].startswith('Use only the backend-selected'))
+    staging = next(task['block'] for task in tasks if task.get('block'))
+    publication = next(i for i, task in enumerate(staging)
+                       if task['name'].startswith('Publish the dedicated key'))
+    # Exclude only the real filesystem tempfile; the staged key and link are
+    # still written by Ansible, using the production role task definitions.
+    (role / 'tasks/main.yml').write_text(yaml.safe_dump([selection, *staging[1:publication + 1]]))
+    playbook = tmp_path / 'play.yml'
+    playbook.write_text('- hosts: localhost\n  connection: local\n  gather_facts: false\n'
+                        '  roles: [haproxy]\n')
+    stage = tmp_path / 'staging'
+    stage.mkdir()
+    target = tmp_path / 'published.asc'
+    source = optional_source(UBUNTU, '3.4').inventory('3.4')
+    if not bundled:
+        # A local file URL also exercises the existing get_url and checksum
+        # path, without requiring the network during the regression test.
+        other = tmp_path / 'download.gpg'
+        other.write_bytes(b'test download')
+        source['key'] = other.as_uri()
+        source['sha256'] = hashlib.sha256(other.read_bytes()).hexdigest()
+    if not valid_checksum:
+        source['sha256'] = 'a' * 64
+    source['path'] = str(target)
+    extra = tmp_path / 'vars.json'
+    extra.write_text(json.dumps({'HAPROXY_SOURCE': source, 'haproxy_key_stage': {'path': str(stage)},
+                                 'ansible_python_interpreter': sys.executable}))
+    result = subprocess.run(
+        [ansible, '-i', 'localhost,', str(playbook), '-e', '@' + str(extra)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False,
+        env=dict(os.environ, ANSIBLE_LOCAL_TEMP=str(tmp_path / 'ansible-local'),
+                 ANSIBLE_REMOTE_TEMP=str(tmp_path / 'ansible-remote')),
+    )
+    if valid_checksum:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert hashlib.sha256(target.read_bytes()).hexdigest() == source['sha256']
+        assert target.samefile(stage / 'key')
+    else:
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert 'checksum' in result.stdout.lower()
+        assert not target.exists()

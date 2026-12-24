@@ -8,6 +8,7 @@ esac
 repo="$(cd "$(dirname "$0")"/../.. && pwd)"
 tasks="$repo/app/scripts/ansible/roles/haproxy/tasks"
 "${CONTAINER_ENGINE:-docker}" run --rm -i -v "$tasks:/recipe:ro" \
+  -v "$repo/app/scripts/ansible/roles/haproxy/files:/recipe-files:ro" \
   -v "$repo/app/modules/service/haproxy_releases.py:/catalog.py:ro" \
   -e DEBIAN_FRONTEND=noninteractive "docker.io/library/$1" bash -sEeuo pipefail <<'CONTAINER'
 # Keep assertion failures distinguishable from package-source/network issues.
@@ -31,6 +32,8 @@ apt-get install -y --no-install-recommends ansible-core ca-certificates >/dev/nu
 phase='prepare disposable playbook'
 cd "$(mktemp -d)"
 cp /recipe/{check_series,check_series_apt,probe_series_apt,repository_series,install_apt,verify_binary}.yml .
+mkdir files
+cp /recipe-files/ubuntu-haproxy-34.asc files/
 cat > target.yml <<'PLAYBOOK'
 - hosts: localhost
   connection: local

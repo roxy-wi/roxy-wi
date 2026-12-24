@@ -1,0 +1,2 @@
+# Preserve the already pinned key bytes verbatim, including ASCII armor headers.
+ubuntu-haproxy-34.asc -text whitespace=-blank-at-eol

@@ -11,6 +11,7 @@
   ansible.builtin.set_fact:
     haproxy_source: "{{ HAPROXY_SOURCE.source }}"
     haproxy_repo: "{{ HAPROXY_SOURCE }}"
+    haproxy_use_bundled_ubuntu_key: "{{ HAPROXY_SOURCE.key == 'https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x3D653970FBAB0A890E4E4E9A0F14D8B0CF4EFE96' }}"
 
 - name: Refuse to overwrite existing source and key files
   ansible.builtin.stat:
@@ -36,6 +37,24 @@
         prefix: roxywi-haproxy-
       register: haproxy_key_stage
 
+    # The Ubuntu keyserver can reorder ASCII armor headers without changing
+    # the OpenPGP packets. Ship the exact previously pinned public key bytes
+    # instead of accepting variable response bytes or relaxing verification.
+    - name: Stage the pinned Ubuntu HAProxy PPA key
+      ansible.builtin.copy:
+        src: ubuntu-haproxy-34.asc
+        dest: "{{ haproxy_key_stage.path }}/key"
+        mode: '0644'
+      when: haproxy_use_bundled_ubuntu_key | bool
+
+    - name: Verify the staged Ubuntu key checksum
+      ansible.builtin.stat:
+        path: "{{ haproxy_key_stage.path }}/key"
+        checksum_algorithm: sha256
+      register: haproxy_ubuntu_key
+      failed_when: haproxy_ubuntu_key.stat.checksum | default('') != haproxy_repo.sha256
+      when: haproxy_use_bundled_ubuntu_key | bool
+
     - name: Download and verify the pinned key in private staging
       ansible.builtin.get_url:
         url: "{{ haproxy_repo.key }}"
@@ -43,6 +62,7 @@
         checksum: "sha256:{{ haproxy_repo.sha256 }}"
         timeout: 30
         mode: '0644'
+      when: not haproxy_use_bundled_ubuntu_key | bool
 
     - name: Publish the dedicated key without replacing a concurrent file
       ansible.builtin.command:
