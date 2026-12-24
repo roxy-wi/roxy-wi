@@ -59,6 +59,19 @@ def test_same_profile_integer_and_decimal_string_preserve_assignment():
         transaction.rollback()
 
 
+def test_delete_without_profile_id_raises_not_found():
+    database = ConnectionProfile._meta.database
+    with database.atomic() as transaction:
+        group = Groups.create(name=f'profile-test-{uuid4().hex}').group_id
+        actor = {'group_id': group, 'role': 1, 'actor_id': 1}
+        profile_id = profiles.save({'name': 'Keep existing profile', 'group_id': group, 'transport': 'https',
+                                    'url': 'https://example.test/events', 'auth': 'none'}, **actor)['id']
+        with pytest.raises(RoxywiResourceNotFound):
+            profiles.delete(None, revision=1, **actor)
+        assert profiles.resolve(profile_id, group).profile_id == profile_id
+        transaction.rollback()
+
+
 @pytest.mark.parametrize('snapshot_isolation', [False, True])
 def test_rebind_after_concurrent_release_uses_current_reference(snapshot_isolation):
     """A MySQL repeatable-read owner may still see a committed release in its snapshot."""
@@ -123,3 +136,19 @@ def test_rebind_after_concurrent_release_uses_current_reference(snapshot_isolati
         for profile in created:
             profiles.delete(profile, revision=1, **actor)
         Groups.delete().where(Groups.group_id == group).execute()
+
+
+def test_reference_changes_rollback_with_owner():
+    database = ConnectionProfile._meta.database
+    with database.atomic() as transaction:
+        group = Groups.create(name=f'consumer-test-{uuid4().hex}').group_id
+        profile = profiles.save(dict(name=f'Shared-{uuid4().hex}', group_id=0, host='example.test'),
+                                group_id=group, role=1, actor_id=1)
+        key = dict(consumer='feed', consumer_id='42')
+        with database.atomic() as inner:
+            profiles.bind_use(profile['id'], group, **key)
+            inner.rollback()
+        assert not profiles.unbind_use(profile['id'], group, **key)
+        profiles.bind_use(profile['id'], group, **key)
+        assert profiles.unbind_use(profile['id'], group, **key)
+        transaction.rollback()
