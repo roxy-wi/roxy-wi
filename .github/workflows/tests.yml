@@ -54,6 +54,19 @@ jobs:
   linux-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: roxywi_profile_test
+          MARIADB_USER: roxywi-profile-test
+          MARIADB_PASSWORD: disposable-profile-test
+          MARIADB_ROOT_PASSWORD: disposable-root-test
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -68,6 +81,15 @@ jobs:
           sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /var/log/roxywi-tests
           python -m pip install -r requirements.txt -r requirements-dev.txt
           docker pull haproxy:3.0-alpine
+      - name: Verify connection profile bindings against MariaDB
+        env:
+          ROXYWI_DATABASE_ENGINE: mysql
+          ROXYWI_MYSQL_HOST: 127.0.0.1
+          ROXYWI_MYSQL_PORT: ${{ job.services.mariadb.ports[3306] }}
+          ROXYWI_MYSQL_DB: roxywi_profile_test
+          ROXYWI_MYSQL_USER: roxywi-profile-test
+          ROXYWI_MYSQL_PASSWORD: disposable-profile-test
+        run: python -m pytest tests/integration/test_connection_profile_storage.py -q --no-cov
       - name: Verify managed proxy Quadlets with the real generator
         run: python -m pytest tests/unit/runtime/test_podman_proxy_install.py -q --no-cov
       - name: Verify controller units and graceful shutdown with Podman
