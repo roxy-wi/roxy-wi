@@ -304,3 +304,62 @@ def test_consumer_identity_includes_consuming_group(product_client, product, sha
     protected(second, 2)
     protected(other, 1)
     assert product_client.delete(f'{URL}/{first["id"]}', json={'revision': 1}).status_code == 200
+
+
+def test_unbind_is_scoped_retryable_and_preserves_a_rebind(product_client, product):
+    first = product_client.post(URL, json=body(group_id=0)).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='audit', consumer_id='dest')
+    profiles.bind_use(first, 1, **key)
+    profiles.bind_use(first, 2, **key)
+    profiles.bind_use(second, 1, **key)
+    assert not profiles.unbind_use(first, 1, **key)
+    for target in (first, second):
+        assert product_client.delete(f'{URL}/{target}', json={'revision': 1}).status_code == 409
+    assert profiles.unbind_use(first, 2, **key)
+    assert not profiles.unbind_use(first, 2, **key)
+    assert product_client.delete(f'{URL}/{first}', json={'revision': 1}).status_code == 200
+    assert not profiles.unbind_use(first, 2, **key)
+    assert profiles.unbind_use(second, 1, **key)
+
+
+def test_unbind_disabled_profile_participates_in_consumer_transaction(product_client, product):
+    ident = product_client.post(URL, json=body()).json['id']
+    key = dict(consumer='feed', consumer_id=42)
+    profiles.bind_use(ident, 1, **key)
+    assert product_client.put(f'{URL}/{ident}', json=body(revision=1, enabled=False)).status_code == 200
+    with product.db.atomic() as tx:
+        assert profiles.unbind_use(ident, 1, **key)
+        tx.rollback()
+    assert product_client.delete(f'{URL}/{ident}', json={'revision': 2}).status_code == 409
+    assert profiles.unbind_use(ident, 1, **key)
+    assert product_client.delete(f'{URL}/{ident}', json={'revision': 2}).status_code == 200
+
+
+def test_current_assignment_identity_tracks_target_and_can_release(product_client, product):
+    first = product_client.post(URL, json=body(name='First')).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='feed', consumer_id='synthetic-key')
+    first_binding = profiles.bind_use(first, 1, **key)
+    assert profiles.bind_use(first, 1, **key).assignment_id == first_binding.assignment_id
+    second_binding = profiles.bind_use(second, 1, **key)
+    assert second_binding.assignment_id != first_binding.assignment_id
+    assert profiles.unbind_use(second, 1, assignment_id=second_binding.assignment_id, **key)
+
+
+def test_delayed_release_cannot_remove_a_return_to_the_same_revision(product_client):
+    first = product_client.post(URL, json=body(name='First')).json['id']
+    second = product_client.post(URL, json=body(name='Second')).json['id']
+    key = dict(consumer='feed', consumer_id='daily')
+    original = profiles.bind_use(first, 1, **key)
+    assert profiles.unbind_use(first, 1, assignment_id=original.assignment_id, **key)
+    profiles.bind_use(second, 1, **key)
+    current = profiles.bind_use(first, 1, **key)
+    assert current.revision == original.revision
+    assert current.assignment_id != original.assignment_id
+
+    assert profiles.unbind_use(first, 1, assignment_id=original.assignment_id, **key) is False
+    endpoint = f'{URL}/{first}'
+    assert product_client.delete(endpoint, json={'revision': current.revision}).status_code == 409
+    assert profiles.unbind_use(first, 1, assignment_id=current.assignment_id, **key)
+    assert product_client.delete(endpoint, json={'revision': current.revision}).status_code == 200

@@ -20,6 +20,7 @@ class ResolvedConnection:
     revision: int
     settings: dict
     credentials: dict = field(repr=False)
+    assignment_id: str | None = None
 
 
 class ProfileInput(BaseModel):

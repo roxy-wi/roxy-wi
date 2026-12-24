@@ -2,6 +2,8 @@
 import json
 import re
 from contextlib import contextmanager
+from dataclasses import replace
+from uuid import uuid4
 
 from peewee import IntegrityError, SqliteDatabase
 
@@ -133,7 +135,10 @@ def save(data, *, group_id, role, actor_id, profile_id=None):
 
 
 def resolve(profile_id, group_id, *, revision=None):
-    profile = get(profile_id, group_id)
+    return _resolved(get(profile_id, group_id), revision)
+
+
+def _resolved(profile, revision=None):
     if not profile.enabled:
         raise RoxywiConflictError('Connection profile is disabled')
     row = profile
@@ -187,19 +192,55 @@ def delete(profile_id, *, group_id, role, actor_id, revision):
     logger.info('Connection profile deleted', user_id=actor_id, group_id=profile.group_id, profile_id=profile.id)
 
 
+def _consumer_key(group_id, consumer, consumer_id):
+    if (type(group_id) is not int or group_id < 1 or not isinstance(consumer, str)
+            or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', consumer)
+            or type(consumer_id) not in (str, int) or not 1 <= len(str(consumer_id)) <= 128):
+        raise RoxywiValidationError('Invalid connection profile reference')
+    return dict(group_id=group_id, consumer=consumer, consumer_id=str(consumer_id))
+
+
 def bind_use(profile_id, group_id, *, consumer, consumer_id):
     """Consumers register their reference in the transaction creating that use."""
-    if (int(group_id) < 1 or not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', consumer)
-            or not 1 <= len(str(consumer_id)) <= 128):
-        raise RoxywiValidationError('Invalid connection profile reference')
-    with _write(profile_id, group_id):
-        connection = resolve(profile_id, group_id)
-        existing = ConnectionProfileUse.get_or_none(
-            group_id=group_id, consumer=consumer, consumer_id=str(consumer_id))
-        if existing:
+    key = _consumer_key(group_id, consumer, consumer_id)
+    with _write(profile_id, group_id) as profile:
+        if profile is None:
+            raise RoxywiResourceNotFound('Connection profile not found in this group')
+        connection = _resolved(profile)
+        # Use the database identity, not the caller's representation of it.
+        profile_id = connection.profile_id
+        reference = ConnectionProfileUse.select().where(
+            (ConnectionProfileUse.group_id == key['group_id']) &
+            (ConnectionProfileUse.consumer == key['consumer']) &
+            (ConnectionProfileUse.consumer_id == key['consumer_id']))
+        if not isinstance(ConnectionProfileUse._meta.database, SqliteDatabase):
+            # A consistent read may see a reference already released by a
+            # different transaction. Lock the current row before choosing
+            # insert or update; an immediate SQLite write is already serialized.
+            reference = reference.for_update()
+        existing = reference.first()
+        if existing is None:
+            existing = ConnectionProfileUse.create(profile_id=profile_id, assignment_id=uuid4().hex, **key)
+        elif existing.profile_id != profile_id or not existing.assignment_id:
             existing.profile_id = profile_id
-            existing.save()
-        else:
-            ConnectionProfileUse.create(profile_id=profile_id, group_id=group_id,
-                                        consumer=consumer, consumer_id=str(consumer_id))
-        return connection
+            existing.assignment_id = uuid4().hex
+            existing.save(only=[ConnectionProfileUse.profile_id, ConnectionProfileUse.assignment_id])
+        return replace(connection, assignment_id=existing.assignment_id)
+
+
+def unbind_use(profile_id, group_id, *, consumer, consumer_id, assignment_id=None):
+    """Retryable releases must supply the identity returned by bind_use.
+
+    Omitting the identity is reserved for immediate owner cleanup in its
+    enclosing write transaction; do not queue or retry such a release.
+    """
+    key = _consumer_key(group_id, consumer, consumer_id)
+    condition = ((ConnectionProfileUse.profile_id == profile_id) &
+                 (ConnectionProfileUse.group_id == key['group_id']) &
+                 (ConnectionProfileUse.consumer == key['consumer']) &
+                 (ConnectionProfileUse.consumer_id == key['consumer_id']))
+    if assignment_id is not None:
+        if not isinstance(assignment_id, str) or not re.fullmatch(r'[0-9a-f]{32}', assignment_id):
+            raise RoxywiValidationError('Invalid connection profile assignment identity')
+        condition &= ConnectionProfileUse.assignment_id == assignment_id
+    return bool(ConnectionProfileUse.delete().where(condition).execute())
