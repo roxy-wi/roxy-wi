@@ -37,6 +37,8 @@ class Provider:
     username: bool = False
     validate: Callable | None = None
     changed: Callable | None = None
+    owns_server: bool = False
+    http_stats: bool = False
 
 
 @lru_cache(maxsize=1)
