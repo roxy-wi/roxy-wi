@@ -53,7 +53,9 @@ def unix_socket_command(run, address, command, *, timeout=10, sudo=True, idle_ti
 
 
 def execute_runtime_command(server, port, command, *, binding_settings=None, **options):
+    from app.modules.integrations.providers.runtime import settings as profile_settings
     node = managed_server(server)
+    port, options = profile_settings(node, port, options)
     settings = (container_settings.settings_snapshot(node.server_id, 'haproxy')
                 if binding_settings is None else binding_settings)
     if settings.get('dockerized') != '1':
