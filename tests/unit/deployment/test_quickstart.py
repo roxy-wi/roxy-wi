@@ -1,13 +1,12 @@
 import base64
-from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import os
-from pathlib import Path
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
-
 
 ROOT = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location('roxywi_quickstart', ROOT / 'docker' / 'quickstart.py')
@@ -61,14 +60,14 @@ def test_concurrent_initialization_cannot_overwrite_secrets(tmp_path):
 
 
 def test_shell_secrets_cannot_override_quickstart(monkeypatch):
-    for key in quickstart.KEYS:
+    for key in (*quickstart.KEYS, quickstart.PROJECT_KEY):
         monkeypatch.setenv(key, 'production-value')
     monkeypatch.setenv('DOCKER_HOST', 'test-docker-endpoint')
     calls = []
     monkeypatch.setattr(quickstart.subprocess, 'run', lambda args, **kwargs: calls.append((args, kwargs)))
     quickstart.run(quickstart.compose('config', '--quiet'))
     args, options = calls[0]
-    assert not set(quickstart.KEYS) & set(options['env'])
+    assert not {*quickstart.KEYS, quickstart.PROJECT_KEY} & set(options['env'])
     assert options['env']['DOCKER_HOST'] == 'test-docker-endpoint'
     assert options['check'] is True
     assert args[args.index('--project-name') + 1] == 'roxywi-quickstart'
@@ -101,4 +100,65 @@ def test_stop_keeps_volumes_and_environment(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert calls[0][-1] == 'down'
     assert '--volumes' not in calls[0]
+    assert path.read_bytes() == original
+
+
+def test_independent_checkouts_keep_distinct_compose_project_and_image(tmp_path, monkeypatch):
+    targets = []
+    for name in ('checkout-one', 'checkout-two'):
+        checkout = tmp_path / name
+        path = checkout / 'docker' / '.env.quickstart'
+        path.parent.mkdir(parents=True)
+        monkeypatch.setattr(quickstart, 'ROOT', checkout)
+        monkeypatch.setattr(quickstart, 'ENV_FILE', path)
+        assert quickstart.prepare_environment(path)
+        original = path.read_bytes()
+        values = quickstart.read_environment(path)
+        start = quickstart.compose('up')
+        project = start[start.index('--project-name') + 1]
+        assert project == values[quickstart.PROJECT_KEY]
+        assert values['ROXYWI_VERSION'] == project.removeprefix('roxywi-')
+        for action in ('status', 'logs', 'exec', 'down'):
+            args = quickstart.compose(action)
+            assert args[args.index('--project-name') + 1] == project
+        assert not quickstart.prepare_environment(path)
+        assert path.read_bytes() == original
+        assert quickstart.compose('up') == start
+        targets.append((project, values['ROXYWI_VERSION']))
+    assert targets[0][0] != targets[1][0]
+    assert targets[0][1] != targets[1][1]
+
+
+def test_legacy_environment_keeps_project_and_existing_secrets(tmp_path, monkeypatch):
+    path = tmp_path / '.env.quickstart'
+    values = dict(zip(quickstart.KEYS, ('quickstart', 'https://localhost:8443',
+                                      'existing-key', 'existing-phrase', 'existing-password')))
+    path.write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
+    original = path.read_bytes()
+    monkeypatch.setattr(quickstart, 'ENV_FILE', path)
+    assert not quickstart.prepare_environment(path)
+    assert path.read_bytes() == original
+    for action in ('up', 'ps', 'logs', 'exec', 'down'):
+        args = quickstart.compose(action)
+        assert args[args.index('--project-name') + 1] == 'roxywi-quickstart'
+
+
+@pytest.mark.parametrize('damage', ['invalid', 'missing', 'mismatched-image'])
+def test_invalid_project_does_not_fall_back_to_legacy(tmp_path, monkeypatch, damage):
+    path = tmp_path / '.env.quickstart'
+    quickstart.prepare_environment(path)
+    values = quickstart.read_environment(path)
+    if damage == 'invalid':
+        values[quickstart.PROJECT_KEY] = 'roxywi-quickstart'
+    elif damage == 'missing':
+        del values[quickstart.PROJECT_KEY]
+    else:
+        values['ROXYWI_VERSION'] = 'quickstart'
+    path.write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
+    original = path.read_bytes()
+    monkeypatch.setattr(quickstart, 'ENV_FILE', path)
+    with pytest.raises(RuntimeError, match='invalid quick-start project identity'):
+        quickstart.compose('down')
+    with pytest.raises(RuntimeError, match='invalid quick-start project identity'):
+        quickstart.prepare_environment(path)
     assert path.read_bytes() == original
