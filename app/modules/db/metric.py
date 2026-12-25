@@ -1,12 +1,20 @@
-from typing import Literal
 from datetime import timedelta
+from itertools import islice
+from typing import Literal
 
 from peewee import fn
 
-from app.modules.common.time import utc_now
-from app.modules.db.db_model import mysql_enable, Metrics, MetricsHttpStatus, Server, NginxMetrics, ApacheMetrics, WafMetrics
-from app.modules.db.common import out_error
 import app.modules.roxy_wi_tools as roxy_wi_tools
+from app.modules.common.time import utc_now
+from app.modules.db.common import out_error
+from app.modules.db.db_model import (
+	ApacheMetrics,
+	Metrics,
+	MetricsHttpStatus,
+	NginxMetrics,
+	Server,
+	WafMetrics,
+)
 
 MODELS = {
 	'haproxy': Metrics,
@@ -81,39 +89,12 @@ def select_metrics(serv, service, **kwargs):
 
 		# Order by date
 		query = query.order_by(model.date.asc())
-		# For longer time ranges, we can sample the data to reduce the number of points
-		# This is similar to the original SQL's "group by `date` div X" or "rowid % X = 0"
-		if mysql_enable == '1' and time_range not in (1, 30):
-			# For MySQL, we can use the SQL function to sample data
-			from peewee import fn
-			sampling_rates = {
-				60: 100,
-				180: 200,
-				360: 300,
-				720: 500
-			}
-			if time_range in sampling_rates:
-				# Group by date div X to reduce data points
-				query = model.select(*fields).where(
-					(model.serv == serv) & 
-					(model.date >= now - timedelta(minutes=int(time_range)))
-				).group_by(fn.DIV(model.date, sampling_rates[time_range])).order_by(model.date.asc())
-		elif not mysql_enable == '1' and time_range not in (1, 30):
-			# For SQLite, we need to fetch all data and then sample it in Python
-			# This is less efficient but maintains compatibility
-			results = list(query.dicts())
-			sampling_rates = {
-				60: 2,
-				180: 5,
-				360: 7,
-				720: 9
-			}
-			if time_range in sampling_rates:
-				# Sample data by taking every Nth row
-				return [results[i] for i in range(len(results)) if i % sampling_rates[time_range] == 0]
-
-		# Execute query and return results as dictionaries
-		return list(query.dicts())
+		# Use the same ordered row sampling on both database engines. MySQL's
+		# DIV is an infix operator, not a SQL function; grouping full rows
+		# would also fail under ONLY_FULL_GROUP_BY. Avoid materializing an
+		# additional list of unsampled rows.
+		step = {60: 2, 180: 5, 360: 7, 720: 9}.get(time_range, 1)
+		return list(islice(query.dicts().iterator(), 0, None, step))
 
 	except Exception as e:
 		out_error(e)

@@ -5,7 +5,14 @@ from bs4 import BeautifulSoup
 
 from app.modules.common.time import utc_now
 from app.modules.db import metric
-from app.modules.db.db_model import ApacheMetrics, Metrics, MetricsHttpStatus, NginxMetrics, Server
+from app.modules.db.db_model import (
+    ApacheMetrics,
+    Metrics,
+    MetricsHttpStatus,
+    NginxMetrics,
+    Server,
+    WafMetrics,
+)
 
 
 def test_haproxy_table_uses_total_connections_for_average_and_peak(product_client, product):
@@ -94,3 +101,16 @@ def test_single_series_dashboard(product_client, product, service, model, servic
     data = product_client.post(url, data={'http': 1}).json[product.server.ip]
     assert 'http' not in data
     assert data['main'][0][1:] == [42]
+
+
+def test_legacy_waf_chart_history_over_long_window(product_client, product, monkeypatch):
+    now = utc_now().replace(microsecond=0)
+    monkeypatch.setattr(metric, 'utc_now', lambda: now)
+    for minutes, connections in ((61, 99), (59, 10), (40, 20), (20, 30), (0, 40)):
+        WafMetrics.create(serv=product.server.ip, date=now - timedelta(minutes=minutes), conn=connections)
+
+    response = product_client.post(f'/metrics/waf/{product.server.ip}', data={'time_range': '60'})
+    assert response.status_code == 200
+    chart = response.json['chartData']
+    assert chart['curr_con'] == '10,30,'
+    assert len(chart['labels'].rstrip(',').split(',')) == 2
