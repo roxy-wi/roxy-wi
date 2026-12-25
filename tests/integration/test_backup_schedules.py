@@ -489,3 +489,22 @@ def test_history_cleanup_scheduler_job_runs_and_closes_connection(monkeypatch):
     with pytest.raises(OperationalError):
         jobs.run_backup_history_retention()
     assert closed == [True, True]
+
+
+def test_bare_ipv6_s3_backup_config_remains_usable_by_worker(monkeypatch):
+    from app.modules.service import backup_transfer
+
+    monkeypatch.setattr(backup.roxywi_common, 'get_jwt_token_claims', dict)
+    monkeypatch.setattr(backup.roxywi_common, 'logging', lambda *_args, **_kwargs: None)
+    data = S3BackupRequest(server_id=1, s3_server='2001:db8::1', bucket='configs',
+                           access_key='test-key', secret_key='test-secret', time='daily')
+    response, status = backup.create_s3_backup(data, True)
+    assert status == 202
+    row = S3Backup.get_by_id(response['id'])
+    assert row.s3_server == '2001:db8::1'
+    assert backup_transfer.endpoint_url(row.s3_server) == 'https://[2001:db8::1]'
+    client = backup_transfer.s3_client(row)
+    try:
+        assert client.meta.endpoint_url == 'https://[2001:db8::1]'
+    finally:
+        client.close()
