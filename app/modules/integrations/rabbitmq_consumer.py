@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import signal
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pika
 import roxy_wi_health as local_health
@@ -25,7 +25,8 @@ class RabbitConsumerSettings:
     port: int
     vhost: str
     username: str
-    password: str
+    password: str = field(repr=False)
+    tls: object | None = field(default=None, repr=False, kw_only=True)
     exchange: str = 'roxy.events'
     queue: str = 'roxy-wi.service-events'
     dead_letter_exchange: str = 'roxy.events.dlx'
@@ -42,6 +43,7 @@ class RabbitConsumerSettings:
             vhost=connection.vhost,
             username=connection.username,
             password=connection.password,
+            tls=getattr(connection, 'tls', None),
             exchange=os.environ.get('ROXYWI_EVENTS_EXCHANGE', 'roxy.events'),
             queue=os.environ.get('ROXYWI_EVENTS_QUEUE', 'roxy-wi.service-events'),
             dead_letter_exchange=os.environ.get('ROXYWI_EVENTS_DLX', 'roxy.events.dlx'),
@@ -101,7 +103,7 @@ class ServiceEventConsumer:
         return pika.ConnectionParameters(
             host=self.settings.host,
             port=self.settings.port,
-            virtual_host=self.settings.vhost,
+            virtual_host=self.settings.vhost, ssl_options=self.settings.tls,
             credentials=credentials,
             heartbeat=30,
             blocked_connection_timeout=30,
