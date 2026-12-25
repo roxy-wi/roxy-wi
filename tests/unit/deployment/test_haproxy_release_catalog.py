@@ -168,3 +168,75 @@ for package in ('3.4.9', '3.4.10') if args[-1]=='haproxy-3.4.*' else ('3.2.18', 
     query = [str(x).replace('{{ ansible_facts.architecture }}', 'x86_64').replace('{{ HAPVER }}', '3.4') for x in query]
     out = subprocess.run(query, env=env, capture_output=True, text=True, check=True).stdout.splitlines()
     assert [line for line in out if line] == ['haproxy-3.4.9-2.fc42.x86_64', 'haproxy-3.4.10-2.fc42.x86_64']
+
+
+@pytest.mark.parametrize('distribution,target_os', [('Ubuntu', UBUNTU), ('Debian', DEBIAN)])
+@pytest.mark.parametrize('valid_checksum', [True, False])
+def test_apt_key_staging_verifies_checksum_before_publication(tmp_path, distribution, target_os, valid_checksum):
+    """Exercise the role's real key tasks with isolated paths and no network."""
+    import json
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    import yaml
+
+    ansible = shutil.which('ansible-playbook')
+    if not ansible:
+        pytest.skip('Ansible required')
+    source_role = (Path(__file__).resolve().parents[3] / 'app/scripts/ansible/roles/haproxy')
+    role = tmp_path / 'roles/haproxy'
+    (role / 'tasks').mkdir(parents=True)
+    (role / 'files').symlink_to(source_role / 'files', target_is_directory=True)
+    tasks = yaml.safe_load((source_role / 'tasks/repository_series.yml').read_text())
+    selection = next(task for task in tasks if task['name'].startswith('Use only the backend-selected'))
+    staging = next(task['block'] for task in tasks if 'block' in task)
+    publication = next(i for i, task in enumerate(staging) if task['name'].startswith('Publish the dedicated key'))
+    # The first block task creates a staging directory on the system keyring
+    # filesystem. Supply our own directory instead and stop before APT tasks.
+    (role / 'tasks/main.yml').write_text(yaml.safe_dump([selection, *staging[1:publication + 1]]))
+    playbook = tmp_path / 'play.yml'
+    playbook.write_text('- hosts: localhost\n  connection: local\n  gather_facts: false\n'
+                        '  roles: [haproxy]\n')
+    stage = tmp_path / 'staging'
+    stage.mkdir()
+    target = tmp_path / 'published-key'
+    source = optional_source(target_os, '3.4').inventory('3.4')
+    if distribution == 'Debian':
+        # Exercise get_url with local synthetic bytes and their pinned digest.
+        download = tmp_path / 'download.gpg'
+        download.write_bytes(b'test download')
+        source['key'] = download.as_uri()
+        source['sha256'] = hashlib.sha256(download.read_bytes()).hexdigest()
+    else:
+        # Bundled Ubuntu keys must not use the download URL at all.
+        source['key'] = (tmp_path / 'nonexistent-keyserver-response').as_uri()
+    if not valid_checksum:
+        source['sha256'] = 'a' * 64
+    source['path'] = str(target)
+    extra = tmp_path / 'vars.json'
+    extra.write_text(json.dumps({
+        'HAPROXY_SOURCE': source,
+        'haproxy_key_stage': {'path': str(stage)},
+        'ansible_facts': {'distribution': distribution},
+        'ansible_python_interpreter': sys.executable,
+    }))
+    result = subprocess.run(
+        [ansible, '-i', 'localhost,', str(playbook), '-e', '@' + str(extra)],
+        cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False,
+        env=dict(os.environ, ANSIBLE_LOCAL_TEMP=str(tmp_path / 'ansible-local'),
+                 ANSIBLE_REMOTE_TEMP=str(tmp_path / 'ansible-remote')),
+    )
+    if valid_checksum:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert hashlib.sha256(target.read_bytes()).hexdigest() == source['sha256']
+        assert target.samefile(stage / 'key')
+    else:
+        assert result.returncode != 0, result.stdout + result.stderr
+        diagnostics = result.stdout + result.stderr
+        if distribution == 'Ubuntu':
+            assert 'HAProxy PPA key checksum mismatch.' in diagnostics
+        else:
+            assert 'The checksum for' in diagnostics and 'did not match' in diagnostics
+        assert not target.exists() and not target.is_symlink()
