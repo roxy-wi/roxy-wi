@@ -84,22 +84,32 @@ def test_haproxy_info_parser_ignores_malformed_and_unknown_lines():
 
 @pytest.mark.security
 def test_apache_status_uses_http_client_without_exposing_credentials_to_shell(app, monkeypatch):
+    from app.modules.integrations import provider_profiles
+
     requests = []
+    password = 'synthetic status password; punctuation only'
     settings = {
         'apache_stats_user': 'status-user',
-        'apache_stats_password': 'secret; touch /tmp/pwned',
+        'apache_stats_password': password,
         'apache_stats_port': '8080',
         'apache_stats_page': '/server-status',
     }
     server = SimpleNamespace(
         ip='192.0.2.20',
+        group_id='7',
+        server_id=65,
         apache_active=1,
         apache_alert=0,
         apache_metrics=1,
     )
 
     monkeypatch.setattr(managed_runtime, 'managed_server', lambda _: server)
-    server.server_id = 65
+
+    def no_binding(group, consumer, owner):
+        assert (group, consumer, owner) == (7, 'native_apache', '65')
+        return None
+
+    monkeypatch.setattr(provider_profiles.store, 'binding', no_binding)
 
     class Response:
         text = (
@@ -145,7 +155,7 @@ def test_apache_status_uses_http_client_without_exposing_credentials_to_shell(ap
     assert requests == [(
         'http://192.0.2.20:8080/server-status?auto',
         {
-            'auth': ('status-user', 'secret; touch /tmp/pwned'),
+            'auth': ('status-user', password),
             'timeout': 5,
             'allow_redirects': False,
         },
