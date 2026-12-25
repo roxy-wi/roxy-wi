@@ -72,8 +72,10 @@ def obtain(data, state, server, test=False):
                 return bundle
     # Always let Certbot check ARI and its lifetime-dependent renewal window.
     # A cached bundle is a deployment artifact, not a renewal decision.
+    from app.modules.integrations.providers.acme import directory
+    endpoint = directory(test)
     if data['type'] == 'standalone':
-        bundle = remote(server, dict(operation='issue', domains=data['domains'], email=data['email'],
+        bundle = remote(server, dict(operation='issue', domains=data['domains'], email=data['email'], directory=endpoint,
                                      le_id=state.le_id, revision=state.revision, test=test, group_id=int(server.group_id),
                                      proxy=sql.get_setting('proxy', group_id=server.group_id)))
     else:
@@ -81,6 +83,8 @@ def obtain(data, state, server, test=False):
         proxy = sql.get_setting('proxy', group_id=server.group_id)
         if proxy and proxy != 'None':
             environment.update(http_proxy=proxy, https_proxy=proxy, HTTP_PROXY=proxy, HTTPS_PROXY=proxy)
+        if endpoint:
+            args.extend(['--server', endpoint])
         accounts = storage_root() / 'accounts' / str(int(server.group_id))
         with file_lock(storage_root() / f'accounts-{int(server.group_id)}.lock'):
             copy_accounts(accounts, root / 'config' / 'accounts')
