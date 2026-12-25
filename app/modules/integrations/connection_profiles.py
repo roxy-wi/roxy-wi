@@ -40,11 +40,14 @@ def list_profiles(group_id):
 
 def receiver_choices(active_group, *, all_groups=False):
     """Expose the destination of the offered revision without authentication settings."""
-    choices = store.receiver_choices(active_group, all_groups=all_groups)
-    for profile in choices:
+    choices = []
+    for profile in store.receiver_choices(active_group, all_groups=all_groups):
         settings = json.loads(profile.pop('settings'))
+        if settings.get('purpose'):
+            continue
         keys = ('transport', 'url') if settings['transport'] == 'https' else ('transport', 'host', 'port')
         profile['endpoint'] = {key: settings[key] for key in keys}
+        choices.append(profile)
     return choices
 
 
