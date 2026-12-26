@@ -2,7 +2,7 @@
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 from cryptography import x509
@@ -12,13 +12,10 @@ from app.modules.roxywi.exception import RoxywiValidationError
 from app.modules.service.certificates import MAX_PEM_BYTES, private_write
 
 
-class CertWardenSettings(BaseModel):
+class CertWardenTarget(BaseModel):
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     url: str = Field(max_length=2048)
     certificate: str = Field(min_length=1, max_length=255)
-    certificate_api_key: str = Field(min_length=1, max_length=4096, repr=False)
-    private_key_api_key: str = Field(min_length=1, max_length=4096, repr=False)
-    ca_pem: str = Field(default='', max_length=65536)
 
     @field_validator('url')
     @classmethod
@@ -31,7 +28,7 @@ class CertWardenSettings(BaseModel):
         _port = parsed.port
         return value.rstrip('/')
 
-    @field_validator('certificate', 'certificate_api_key', 'private_key_api_key')
+    @field_validator('certificate', 'certificate_api_key', 'private_key_api_key', check_fields=False)
     @classmethod
     def single_line(cls, value):
         if any(ord(c) < 32 or ord(c) == 127 for c in value):
@@ -45,12 +42,65 @@ class CertWardenSettings(BaseModel):
             raise ValueError('Provide a certificate name without path components')
         return value
 
+
+class CertWardenSettings(CertWardenTarget):
+    certificate_api_key: str = Field(min_length=1, max_length=4096, repr=False)
+    private_key_api_key: str = Field(min_length=1, max_length=4096, repr=False)
+    ca_pem: str = Field(default='', max_length=65536)
+
     @field_validator('ca_pem')
     @classmethod
     def ca_certificates(cls, value):
         if value and not x509.load_pem_x509_certificates(value.encode('ascii')):
             raise ValueError('Provide PEM CA certificates')
         return value
+
+
+_CERTWARDEN_BUNDLE_PATH = '/certwarden/api/v1/download/privatecertchains/'
+
+
+def profile_certificate(settings):
+    """Check only the public settings needed to select a CertWarden bundle."""
+    try:
+        path = urlsplit(settings['url']).path
+        _, separator, name = path.rpartition(_CERTWARDEN_BUNDLE_PATH)
+        if not separator or not name or '/' in name:
+            raise ValueError
+        target = CertWardenTarget(url=settings['url'], certificate=unquote(name, errors='strict'))
+        if name != quote(target.certificate, safe=''):
+            raise ValueError
+    except ValueError:
+        raise RoxywiValidationError('Select the full CertWarden download URL for this certificate') from None
+    if settings.get('auth') != 'api_key' or settings.get('header_name', '').lower() != 'x-api-key':
+        raise RoxywiValidationError('Configure the combined CertWarden keys in the profile X-API-Key header')
+    return target.certificate
+
+
+def profile_compatible(settings):
+    try:
+        profile_certificate(settings)
+    except RoxywiValidationError:
+        return False
+    return True
+
+
+def validate_profile(settings, connection):
+    if profile_certificate(connection.settings) != settings['certificate']:
+        raise RoxywiValidationError('Select the full CertWarden download URL for this certificate')
+    if not all(connection.credentials.get('token', '').partition('.')):
+        raise RoxywiValidationError('Configure the combined CertWarden keys in the profile X-API-Key header')
+
+
+def fetch_profile(settings, connection):
+    from app.modules.integrations import profile_https
+    from app.modules.service import network_probe
+    validate_profile(settings, connection)
+    status, content = profile_https.request(
+        connection, method='GET', headers={'Accept-Encoding': 'identity', 'User-Agent': 'Roxy-WI CertWarden'},
+        check_address=lambda ip: network_probe.address(ip, loopback=False), max_bytes=MAX_PEM_BYTES)
+    if status != 200:
+        raise RoxywiValidationError('Certificate provider refused the download')
+    return content.decode('ascii')
 
 
 class CertWarden:
