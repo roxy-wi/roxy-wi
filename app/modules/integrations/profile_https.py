@@ -26,7 +26,7 @@ def choices(group_id):
         if not row.enabled:
             continue
         settings = json.loads(row.settings)
-        if settings['transport'] == 'https':
+        if settings['transport'] == 'https' and not settings.get('purpose'):
             items.append(dict(profile_id=row.id, revision=row.revision, name=row.name, url=settings['url']))
     return items
 
@@ -34,7 +34,7 @@ def choices(group_id):
 def _check(connection, reference, url):
     if connection.revision != reference['revision']:
         raise RoxywiConflictError('Connection profile changed. Review the current revision.')
-    if connection.settings['transport'] != 'https' or connection.settings['url'] != url:
+    if connection.settings.get('purpose') or connection.settings['transport'] != 'https' or connection.settings['url'] != url:
         raise RoxywiValidationError('Select an HTTPS profile matching the exact destination URL')
     return connection
 
