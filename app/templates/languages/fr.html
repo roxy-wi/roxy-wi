@@ -2415,6 +2415,12 @@
     "disabled": "Désactivé",
     "tls": "Certificats TLS",
     "clear_unused": "Supprimer les valeurs enregistrées qui ne sont plus utilisées —",
+    "integration": "Intégration",
+    "generic": "Usage général",
+    "assignments": "Paramètres des intégrations",
+    "assignment_help": "Choisissez une révision par intégration. Les paramètres locaux sont conservés et réutilisés après la dissociation.",
+    "local_settings": "Utiliser les paramètres locaux",
+    "missing_revision": "Révision indisponible. Choisissez une connexion.",
     "title": "Profils de connexion",
     "intro": "Réutilisez une connexion nommée et ses identifiants dans les intégrations. TLS est activé par défaut.",
     "new": "Nouveau profil de connexion",
@@ -2453,7 +2459,31 @@
     "checking": "Vérification de la connexion…",
     "saved": "Profil de connexion enregistré.",
     "removed": "Profil de connexion supprimé.",
-    "failed": "La requête a échoué."
+    "failed": "La requête a échoué.",
+    "messages": {
+        "invalid_profile": "Vérifiez la destination, le transport et les identifiants.",
+        "identity_changed": "Saisissez à nouveau ou effacez les identifiants avant de changer de destination.",
+        "tls_required": "Effacez les identifiants TLS avant de passer à une connexion en clair.",
+        "key_pair_required": "Fournissez le certificat client et sa clé privée.",
+        "password_required": "Saisissez un mot de passe.",
+        "token_required": "Saisissez un jeton ou une clé API.",
+        "clear_credentials": "Effacez les identifiants enregistrés avant de changer de méthode d’authentification.",
+        "invalid_tls": "Vérifiez l’autorité de certification, le certificat client et la clé privée.",
+        "not_found": "Profil de connexion introuvable.",
+        "forbidden": "Vous ne pouvez pas gérer ce profil de connexion.",
+        "missing_group": "Groupe introuvable.",
+        "immutable_group": "Créez un profil pour changer de groupe.",
+        "stale_revision": "Le profil a changé. Rechargez la page et réessayez.",
+        "duplicate_name": "Un profil portant ce nom existe déjà.",
+        "disabled": "Ce profil de connexion est désactivé.",
+        "in_use": "Ce profil est utilisé. Vous pouvez le désactiver.",
+        "revision_required": "Indiquez la révision actuelle du profil.",
+        "check_unverified": "La livraison UDP ne peut pas être vérifiée. Aucun datagramme envoyé.",
+        "check_connected": "Connexion établie. Aucune donnée applicative envoyée.",
+        "check_accepted": "Le serveur a accepté la requête HEAD.",
+        "check_rejected": "Le serveur a refusé la requête HEAD.",
+        "check_failed": "Échec de la connexion. Vérifiez la destination, TLS et les identifiants."
+    }
 } %}
 
 {% set external_audit = {

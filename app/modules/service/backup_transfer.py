@@ -165,10 +165,11 @@ def upload_filesystem(config, server, files, addresses, run_key):
     root = PurePosixPath(config.rpath)
     if not root.is_absolute() or '..' in root.parts:
         raise ValueError('Backup destination must be an absolute path without parent traversal')
-    settings = return_ssh_keys_path(server.ip, config.cred_id)
-    # The destination is an independent backup host. The legacy transport used
-    # its standard SSH port, not the managed source server's port.
-    settings['port'] = 22
+    from app.modules.integrations.providers import sftp as sftp_profile
+    settings = sftp_profile.settings(config, server)
+    if settings is None:
+        settings = return_ssh_keys_path(server.ip, config.cred_id)
+        settings['port'] = 22
     with SshConnection(config.rserver, settings, banner_timeout=30) as connection:
         with connection.ssh.open_sftp() as sftp:
             sftp.get_channel().settimeout(60)
