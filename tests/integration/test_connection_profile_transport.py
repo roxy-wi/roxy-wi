@@ -40,6 +40,18 @@ def receiver(tmp_path, status=200, *, pem=None, client_ca=None, slow_headers=Fal
                 self.send_header('Location', 'https://other.example.test/must-not-follow')
             self.end_headers()
 
+        def do_GET(self):
+            if status != 200:
+                return self.do_HEAD()
+            self.send_response(200)
+            self.send_header('Content-Length', '4')
+            self.end_headers()
+            self.wfile.write(b'data')
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            self.do_HEAD()
+
         def log_message(self, *_):
             pass
 
@@ -149,4 +161,42 @@ def test_mutual_tls_receiver_requires_and_accepts_client_identity(tmp_path):
         result = check_connection(ResolvedConnection(1, 1, settings, dict(
             ca_pem=ca_pem, client_cert_pem=client_cert, client_key_pem=client_key)))
         assert result['status'] == 'accepted'
+        assert len(calls) == 1
+
+
+def test_profile_get_uses_checked_addresses_and_refuses_redirects(tmp_path, monkeypatch):
+    from app.modules.integrations import profile_https
+    monkeypatch.setattr(profile_https.network_probe, 'resolve', lambda host, **kwargs: ['127.0.0.1'])
+    with receiver(tmp_path, status=302) as (port, ca, calls):
+        settings = dict(transport='https', host='localhost', port=port, timeout=3,
+                        url=f'https://localhost:{port}/fixed', auth='bearer')
+        connection = ResolvedConnection(1, 1, settings, dict(ca_pem=ca, token='test'))
+        checked = []
+        result = profile_https.request(connection, method='GET', headers={}, check_address=checked.append, max_bytes=50)
+        assert checked == ['127.0.0.1']
+        assert result == (302, b'')
+        assert calls == [('/fixed', 'Bearer test', None)]
+        monkeypatch.setattr(profile_https.network_probe, 'resolve', lambda host, **kwargs: ['127.0.0.1', '169.254.169.254'])
+        with pytest.raises(ValueError):
+            profile_https.request(connection, method='GET', headers={}, check_address=checked.append, max_bytes=50)
+        assert len(calls) == 1
+
+
+def test_profile_bounds_downloads_and_posts_to_pinned_tls_peer(tmp_path, monkeypatch):
+    from app.modules.integrations import profile_https
+    from app.modules.roxywi.exception import RoxywiValidationError
+    monkeypatch.setattr(profile_https.network_probe, 'resolve', lambda host, **kwargs: ['127.0.0.1'])
+    with receiver(tmp_path) as (port, ca, calls):
+        settings = dict(transport='https', host='localhost', port=port, timeout=3,
+                        url=f'https://localhost:{port}/fixed', auth='api_key', header_name='X-Audit-Key')
+        connection = ResolvedConnection(1, 1, settings, dict(ca_pem=ca, token='test'))
+        options = dict(headers={}, check_address=lambda ip: None)
+        assert profile_https.request(connection, method='GET', max_bytes=4, **options) == (200, b'data')
+        with pytest.raises(RoxywiValidationError):
+            profile_https.request(connection, method='GET', max_bytes=3, **options)
+        assert profile_https.request(connection, method='POST', body=b'event', **options) == (200, b'')
+        assert calls == [('/fixed', None, 'test')]
+        with pytest.raises(RoxywiValidationError):
+            profile_https.request(connection, method='POST', body=b'event', check_address=lambda ip: None,
+                                  headers={'x-audit-key': 'collision'})
         assert len(calls) == 1
