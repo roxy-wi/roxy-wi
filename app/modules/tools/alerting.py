@@ -154,9 +154,17 @@ def telegram_send_mess(mess, level, **kwargs):
 		if not telegrams:
 			return
 
+	from app.modules.integrations.providers._channels import deliver
+	from app.modules.integrations.providers.telegram import send
+	selected = None
 	for telegram in telegrams:
 		token_bot = telegram.token
 		channel_name = telegram.chanel_name
+		selected = telegram
+	if deliver(selected, 'telegram', lambda conn, dest: send(
+			conn, dest, mess, level, proxy),
+			expected_group=kwargs.get('expected_group')):
+		return
 
 	if token_bot == '' or channel_name == '':
 		mess = "Can't send message. Add Telegram channel before use alerting at this servers group"
