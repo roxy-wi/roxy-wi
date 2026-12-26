@@ -21,6 +21,7 @@ from urllib.parse import urlparse
 import requests
 
 import app.modules.config.config as config_mod
+from app.modules.common.execution_context import group_settings
 from app.modules.common.time import as_naive_utc as normalize_datetime
 from app.modules.common.time import utc_iso, utc_now
 import app.modules.db.change as change_sql
@@ -452,7 +453,8 @@ def _send_notification(delivery, payload: dict) -> None:
             )
         else:
             user = user_sql.get_notification_user_with_group(channel_id, payload['group_id'])
-            alerting.send_email(user.email, payload['subject'], f'{level}: {message}')
+            with group_settings(payload['group_id']):
+                alerting.send_email(user.email, payload['subject'], f'{level}: {message}')
     elif destination_type == 'telegram':
         channel_sql.get_receiver_with_group('telegram', channel_id, payload['group_id'])
         alerting.telegram_send_mess(message, level, channel_id=channel_id)
