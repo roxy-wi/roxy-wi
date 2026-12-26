@@ -1,16 +1,9 @@
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
-{% from 'include/input_macros.html' import input %}
 {% for slave in slaves %}
-<div class="{{ loop.cycle('odd', 'even') }}" style="height: 25px; padding-top: 10px; padding-left: 10px;" id="vip_slave-{{slave.0}}">
-    <div style="float: left; width: 205px">{{slave.1}}</div>
-    {%- if not slave.31 -%}
-    <span class="slave_int" id="slave_int_div-{{slave.0}}" data-ip="{{slave.2}}">
-        {{ input('slave_int-'+slave.0|string(), placeholder='eth0', value=slave.32, size='7', title=lang.phrases.int_vrrp + ' ' +lang.ha_page.start_enter) }}
-    </span>
-    {% else %}
-    <span class="master_int" id="master_int_div-{{slave.0}}" data-ip="{{slave.2}}">
-        {{ input('master_int-'+slave.0|string(), placeholder='eth0', value=slave.32, size='7', title=lang.phrases.int_vrrp + ' ' +lang.ha_page.start_enter) }}
-    </span>
-    {% endif %}
-</div>
+    {% set role = 'master_int' if slave.31 else 'slave_int' %}
+    <div class="admin-field {{ role }}" data-server="{{ slave.0 }}" data-ip="{{ slave.2 }}">
+        <label for="{{ role }}-{{ slave.0 }}">{{ slave.1 }}{% if slave.31 %} · {{ lang.ha_setup.primary }}{% endif %}</label>
+        <input id="{{ role }}-{{ slave.0 }}" value="{{ slave.32 }}" placeholder="eth0" required autocomplete="off"
+               aria-label="{{ lang.words.interface|title }} · {{ slave.1 }}" title="{{ lang.phrases.int_vrrp }} · {{ slave.2 }}">
+    </div>
 {% endfor %}

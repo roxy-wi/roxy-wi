@@ -134,3 +134,131 @@ def test_failed_cluster_save_does_not_apply_configuration(cluster_page, product_
     expect(page.locator('.toast-error')).to_contain_text('VRID 20 is already used')
     assert not installs
     assert InstallationTasks.select().count() == 0
+
+
+@pytest.mark.parametrize('width,theme', [(320, 'dark'), (390, 'light'), (1024, 'light')])
+def test_keepalived_wizard_preserves_members_and_settings(cluster_page, width, theme):
+    page = cluster_page
+    page.set_viewport_size({'width': width, 'height': 640})
+    page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    page.reload()
+    page.get_by_role('button', name='Create Keepalived cluster').click()
+    dialog = page.locator('.ha-setup-dialog:visible')
+    primary = page.locator('#ha-cluster-master-button')
+    expect(page.locator('#ha-cluster-master')).to_have_value('')
+    page.locator('#ha-cluster-name').fill('web-pair')
+    primary.click()
+    page.get_by_role('option', name='Product HAProxy', exact=True).click()
+    expect(page.locator('#add_check-11')).to_be_hidden()
+    page.locator('#ha-cluster-master-interface').fill('eth0')
+    page.locator('#vrrp-ip').fill('192.0.2.100')
+    page.locator('#add_check-33 .check-button').click()
+    page.locator('#slave_int-33').fill('eth1')
+    expect(page.locator('#ha-cluster-master option[data-id="33"]')).to_be_disabled()
+
+    def check_layout():
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        assert dialog.locator('.ui-dialog-content').evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+        for action_button in dialog.locator('.ui-dialog-buttonpane button').all():
+            expect(action_button).to_be_in_viewport(ratio=1)
+
+    check_layout()
+    page.get_by_role('button', name='Next', exact=True).click()
+    expect(page.locator('#apache_cluster_engine-button')).to_be_hidden()
+    page.locator('label[for="apache"]').click()
+    page.locator('#apache_cluster_engine-button').click()
+    page.get_by_role('option', name='Podman', exact=True).click()
+    page.locator('label[for="syn_flood"]').click()
+    check_layout()
+    page.get_by_role('button', name='Back', exact=True).click()
+    expect(page.locator('#slave_int-33')).to_have_value('eth1')
+    expect(page.locator('#ha-cluster-master')).to_have_value('192.0.2.11')
+    page.get_by_role('button', name='Next', exact=True).click()
+    expect(page.locator('#apache_cluster_engine-button')).to_have_text('Podman')
+    expect(page.locator('#syn_flood')).to_be_checked()
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    page.get_by_role('button', name='Create Keepalived cluster').click()
+    expect(page.locator('#ha-cluster-name')).to_have_value('')
+    expect(page.locator('#apache')).not_to_be_checked()
+    expect(page.locator('#syn_flood')).not_to_be_checked()
+    expect(page.locator('#add_check-33')).to_be_visible()
+
+
+def test_vip_mobile_reset_and_failed_member_load(cluster_page, product_client, members):
+    page = cluster_page
+    page.set_viewport_size(dict(width=320, height=640))
+    cluster_id = product_client.post('/api/ha/cluster', json=cluster_body(members)).json['id']
+    page.reload()
+    card = page.locator(f'#cluster-{cluster_id}')
+    action(card, 'Add VIP')
+    dialog = page.locator('#add-vip')
+    expect(dialog.locator('#master_int-11')).to_have_value('eth0')
+    assert dialog.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    page.locator('label[for="vrrp-ip-add-virt_server"]').click()
+    page.locator('#vrrp-ip-add').fill('192.0.2.222')
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    page.route('**/ha/cluster/slaves/*', lambda route: route.fulfill(status=503, json={'error': 'Nodes unavailable'}))
+    action(card, 'Add VIP')
+    expect(dialog.locator('#vip-error')).to_contain_text('Nodes unavailable')
+    expect(dialog.locator('#vip_servers input')).to_have_count(0)
+    expect(page.get_by_role('button', name='Save', exact=True)).to_be_disabled()
+    expect(dialog.locator('#vrrp-ip-add-virt_server')).to_be_checked()
+    expect(dialog.locator('#vrrp-ip-add')).to_have_value('')
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    page.unroute('**/ha/cluster/slaves/*')
+    card.locator('[data-ha-action="edit-vip"]').click()
+    expect(page.get_by_role('button', name='Save', exact=True)).to_be_enabled()
+    expect(page.get_by_role('button', name='Delete', exact=True)).to_have_count(0)
+
+
+def test_vip_change_and_confirmed_removal_refresh_focused_card(cluster_page, product_client, members):
+    page = cluster_page
+    cluster_id = product_client.post('/api/ha/cluster', json=cluster_body(members)).json['id']
+    response = product_client.post(f'/api/ha/cluster/{cluster_id}/vip', json={
+        'vip': '192.0.2.101', 'servers': members, 'virt_server': False,
+    })
+    vip_id = response.json['id']
+    page.reload()
+    vip = page.locator(f'[data-vip-id="{vip_id}"]')
+    vip.click()
+    page.locator('#vrrp-ip-add').fill('192.0.2.102')
+    page.get_by_role('button', name='Save', exact=True).click()
+    expect(vip).to_have_text('192.0.2.102')
+    vip.click()
+    editor = page.locator('.ui-dialog:has(#add-vip)')
+    editor.get_by_role('button', name='Delete', exact=True).click()
+    confirmation = page.get_by_role('dialog', name='Delete VIP 192.0.2.102?')
+    confirmation.get_by_role('button', name='Cancel', exact=True).click()
+    expect(editor).to_be_visible()
+    editor.get_by_role('button', name='Delete', exact=True).click()
+    confirmation.get_by_role('button', name='Delete', exact=True).click()
+    expect(vip).to_have_count(0)
+    assert not HaClusterVip.select().where(HaClusterVip.id == vip_id).exists()
+
+
+def test_late_vip_response_does_not_overwrite_new_vip(cluster_page, product_client, members):
+    page = cluster_page
+    cluster_id = product_client.post('/api/ha/cluster', json=cluster_body(members)).json['id']
+    page.reload()
+    card = page.locator(f'#cluster-{cluster_id}')
+    held = []
+    endpoint = f'**/api/ha/cluster/{cluster_id}/vip/*'
+    page.route(endpoint, lambda route: held.append(route))
+    try:
+        with page.expect_request(endpoint):
+            card.locator('[data-ha-action="edit-vip"]').click()
+        expect(page.get_by_role('button', name='Save', exact=True)).to_be_disabled()
+        page.get_by_role('button', name='Cancel', exact=True).click()
+        action(card, 'Add VIP')
+        field = page.locator('#vrrp-ip-add')
+        field.fill('192.0.2.202')
+        with page.expect_response(endpoint):
+            held.pop().continue_()
+        page.wait_for_function('jQuery.active === 0')
+        expect(field).to_have_value('192.0.2.202')
+        expect(page.locator('#vrrp-ip-add-vrid')).to_have_value('')
+        expect(page.locator('#vrrp-ip-add-virt_server')).to_be_checked()
+    finally:
+        for route in held:
+            route.abort()
+        page.unroute(endpoint)

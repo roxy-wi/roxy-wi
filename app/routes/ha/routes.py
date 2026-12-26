@@ -1,14 +1,11 @@
-from flask import render_template, g, jsonify, request
+from flask import abort, render_template, g, jsonify, request
 from flask_jwt_extended import jwt_required
 from playhouse.shortcuts import model_to_dict
 
 from app.routes.ha import bp
-from app.modules.roxywi.error_handler import safe_error_message
+from app.modules.db.db_model import HaCluster
 from app.middleware import get_user_params, check_services
 import app.modules.db.ha_cluster as ha_sql
-import app.modules.db.server as server_sql
-import app.modules.db.service as service_sql
-import app.modules.server.server as server_mod
 import app.modules.roxywi.common as roxywi_common
 from app.views.ha.views import HAView
 
@@ -31,7 +28,6 @@ def before_request():
 @check_services
 @get_user_params()
 def get_ha_cluster(service, cluster_id):
-    from app.modules.db.db_model import HaCluster
     from app.routes.ha.dashboard import cluster_card
 
     cluster = HaCluster.get_or_none((HaCluster.id == cluster_id) & (HaCluster.group_id == g.user_params['group_id']))
@@ -44,56 +40,14 @@ def get_ha_cluster(service, cluster_id):
 @check_services
 @get_user_params()
 def show_ha_cluster(service, cluster_id):
-    services = []
-    service = 'keepalived'
-    service_desc = service_sql.select_service(service)
-    router_id = ha_sql.get_router_id(cluster_id, default_router=1)
-    servers = ha_sql.select_cluster_master_slaves(cluster_id, g.user_params['group_id'], router_id)
-    waf_server = ''
-    cmd = "ps ax |grep -e 'keep_alive.py' |grep -v grep |wc -l"
-    keep_alive, stderr = server_mod.subprocess_execute(cmd)
-    servers_with_status1 = []
-    restart_settings = service_sql.select_restart_services_settings(service_desc.slug)
-    for s in servers:
-        servers_with_status = list()
-        servers_with_status.append(s[0])
-        servers_with_status.append(s[1])
-        servers_with_status.append(s[2])
-        servers_with_status.append(s[11])
-        servers_with_status.append(server_sql.select_servers(server=s[2]))
-        servers_with_status.append(server_sql.is_master(s[2]))
+    from app.routes.service.routes import render_service_page
 
-        is_keepalived = s[13]
-
-        if is_keepalived:
-            try:
-                from app.modules.service.keepalived import collect, summary
-                out = summary(collect(server_sql.get_server(s[0])))
-                out1 = ('1', out)
-                servers_with_status.append(out1)
-            except Exception as e:
-                servers_with_status.append('error: ' + safe_error_message(e))
-        else:
-            servers_with_status.append('')
-
-        servers_with_status1.append(servers_with_status)
-
-    user_subscription = roxywi_common.return_user_subscription()
-    kwargs = {
-        'servers': servers_with_status1,
-        'waf_server': waf_server,
-        'service': service,
-        'services': services,
-        'service_desc': service_desc,
-        'keep_alive': ''.join(keep_alive),
-        'restart_settings': restart_settings,
-        'user_subscription': user_subscription,
-        'clusters': ha_sql.select_ha_cluster_name_and_slaves(),
-        'master_slave': server_sql.is_master(0, master_slave=1),
-        'lang': g.user_params['lang']
-    }
-
-    return render_template('service.html', **kwargs)
+    cluster = HaCluster.get_or_none(
+        (HaCluster.id == cluster_id) & (HaCluster.group_id == g.user_params['group_id'])
+    )
+    if cluster is None:
+        abort(404)
+    return render_service_page('keepalived', None, ha_cluster=cluster)
 
 
 @bp.route('/<service>/slaves/<int:cluster_id>', defaults={'vip_id': False}, methods=['GET'])

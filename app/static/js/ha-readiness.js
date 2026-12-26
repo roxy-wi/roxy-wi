@@ -2,6 +2,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('ha-readiness');
     if (!root) return;
+    const labels = JSON.parse(document.getElementById('ha-labels').textContent);
     const el = id => document.getElementById(id), role = Number(root.dataset.role);
     const tabs = jQuery('#ha-readiness-tabs').tabs(), reports = new Map(), requests = new Set();
     let revision = 0, reportId = null, selectedReport = null, timer, sequence = 0, generation = 0;
@@ -36,8 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
         el('ha-audit-tests').replaceChildren();
         el('ha-audit-time').textContent = report ? 'Observed ' + new Date(report.observed_at).toLocaleString() : '';
         el('ha-audit-time').title = report ? 'Audit #' + item.id : '';
-        el('ha-audit-verification').textContent = 'Last automatically verified HA test: ' +
-            (report?.last_verified_test ? JSON.stringify(report.last_verified_test) : 'unknown');
+        el('ha-audit-verification').textContent = labels.last_test + ': ' +
+            (report?.last_verified_test ? JSON.stringify(report.last_verified_test) : labels.unknown.toLowerCase());
         if (!report) {
             if (item.error) {
                 const row = element('tr'), cell = element('td', `Audit #${item.id}: ${item.error}`);
@@ -47,7 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         report.checks.forEach(check => {
             const row = element('tr'), detail = element('td', check.message), more = element('details');
-            more.append(element('summary', 'Observed details'), element('pre', JSON.stringify(check.evidence, null, 2)));
+            more.append(element('summary', labels.details), element('pre', JSON.stringify(check.evidence, null, 2)));
             detail.append(more);
             row.append(element('td', check.key), detail, element('td', check.state));
             el('ha-audit-checks').append(row);
@@ -63,7 +64,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (snapshot === renderedHistory) return;
         renderedHistory = snapshot;
         list.replaceChildren();
-        if (!reports.size) list.append(element('p', 'No audits yet.'));
+        if (!reports.size) list.append(element('p', labels.empty));
         items.forEach(item => {
             const button = element('button', `#${item.id} · ${new Date(item.created_at).toLocaleString()} · ${item.status}`);
             button.type = 'button'; button.className = 'rw-button rw-button-secondary';
@@ -85,11 +86,11 @@ document.addEventListener('DOMContentLoaded', () => {
         nodes.replaceChildren();
         profile.nodes.forEach(node => {
             const section = element('fieldset');
-            section.dataset.server = node.id; section.append(element('legend', node.name));
+            section.className = 'admin-fields'; section.dataset.server = node.id; section.append(element('legend', node.name));
             kinds.forEach(kind => {
-                const field = element('div'), label = element('label', kind), input = element('input');
-                field.className = 'rw-form-field'; input.id = `ha-domain-${node.id}-${kind}`; label.htmlFor = input.id;
-                input.className = 'form-control'; input.maxLength = 128; input.dataset.kind = kind;
+                const field = element('div'), label = element('label', labels[kind]), input = element('input');
+                field.className = 'admin-field'; input.id = `ha-domain-${node.id}-${kind}`; label.htmlFor = input.id;
+                input.maxLength = 128; input.dataset.kind = kind;
                 input.value = (profile.domains[String(node.id)] || {})[kind] || ''; input.disabled = role > 2;
                 field.append(label, input); section.append(field);
             });
@@ -117,7 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
             pending = Boolean(active);
             const latest = active || reports.get(selectedReport) || data.assessments[0];
             const status = latest && ['created', 'published'].includes(latest.status) ? 'queued, waiting for a worker' : latest?.status;
-            message(latest ? `Audit #${latest.id}: ${status}${latest.error ? ' — ' + latest.error : '.'}` : 'Ready to run an audit.');
+            message(latest ? `Audit #${latest.id}: ${status}${latest.error ? ' — ' + latest.error : '.'}` : labels.ready);
             if (pending || requests.has(base())) timer = setTimeout(refresh, 3000);
         } catch (error) {
             if (version !== sequence || !opened) return;

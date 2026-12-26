@@ -45,6 +45,8 @@ assert.equal(vm.runInContext("pageURL('setup', {setup:'new'})", navContext), '/h
 
 let response;
 const context = vm.createContext({assert, byId, jQuery, URL,
+    labels: {yes: 'Yes', no: 'No', healthy: 'Healthy', blocked: 'Blocked', quorate: 'Quorum available',
+        no_witness: 'Cluster without an external quorum witness', lost_witness: 'The vote is unavailable'},
     window: {location: {origin: 'http://roxy.test'}, history: {replaceState: () => {}}},
     document: {createElement: tag => new Element(tag)},
     guard: fn => fn, api: async () => ({data: response}), history: async () => {},

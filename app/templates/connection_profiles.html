@@ -4,7 +4,7 @@
 {% block h2 %}{{ lang.connection_profiles.title }}{% endblock %}
 {% block content %}
 {% set t = lang.connection_profiles %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-3') }}">
 <script id="connection-profile-translations" type="application/json">{{ t|tojson }}</script>
 <div class="admin-page admin-list connection-profiles-page" data-role="{{ g.user_params.role }}">

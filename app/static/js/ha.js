@@ -1,259 +1,163 @@
-$( function() {
-	$("select").selectmenu({
-		width: 180
-	});
-	$('#hap').click(function () {
-		if ($('#hap').is(':checked')) {
-			$('#haproxy_docker_td').show();
-			$('#haproxy_docker_td_header').show();
-		} else {
-			$('#haproxy_docker_td').hide();
-			$('#haproxy_docker_td_header').hide();
-		}
-	});
-	$('#nginx').click(function () {
-		if ($('#nginx').is(':checked')) {
-			$('#nginx_docker_td').show();
-			$('#nginx_docker_td_header').show();
-		} else {
-			$('#nginx_docker_td').hide();
-			$('#nginx_docker_td_header').hide();
-		}
-	});
-	$("#ha-cluster-master").on('selectmenuchange', function () {
-		let server_ip = $('#ha-cluster-master option:selected').val();
-		let div_id = $('#cur_master_ver');
-		get_keepalived_ver(div_id, server_ip);
-	});
-	$("#ha-cluster-master-interface").on('input', function () {
-		let server_ip = $('#ha-cluster-master option:selected').val();
-		get_interface($(this), server_ip);
-	});
-	$(".slave_int input").on('input', function () {
-		let id = $(this).attr('id').split('-');
-		let server_ip = $('#slave_int_div-' + id[1]).attr('data-ip');
-		get_interface($(this), server_ip);
-	});
+$(function () {
+    const wizard = $('.ha-wizard');
+    wizard.on('change', '.ha-service input[type=checkbox]', function () {
+        $(this).closest('.ha-service').find('.admin-field').prop('hidden', !this.checked);
+    });
+    $('#ha-cluster-master').on('change selectmenuchange', function () {
+        updateHaMembers();
+        get_keepalived_ver($('#cur_master_ver'), this.value);
+    });
+    // Both the wizard and the VIP editor load their member fields on demand.
+    $('#create-ha-cluster-step-1, #add-vip').on('focusin', '#ha-cluster-master-interface, .slave_int input, .master_int input', function () {
+        const input = $(this);
+        if (!input.autocomplete('instance')) get_interface(input);
+    });
 });
-function confirmDeleteCluster(cluster_id) {
-	$("#dialog-confirm").dialog({
-		resizable: false,
-		height: "auto",
-		width: 400,
-		modal: true,
-		title: delete_word + " " + $('#cluster-' + cluster_id).attr('data-ha-name') + "?",
-		buttons: [{
-			text: delete_word,
-			click: function () {
-				$(this).dialog("close");
-				deleteCluster(cluster_id);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-			}
-		}]
-	});
+
+function updateHaMembers() {
+    const master = $('#ha-cluster-master');
+    const masterId = master.find('option:selected').attr('data-id');
+    $('#all-checks .ha-member').each(function () {
+        this.hidden = this.id === 'add_check-' + masterId;
+    });
+    if (master.length && !master.prop('disabled')) {
+        master.find('option[data-id]').each(function () {
+            this.disabled = !!document.getElementById('remove_check-' + this.dataset.id);
+        });
+        master.selectmenu('refresh');
+    }
 }
-function deleteCluster(cluster_id) {
-	$.ajax({
-		url: api_prefix + "/ha/cluster/" + cluster_id,
-		type: "DELETE",
-		statusCode: {
-			204: function (xhr) {
-				$("#cluster-" + cluster_id).remove();
-			},
-			404: function (xhr) {
-				$("#cluster-" + cluster_id).remove();
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				}
-			}
-		}
-	});
+
+function openHaWizard() {
+    $('.ui-widget-overlay').last().addClass('ha-cluster-overlay');
+    const content = $(this);
+    initAdminEditorSelects(content, content.dialog('widget'));
+    content.scrollTop(0);
 }
+
+function haDialogTitle(edited) {
+    return $('#create-ha-cluster-step-1').attr(edited ? 'data-edit' : 'data-create');
+}
+
+async function confirmDeleteCluster(clusterId) {
+    const name = $('#cluster-' + clusterId).attr('data-ha-name');
+    if (!await RoxywiUI.confirm({title: delete_word + ' ' + name + '?', confirmText: delete_word})) return;
+    $.ajax({
+        url: api_prefix + '/ha/cluster/' + clusterId,
+        type: 'DELETE',
+        success(data) {
+            if (data?.status === 'failed') RoxywiUI.toastError(data.error);
+            else RoxywiHAClusters.refresh();
+        },
+        statusCode: {404: () => RoxywiHAClusters.refresh()}
+    });
+}
+
 function createHaClusterStep1(edited=false, cluster_id=0, clean=true) {
-	let next_word = translate_div.attr('data-next');
-	let tabel_title = $("#create-ha-cluster-step-1-overview").attr('title');
-	if (clean) {
-		clearClusterDialog(edited);
-		$.ajax({
-			url: "/ha/cluster/masters",
-			async: false,
-			type: "GET",
-			contentType: "application/json; charset=utf-8",
-			success: function (data) {
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					for (let i in data) {
-						$('#ha-cluster-master').append($('<option>').val(data[i]['ip']).prop('selected', true).attr('data-id', data[i]['server_id']).text(data[i]['hostname']));
-					}
-					$('#ha-cluster-master').selectmenu("refresh");
-				}
-			}
-		});
-	}
-	if (edited) {
-		tabel_title = $("#create-ha-cluster-step-1-overview").attr('data-edit');
-	}
-	if (edited && clean) {
-		let master_name = $('#master-server-'+cluster_id).text();
-		let master_ip = $('#master-ip-'+cluster_id).text();
-		let master_id = $('#master-id-'+cluster_id).text();
-		$("#ha-cluster-master option").each(function (index) {
-			$(this).prop('disabled', true);
-		});
-		$('#ha-cluster-master').append($('<option>').val(master_ip).prop('selected', true).attr('data-id', master_id).text(master_name)).selectmenu("refresh");
-		get_keepalived_ver($('#cur_master_ver'), master_ip);
-		$.ajax({
-			url: api_prefix + "/ha/cluster/" + cluster_id,
-			type: "GET",
-			async: false,
-			success: function (data) {
-				let clusterSettings = JSON.parse(JSON.stringify(data));
-				$('#ha-cluster-name').val(clusterSettings.name.replaceAll("'", ""));
-				$('#ha-cluster-desc').val(clusterSettings.description.replaceAll("'", ""));
-				$('#ha-cluster-master-interface').val(clusterSettings.eth);
-				$('#vrrp-ip').val(clusterSettings.vip);
-				$('#ha-cluster-vrid').val(clusterSettings.vrid ?? '');
-				if (clusterSettings.services.haproxy.enabled) {
-					$('#hap').prop('checked', true);
-					if (clusterSettings.services.haproxy.docker) {
-						$('#haproxy_cluster_engine').val(clusterSettings.services.haproxy.container_engine || 'docker').selectmenu('refresh');
-					} else {
-						$('#haproxy_cluster_engine').val('native').selectmenu('refresh');
-					}
-				} else {
-					$('#hap').prop('checked', false);
-				}
-				if (clusterSettings.services.nginx.enabled) {
-					$('#nginx').prop('checked', true);
-					if (clusterSettings.services.nginx.docker) {
-						$('#nginx_cluster_engine').val(clusterSettings.services.nginx.container_engine || 'docker').selectmenu('refresh');
-					} else {
-						$('#nginx_cluster_engine').val('native').selectmenu('refresh');
-					}
-				} else {
-					$('#nginx').prop('checked', false);
-				}
-				if (clusterSettings.services.apache.enabled) {
-					$('#apache').prop('checked', true);
-                    $('#apache_cluster_engine').val(clusterSettings.services.apache.container_engine || (clusterSettings.services.apache.docker ? 'docker' : 'native')).selectmenu('refresh');
-				} else {
-					$('#apache').prop('checked', false);
-				}
-				if (clusterSettings.return_master) {
-					$('#return_master').prop('checked', true);
-				} else {
-					$('#return_master').prop('checked', false);
-				}
-				if (clusterSettings.syn_flood) {
-					$('#syn_flood').prop('checked', true);
-				} else {
-					$('#syn_flood').prop('checked', false);
-				}
-				if (clusterSettings.virt_server) {
-					$('#virt_server').prop('checked', true);
-				} else {
-					$('#virt_server').prop('checked', false);
-				}
-				if (clusterSettings.use_src) {
-					$('#use_src').prop('checked', true);
-				} else {
-					$('#use_src').prop('checked', false);
-				}
-				$( "input[type=checkbox]" ).checkboxradio("refresh");
-			}
-		});
-	}
-	$.ajax({
-		url: "/ha/cluster/slaves/servers/" + cluster_id,
-		async: false,
-		type: "GET",
-		success: function (data) {
-			if (data.indexOf('error:') != '-1') {
-				toastr.error(data);
-			} else {
-				$(".checks").html(data);
-			}
-		}
-	});
-	$.getScript(ha);
-	let regx = /^[a-zA-Z0-9_-]+$/;
-	let dialog_div = $("#create-ha-cluster-step-1").dialog({
-		autoOpen: false,
-		classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
-		open: function () {
-			$('.ui-widget-overlay').last().addClass('ha-cluster-overlay');
-			$(this).find('select').selectmenu('option', 'appendTo', $(this).dialog('widget'));
-		},
-		resizable: false,
-		height: "auto",
-		width: 630,
-		modal: true,
-		title: tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		buttons: [{
-			text: next_word,
-			click: function () {
-				if ($('#ha-cluster-name').val() == '') {
-					toastr.error('error: Fill in the Name field');
-					return false;
-				}
-				if ($('#ha-cluster-master option:selected').val().indexOf('--') != '-1') {
-					toastr.error('error: Select a Master server');
-					return false;
-				}
-				if (!regx.test($('#ha-cluster-master-interface').val())) {
-					toastr.error('error: Fill in the interface field');
-					return false;
-				}
-				if ($('#vrrp-ip').val() == '') {
-					toastr.error('error: Fill in the VIP field');
-					return false;
-				}
-				if (!ValidateIPaddress($('#vrrp-ip').val())) {
-					toastr.error('error: Wrong VIP');
-					return false;
-				}
-				let jsonData = createJsonCluster('#enabled-check div div span');
-				if (readHaVrid('#ha-cluster-vrid') === undefined) return false;
-				if (!validateSlaves(jsonData)) {
-					return false;
-				}
-				createHaClusterStep2(edited, cluster_id, jsonData);
-				$(this).dialog("close");
-				toastr.clear();
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog("close");
-				clearClusterDialog(edited);
-			}
-		}]
-	});
-	dialog_div.dialog('open');
+    const dialog = $('#create-ha-cluster-step-1');
+    const master = $('#ha-cluster-master');
+    if (clean) {
+        clearClusterDialog();
+        $.ajax({
+            url: '/ha/cluster/masters',
+            async: false,
+            success(data) {
+                if (data.status === 'failed') {
+                    toastr.error(data.error);
+                    return;
+                }
+                for (const server of data) {
+                    master.append($('<option>').val(server.ip).attr('data-id', server.server_id).text(server.hostname));
+                }
+                master.selectmenu('refresh');
+            }
+        });
+        if (edited) {
+            const masterIp = $('#master-ip-' + cluster_id).text();
+            $('#ha-cluster-master option').prop('disabled', true);
+            master.append($('<option>').val(masterIp).prop('selected', true)
+                .attr('data-id', $('#master-id-' + cluster_id).text())
+                .text($('#master-server-' + cluster_id).text())).selectmenu('refresh');
+            master.selectmenu('disable');
+            get_keepalived_ver($('#cur_master_ver'), masterIp);
+            $.ajax({
+                url: api_prefix + '/ha/cluster/' + cluster_id,
+                async: false,
+                success(cluster) {
+                    $('#ha-cluster-name').val(cluster.name);
+                    $('#ha-cluster-desc').val(cluster.description);
+                    $('#ha-cluster-master-interface').val(cluster.eth);
+                    $('#vrrp-ip').val(cluster.vip);
+                    $('#ha-cluster-vrid').val(cluster.vrid ?? '');
+                    for (const service of ['haproxy', 'nginx', 'apache']) {
+                        const settings = cluster.services[service];
+                        const engine = settings.container_engine || (settings.docker ? 'docker' : 'native');
+                        $('#' + service + '_cluster_engine').val(engine).selectmenu('refresh');
+                        $(service === 'haproxy' ? '#hap' : '#' + service).prop('checked', !!settings.enabled).trigger('change');
+                    }
+                    for (const flag of ['return_master', 'syn_flood', 'virt_server', 'use_src']) {
+                        $('#' + flag).prop('checked', !!cluster[flag]);
+                    }
+                }
+            });
+        }
+        $.ajax({
+            url: '/ha/cluster/slaves/servers/' + cluster_id,
+            async: false,
+            success(data) {
+                if (data.includes('error:')) {
+                    toastr.error(data);
+                    return;
+                }
+                $('#ha-members').html(data);
+                updateHaMembers();
+            }
+        });
+    }
+
+    function next() {
+        const name = $('#ha-cluster-name')[0];
+        if (!name.reportValidity()) return;
+        if (!master.val()) {
+            toastr.error(master.find('option:first').text());
+            master.selectmenu('widget').trigger('focus');
+            return;
+        }
+        const network = $('#ha-cluster-master-interface');
+        if (!/^[a-zA-Z0-9_-]+$/.test(network.val())) {
+            toastr.error(dialog.attr('data-interface-error'));
+            network.trigger('focus');
+            return;
+        }
+        if (!ValidateIPaddress($('#vrrp-ip').val())) {
+            toastr.error(dialog.attr('data-vip-error'));
+            $('#vrrp-ip').trigger('focus');
+            return;
+        }
+        if (readHaVrid('#ha-cluster-vrid') === undefined) return;
+        const cluster = createJsonCluster();
+        if (!validateSlaves(cluster)) return;
+        dialog.dialog('close');
+        createHaClusterStep2(edited, cluster_id, cluster);
+        toastr.clear();
+    }
+
+    dialog.dialog({
+        classes: {'ui-dialog': 'admin-editor-dialog ha-cluster-dialog ha-setup-dialog'},
+        open: openHaWizard,
+        resizable: false,
+        draggable: false,
+        width: 760,
+        modal: true,
+        title: haDialogTitle(edited),
+        buttons: [
+            {text: translate_div.attr('data-next'), class: 'rw-button rw-button-primary', click: next},
+            {text: cancel_word, class: 'rw-button rw-button-secondary', click() { dialog.dialog('close'); }}
+        ]
+    }).dialog('open');
 }
 function createHaClusterStep2(edited=false, cluster_id=0, jsonData='') {
 	let apply_word = translate_div.attr('data-apply');
-	let tabel_title = $("#create-ha-cluster-step-2-overview").attr('title');
-	if (edited) {
-		tabel_title = $("#create-ha-cluster-step-2-overview").attr('data-edit');
-	}
 	let pending = false;
 	function submit(reconfigure) {
 		if (pending) return;
@@ -262,12 +166,12 @@ function createHaClusterStep2(edited=false, cluster_id=0, jsonData='') {
 		pending = true;
 		widget.find('.ui-dialog-buttonpane button, .ui-dialog-titlebar-close').button('disable');
 		dialog.attr('aria-busy', 'true');
-		dialog.find('table').prop('inert', true);
+		dialog.find('#ha-cluster-options').prop('inert', true);
 		dialog.find('#ha-cluster-save-progress').text(wait_mess_word).prop('hidden', false);
 		function finish(success) {
 			pending = false;
 			dialog.attr('aria-busy', 'false');
-			dialog.find('table').prop('inert', false);
+			dialog.find('#ha-cluster-options').prop('inert', false);
 			dialog.find('#ha-cluster-save-progress').prop('hidden', true);
 			widget.find('.ui-dialog-buttonpane button, .ui-dialog-titlebar-close').button('enable');
 			if (success) dialog.dialog('close');
@@ -277,45 +181,34 @@ function createHaClusterStep2(edited=false, cluster_id=0, jsonData='') {
 	let dialog_div = $("#create-ha-cluster-step-2").dialog({
 		autoOpen: false,
 		beforeClose: function () { return !pending; },
-		classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
-		open: function () {
-			$('.ui-widget-overlay').last().addClass('ha-cluster-overlay');
-			$(this).find('select').selectmenu('option', 'appendTo', $(this).dialog('widget'));
-		},
+		classes: {'ui-dialog': 'admin-editor-dialog ha-cluster-dialog ha-setup-dialog'},
+		open: openHaWizard,
 		resizable: false,
-		height: "auto",
-		width: 630,
+		draggable: false,
+		width: 760,
 		modal: true,
-		title: tabel_title,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
+		title: haDialogTitle(edited),
 		buttons: [{
-			text: save_word,
+			text: save_word, class: 'rw-button rw-button-primary',
 			click: function () {
 				submit(0);
 			}
 		}, {
-			text: apply_word,
+			text: apply_word, class: 'rw-button rw-button-secondary',
 			click: function () {
 				submit(1);
 			}
 		}, {
-			text: back_word,
+			text: back_word, class: 'rw-button rw-button-secondary',
 			click: function () {
 				$(this).dialog("close");
 				createHaClusterStep1(edited, cluster_id, false);
 			}
 		}, {
-			text: cancel_word,
+			text: cancel_word, class: 'rw-button rw-button-secondary',
 			click: function () {
 				$(this).dialog("close");
-				clearClusterDialog(edited);
+				clearClusterDialog();
 			}
 		}]
 	});
@@ -398,366 +291,234 @@ function saveCluster(jsonData, cluster_id=0, edited=0, reconfigure=0, finish) {
 				toastr.error(data.error);
 			} else {
 				if (reconfigure && data.tasks_ids?.length) runInstallationTaskCheck(data.tasks_ids);
-				if (!edited) {
-					saved = true;
-					cluster_id = data.id;
-					RoxywiHAClusters.refresh();
-				} else {
-					saved = true;
-					RoxywiHAClusters.refresh();
-					$("#cluster-" + cluster_id).addClass("update", 1000);
-					setTimeout(function () {
-						$("#cluster-" + cluster_id).removeClass("update");
-					}, 2500);
-				}
+				saved = true;
+				RoxywiHAClusters.refresh(edited ? 'cluster-' + cluster_id : null);
 			}
 		}
 	});
 	return true;
 }
-function add_vip_ha_cluster(cluster_id, cluster_name, vip_id='', vip='', edited=0) {
-	$('#vrrp-ip-add-vrid').val('');
-	let save_word = translate_div.attr('data-save');
-	let tabel_title = $("#add-vip-table").attr('title');
-	let buttons = [];
-	if (edited) {
-		$.ajax({
-			url: api_prefix + "/ha/cluster/" + cluster_id + "/vip/" + vip_id,
-			type: "GET",
-			async: false,
-			success: function (data) {
-				let clusterSettings = JSON.parse(JSON.stringify(data));
-				$('#vrrp-ip-add-vrid').val(clusterSettings.vrid ?? '');
-				if (clusterSettings.return_master) {
-					$('#vrrp-ip-add-return_master').prop('checked', true);
-				} else {
-					$('#vrrp-ip-add-return_master').prop('checked', false);
-				}
-				if (clusterSettings.virt_server) {
-					$('#vrrp-ip-add-virt_server').prop('checked', true);
-				} else {
-					$('#vrrp-ip-add-virt_server').prop('checked', false);
-				}
-				if (clusterSettings.use_src) {
-					$('#vrrp-ip-add-use_src').prop('checked', true);
-				} else {
-					$('#vrrp-ip-add-use_src').prop('checked', false);
-				}
-				$( "input[type=checkbox]" ).checkboxradio("refresh");
-			}
-		});
-		$('#vrrp-ip-add').val(vip);
-		tabel_title = $("#add-vip-table").attr('data-edit');
-		buttons = [{
-			text: save_word,
-			click: function () {
-				if (!ValidateIPaddress($('#vrrp-ip-add').val())) {
-					toastr.error('error: Wrong VIP');
-					return false;
-				}
-				jsonData = createJsonVip('#vip_servers div span');
-				if (!validateSlaves(jsonData)) {
-					return false;
-				}
-				toastr.clear();
-				saveVip(jsonData, cluster_id, $(this), edited, vip_id);
-			}
-		}, {
-			text: delete_word,
-			click: function () {
-				if (!ValidateIPaddress($('#vrrp-ip-add').val())) {
-					toastr.error('error: Wrong VIP');
-					return false;
-				}
-				jsonData = createJsonVip('#vip_servers div span');
-				saveVip(jsonData, cluster_id, $(this), edited, vip_id, true);
-				toastr.clear();
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog('close');
-				clearClusterDialog();
-				toastr.clear();
-			}
-		}]
-	} else {
-		buttons = [{
-			text: save_word,
-			click: function () {
-				if (!ValidateIPaddress($('#vrrp-ip-add').val())) {
-					toastr.error('error: Wrong VIP');
-					return false;
-				}
-				jsonData = createJsonVip('#vip_servers div span');
-				if (!validateSlaves(jsonData)) {
-					return false;
-				}
-				toastr.clear();
-				saveVip(jsonData, cluster_id, $(this), edited, vip_id);
-			}
-		}, {
-			text: cancel_word,
-			click: function () {
-				$(this).dialog('close');
-				clearClusterDialog();
-				toastr.clear();
-			}
-		}]
-	}
-	let url = "/ha/cluster/slaves/" + cluster_id;
-	if (vip_id) {
-		url = "/ha/cluster/slaves/" + cluster_id + "/" + vip_id;
-	}
-	$.ajax({
-		url: url,
-		success: function (data) {
-			if (data.indexOf('error:') != '-1') {
-				toastr.error(data);
-			} else {
-				$('#vip_servers').html(data);
-			}
-		}
-	});
-	$.getScript(ha);
-	let dialog_div = $("#add-vip").dialog({
-		autoOpen: false,
-		classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
-		open: function () {
-			$('.ui-widget-overlay').last().addClass('ha-cluster-overlay');
-			$(this).find('select').selectmenu('option', 'appendTo', $(this).dialog('widget'));
-		},
-		resizable: false,
-		height: "auto",
-		width: 630,
-		modal: true,
-		title: tabel_title + ' ' + cluster_name,
-		show: {
-			effect: "fade",
-			duration: 200
-		},
-		hide: {
-			effect: "fade",
-			duration: 200
-		},
-		close: function () {
-			clearClusterDialog($(this));
-		},
-		buttons: buttons
-	});
-	dialog_div.dialog('open');
-}
-function saveVip(jsonData, cluster_id, dialog_id, edited, vip_id='', deleted=false) {
-	if (!deleted) {
-		const vrid = readHaVrid('#vrrp-ip-add-vrid');
-		if (vrid === undefined) return false;
-		jsonData.vrid = vrid;
-	}
-	let req_type = 'POST'
-	let return_master = 0
-	let virt_server = 0
-	let use_src = 0
-	if ($('#vrrp-ip-add-return_master').is(':checked')) {
-		return_master = '1';
-	}
-	if ($('#vrrp-ip-add-virt_server').is(':checked')) {
-		virt_server = true;
-	}
-	if ($('#vrrp-ip-add-use_src').is(':checked')) {
-		use_src = '1';
-	}
-	jsonData['vip'] = $('#vrrp-ip-add').val();
-	jsonData['return_master'] = return_master;
-	jsonData['virt_server'] = virt_server;
-	jsonData['use_src'] = use_src;
-	let url = api_prefix + "/ha/cluster/" + cluster_id + "/vip";
-	if (edited) {
-		req_type = 'PUT';
-		url = api_prefix + "/ha/cluster/" + cluster_id + "/vip/" + vip_id;
-	}
-	if (deleted) {
-		req_type = 'DELETE';
-		url = api_prefix + "/ha/cluster/" + cluster_id + "/vip/" + vip_id;
-	}
-	$.ajax({
-		url: url,
-		data: JSON.stringify(jsonData),
-		contentType: "application/json; charset=utf-8",
-		type: req_type,
-		statusCode: {
-			204: function (xhr) {
-				RoxywiHAClusters.refresh();
-				dialog_id.dialog('destroy');
-				clearClusterDialog();
-			},
-			404: function (xhr) {
-				RoxywiHAClusters.refresh();
-				dialog_id.dialog('destroy');
-				clearClusterDialog();
-			}
-		},
-		success: function (data) {
-			if (data) {
-				if (data.status === "failed") {
-					toastr.error(data);
-				} else {
-					RoxywiHAClusters.refresh();
-					dialog_id.dialog('destroy');
-					clearClusterDialog();
-				}
-			}
-		}
-	});
-}
-function get_interface(input_id, server_ip) {
-	input_id.autocomplete({
-		source: function (request, response) {
-			$.ajax({
-				url: "/server/show/if/" + server_ip,
-				success: function (data) {
-					data = data.replace(/\s+/g, ' ');
-					if (data.indexOf('error:') != '-1' || data.indexOf('Failed') != '-1') {
-						toastr.error(data);
-					} else {
-						response(data.split(" "));
-					}
-				}
-			});
-		},
-		autoFocus: true,
-		minLength: -1
-	});
-}
-function get_keepalived_ver(div_id, server_ip) {
-	$.ajax({
-		url: api_prefix + "/service/keepalived/" + server_ip + "/status",
-		contentType: "application/json; charset=utf-8",
-		statusCode: {
-			404: function (xhr) {
-				div_id.text('Keepalived has not installed');
-			}
-		},
-		success: function (data) {
-			if (!data.Version) {
-				div_id.text('Keepalived has not installed');
-			} else {
-				div_id.text(data.Version);
-				div_id.css('font-weight', 'bold');
-			}
-		}
-	});
-}
-function addCheckToStatus(server_id, server_ip) {
-	let hostname = $('#add_check-' + server_id).attr('data-name');
-	let service_word = translate_div.attr('data-service');
-	let start_enter = translate_div.attr('data-start_enter');
-	let length_tr = $('#all-checks').length;
-	let tr_class = 'odd';
-	if (length_tr % 2 != 0) {
-		tr_class = 'even';
-	}
-	const row = elem('div', {class: tr_class, id: 'remove_check-' + server_id, 'data-name': hostname}, [
-		elem('div', {class: 'check-name'}, [
-			elem('div', {style: 'display: inline-block; width: 150px;'}, hostname),
-			elem('span', {class: 'slave_int', id: 'slave_int_div-' + server_id, 'data-ip': server_ip}, [
-				elem('input', {id: 'slave_int-' + server_id, title: start_enter, placeholder: 'eth0', size: 7, class: 'form-control'})
-			])
-		]),
-		elem('div', {class: 'add_user_group check-button', title: delete_word + ' ' + service_word,
-			onclick: () => removeCheckFromStatus(server_id, server_ip)}, '-')
-	]);
-	$('#add_check-' + server_id).remove();
-	$("#enabled-check").append(row);
-	$.getScript(ha);
-}
-function removeCheckFromStatus(server_id, server_ip) {
-	let hostname = $('#remove_check-' + server_id).attr('data-name');
-	let add_word = translate_div.attr('data-add');
-	let service_word = translate_div.attr('data-service');
-	let length_tr = $('#all_services tbody tr').length;
-	let tr_class = 'odd';
-	if (length_tr % 2 != 0) {
-		tr_class = 'even';
-	}
-	const row = elem('div', {class: tr_class + ' all-checks', id: 'add_check-' + server_id, 'data-name': hostname}, [
-		elem('div', {class: 'check-name'}, hostname),
-		elem('div', {class: 'add_user_group check-button', title: add_word + ' ' + service_word,
-			onclick: () => addCheckToStatus(server_id, server_ip)}, '+')
-	]);
-	$('#remove_check-' + server_id).remove();
-	$("#all-checks").append(row);
-}
-function createJsonCluster(div_id) {
-	let jsonData = {};
-	jsonData = {'servers': []};
-	jsonData['servers'].push({
-		'id': $('#ha-cluster-master option:selected').attr('data-id'),
-		'eth': $('#ha-cluster-master-interface').val(),
-		'master': 1
-	});
-	$(div_id).each(function () {
-		let this_id = $(this).attr('id').split('-')[1];
-		let eth = $('#slave_int-' + this_id).val();
-		jsonData['servers'].push({'id': this_id, 'eth': eth, 'master': 0});
-	});
-	return jsonData;
-}
-function createJsonVip(div_id) {
-	let jsonData = {};
-	jsonData = {'servers': []};
-	$(div_id).each(function () {
-		let this_id = $(this).attr('id').split('-')[1];
-		let eth1 = $('#slave_int-' + this_id).val();
-		let eth = $('#master_int-' + this_id).val();
-		if (eth) {
-			jsonData['servers'].push({'id': this_id, 'eth': eth, 'master': 1});
-		} else {
-			jsonData['servers'].push({'id': this_id,'eth': eth1, 'master': 0});
-		}
-	});
+async function openVipEditor(clusterId, clusterName, vipId, address) {
+    const dialog = $('#add-vip');
+    const suffix = vipId ? '/' + vipId : '';
+    const url = api_prefix + '/ha/cluster/' + clusterId + '/vip' + suffix;
+    const servers = $('#vip_servers').empty();
+    const error = $('#vip-error').text('');
+    const ip = $('#vrrp-ip-add').val(address || '');
+    const vrid = $('#vrrp-ip-add-vrid').val('');
+    const settings = {return_master: false, virt_server: true, use_src: true};
+    let closed = false, pending = false, ready = false;
+    function setOptions(values) {
+        for (const key of Object.keys(settings)) {
+            $('#vrrp-ip-add-' + key).prop('checked', Boolean(values[key]));
+        }
+    }
+    function updateControls() {
+        dialog.attr('aria-busy', pending || (!ready && !error.text()));
+        dialog.find('input').prop('disabled', pending || !ready);
+        dialog.dialog('widget').find('.ui-dialog-buttonpane .rw-button-primary, .ui-dialog-buttonpane .rw-button-danger')
+            .button('option', 'disabled', pending || !ready);
+    }
+    function submit(method, payload) {
+        if (!ready || pending || closed) return;
+        pending = true;
+        updateControls();
+        $.ajax({
+            url, method, contentType: 'application/json',
+            data: payload && JSON.stringify(payload),
+            complete() {
+                pending = false;
+                updateControls();
+            },
+            success(data) {
+                if (data?.status === 'failed') {
+                    RoxywiUI.toastError(data.error);
+                    return;
+                }
+                pending = false;
+                dialog.dialog('close');
+                RoxywiHAClusters.refresh('cluster-' + clusterId);
+            },
+            statusCode: {404() {
+                error.text(dialog.attr('data-error'));
+                ready = false;
+                RoxywiHAClusters.refresh();
+            }}
+        });
+    }
+    function save() {
+        if (!ValidateIPaddress(ip.val())) {
+            toastr.error($('#create-ha-cluster-step-1').attr('data-vip-error'));
+            ip.trigger('focus');
+            return;
+        }
+        const value = readHaVrid('#vrrp-ip-add-vrid');
+        if (value === undefined) return;
+        const payload = {vip: ip.val(), vrid: value, servers: []};
+        servers.find('[data-server]').each(function () {
+            payload.servers.push({id: this.dataset.server, eth: this.querySelector('input').value,
+                master: this.classList.contains('master_int') ? 1 : 0});
+        });
+        if (!validateSlaves(payload)) return;
+        for (const key of Object.keys(settings)) {
+            payload[key] = $('#vrrp-ip-add-' + key).prop('checked');
+        }
+        submit(vipId ? 'PUT' : 'POST', payload);
+    }
+    const buttons = [{text: translate_div.attr('data-save'), class: 'rw-button rw-button-primary', click: save}];
+    if (vipId && address.split('/')[0] !== $('#cluster-' + clusterId).attr('data-ha-vip')) {
+        buttons.push({text: delete_word, class: 'rw-button rw-button-danger', async click() {
+            if (await RoxywiUI.confirm({title: delete_word + ' VIP ' + address + '?', confirmText: delete_word})) {
+                submit('DELETE');
+            }
+        }});
+    }
+    buttons.push({text: cancel_word, class: 'rw-button rw-button-secondary', click() { dialog.dialog('close'); }});
+    setOptions(settings);
+    dialog.dialog({
+        classes: {'ui-dialog': 'admin-editor-dialog ha-cluster-dialog ha-setup-dialog'},
+        open: openHaWizard, modal: true, resizable: false, draggable: false, width: 680,
+        title: dialog.attr(vipId ? 'data-edit' : 'data-create') + ' · ' + clusterName,
+        beforeClose() { return !pending; },
+        close() { closed = true; servers.empty(); },
+        buttons
+    }).dialog('open');
+    updateControls();
 
-	return jsonData;
+    // Closing a slow editor must not overwrite the next VIP's settings.
+    try {
+        const [html, vip] = await Promise.all([
+            $.get('/ha/cluster/slaves/' + clusterId + suffix),
+            vipId ? $.getJSON(url) : null
+        ]);
+        if (closed) return;
+        servers.html(html);
+        if (!servers.find('[data-server]').length) {
+            error.text(dialog.attr('data-error'));
+            updateControls();
+            return;
+        }
+        if (vip) {
+            ip.val(vip.vip);
+            vrid.val(vip.vrid ?? '');
+            setOptions(vip);
+        }
+        ready = true;
+        updateControls();
+    } catch (request) {
+        if (!closed) {
+            error.text(request.responseJSON?.error || dialog.attr('data-error'));
+            updateControls();
+        }
+    }
 }
-function validateSlaves(jsonData) {
-	if (Object.keys(jsonData['servers']).length === 1) {
-		toastr.error('error: There is must be at least one slave server');
-		return false;
-	}
-	for (const [key, value] of Object.entries(jsonData['servers'])) {
-		for (const [key1, value1] of Object.entries(value)) {
-			if (value1.length === 0) {
-				toastr.error('error: Enter interface for slave server');
-				return false;
-			}
-		}
-	}
-	return true;
+
+function get_interface(input) {
+    input.autocomplete({
+        appendTo: input.closest('.ui-dialog'),
+        source(request, response) {
+            const server = input.is('#ha-cluster-master-interface')
+                ? $('#ha-cluster-master').val() : input.parent().attr('data-ip');
+            if (!server) return response([]);
+            $.get('/server/show/if/' + encodeURIComponent(server)).done(function (data) {
+                if (data.includes('error:') || data.includes('Failed')) {
+                    toastr.error(data);
+                    response([]);
+                } else {
+                    response($.ui.autocomplete.filter(data.trim().split(/\s+/), request.term));
+                }
+            }).fail(() => response([]));
+        },
+        minLength: 1
+    });
 }
-function clearClusterDialog(edited=0) {
-	$('#ha-cluster-name').val('');
-	$('#ha-cluster-desc').val('');
-	$('#ha-cluster-master-interface').val('');
-	$('#vrrp-ip').val('');
-	$('#ha-cluster-vrid, #vrrp-ip-add-vrid').val('');
-	$('#vrrp-ip').prop("readonly", false);
-	$('#vrrp-ip-add').val('');
-	$('#vrrp-ip-edit').val('');
-	$('#cur_master_ver').text('');
-	$('#virt_server').prop('checked', true);
-	$('#return_master').prop('checked', true);
-	$('#use_src').prop('checked', false);
-	$('#hap').prop('checked', false);
-	$('#haproxy_cluster_engine').val('native').selectmenu('refresh');
-	$('#nginx').prop('checked', false);
-    $('#apache_cluster_engine').val('native').selectmenu('refresh');
-	$('#nginx_cluster_engine').val('native').selectmenu('refresh');
-	$("input[type=checkbox]").checkboxradio("refresh");
-	$('#ha-cluster-master option:selected').remove();
-	$("#ha-cluster-master option").each(function (index) {
-		$(this).remove();
-		$(this).prop('disabled', false);
-	});
-	$('#ha-cluster-master option').attr('selected', false);
-	$('#ha-cluster-master option:first').attr('selected', 'selected');
-	$('#ha-cluster-master').selectmenu("refresh");
+
+function get_keepalived_ver(status, server) {
+    const dialog = $('#create-ha-cluster-step-1');
+    const missing = dialog.attr('data-missing');
+    status.text('');
+    if (!server) return;
+    $.ajax({
+        url: api_prefix + '/service/keepalived/' + encodeURIComponent(server) + '/status',
+        success(data) {
+            if ($('#ha-cluster-master').val() === server) {
+                status.text(data.Version ? 'Keepalived ' + data.Version : missing);
+            }
+        },
+        error(response) {
+            if ($('#ha-cluster-master').val() === server) {
+                status.text(response.status === 404 ? missing : dialog.attr('data-error'));
+            }
+        }
+    });
+}
+
+function addCheckToStatus(server_id, server_ip) {
+    const available = $('#add_check-' + server_id);
+    const hostname = available.attr('data-name');
+    const label = $('#create-ha-cluster-step-1').attr('data-interface');
+    const row = elem('div', {class: 'ha-member', id: 'remove_check-' + server_id, 'data-name': hostname}, [
+        elem('div', {class: 'check-name'}, [
+            elem('div', null, hostname),
+            elem('span', {class: 'slave_int', id: 'slave_int_div-' + server_id, 'data-ip': server_ip}, [
+                elem('input', {id: 'slave_int-' + server_id, placeholder: 'eth0', autocomplete: 'off',
+                    required: 'required', 'aria-label': label + ' ' + hostname})
+            ])
+        ]),
+        elem('button', {type: 'button', class: 'rw-icon-button check-button', 'aria-label': delete_word + ' ' + hostname,
+            onclick: () => removeCheckFromStatus(server_id, server_ip)}, '−')
+    ]);
+    available.remove();
+    $('#enabled-check').append(row);
+    updateHaMembers();
+    $('#slave_int-' + server_id).trigger('focus');
+}
+
+function removeCheckFromStatus(server_id, server_ip) {
+    const selected = $('#remove_check-' + server_id);
+    const hostname = selected.attr('data-name');
+    const row = elem('div', {class: 'ha-member', id: 'add_check-' + server_id, 'data-name': hostname}, [
+        elem('div', {class: 'check-name'}, hostname),
+        elem('button', {type: 'button', class: 'rw-icon-button check-button',
+            'aria-label': translate_div.attr('data-add') + ' ' + hostname,
+            onclick: () => addCheckToStatus(server_id, server_ip)}, '+')
+    ]);
+    selected.remove();
+    $('#all-checks').append(row);
+    updateHaMembers();
+}
+
+function createJsonCluster() {
+    const servers = [{
+        id: $('#ha-cluster-master option:selected').attr('data-id'),
+        eth: $('#ha-cluster-master-interface').val(),
+        master: 1
+    }];
+    $('#enabled-check .slave_int input').each(function () {
+        servers.push({id: this.id.split('-')[1], eth: this.value, master: 0});
+    });
+    return {servers};
+}
+function validateSlaves(cluster) {
+    const dialog = $('#create-ha-cluster-step-1');
+    if (cluster.servers.length < 2) {
+        toastr.error(dialog.attr('data-backup-error'));
+        return false;
+    }
+    if (cluster.servers.some(server => !server.eth?.trim())) {
+        toastr.error(dialog.attr('data-interface-error'));
+        $('#enabled-check input:invalid, #vip_servers input:invalid').first().trigger('focus');
+        return false;
+    }
+    return true;
+}
+
+function clearClusterDialog() {
+    $('#ha-cluster-name, #ha-cluster-desc, #ha-cluster-master-interface, #vrrp-ip, #ha-cluster-vrid').val('');
+    $('#cur_master_ver, #ha-members').empty();
+    $('#virt_server, #return_master').prop('checked', true);
+    $('#syn_flood, #use_src, #hap, #nginx, #apache').prop('checked', false).trigger('change');
+    $('.ha-service select').val('native').selectmenu('refresh');
+    $('#ha-cluster-master option[data-id]').remove();
+    $('#ha-cluster-master').val('').selectmenu('enable').selectmenu('refresh');
 }

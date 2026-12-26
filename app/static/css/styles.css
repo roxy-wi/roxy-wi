@@ -431,9 +431,6 @@ pre {
 .checkbox-head {
 	padding: 0 0 0 10px;
 }
-.syn-flood-protection-field {
-	padding-left: 45px;
-}
 .overviewTr {
 	margin: 0;
 	background-color: #f6f8fa;
@@ -1381,13 +1378,6 @@ label {
 	margin-left: 99%;
 	color: var(--green-color);
 	cursor: pointer;
-}
-.geoip_country_code {
-	padding: 10px;
-	float: left;
-	font-weight: bold;
-	width: 110px;
-	height: 60px;
 }
 .help_cursor {
 	cursor: help;

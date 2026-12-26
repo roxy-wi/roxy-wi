@@ -546,6 +546,34 @@ function findGetParameter(parameterName) {
     }
     return result;
 }
+
+function initAdminEditorSelects(editor, appendTo = document.body) {
+    editor.find('select').selectmenu({
+        appendTo,
+        classes: {'ui-selectmenu-menu': 'admin-select-options'},
+        open() {
+            // jQuery UI sizes the menu to the longest option and opens it below the field.
+            const button = $(this).selectmenu('widget');
+            const menu = $(this).selectmenu('menuWidget');
+            menu.outerWidth(button.outerWidth());
+            menu.parent().position({of: button, my: 'left top', at: 'left bottom+4', collision: 'flipfit'});
+            // Focusing a field can queue a scroll event before the menu opens.
+            const panel = button.closest('.ui-dialog-content');
+            const top = panel.scrollTop();
+            panel.off('scroll.adminSelects').on('scroll.adminSelects', () => {
+                if (panel.scrollTop() !== top) $(this).selectmenu('close');
+            });
+        },
+        close(event) {
+            $(this).closest('.ui-dialog-content').off('scroll.adminSelects');
+            if (event.originalEvent?.key === 'Escape') event.originalEvent.stopPropagation();
+        }
+    });
+    editor.off('.adminSelects').on('dialogdragstart.adminSelects dialogbeforeclose.adminSelects', () => {
+        editor.find('select').selectmenu('close');
+    });
+}
+
 $( function() {
 	checkTheme();
 	$('a').click(function(e) {
@@ -582,7 +610,7 @@ $( function() {
 		$("#show").css("cursor", "not-allowed");
 	}
 	$( "#tabs" ).tabs();
-	$( "select" ).not('#user-settings-form select, #log-viewer-form select, .haproxy-stats select').selectmenu();
+	$( "select" ).not('#user-settings-form select, #log-viewer-form select, .haproxy-stats select, .installer select').selectmenu();
 
     $( "[title]" ).tooltip({
 		"content": function(){
@@ -590,8 +618,8 @@ $( function() {
 		},
 		show: {"delay": 1000}
 	});
-	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button, .settings-toggle').button();
-	$( "input[type=checkbox]" ).not('#user-settings-form input, #personal-token-form input, #log-viewer-form input, .config-viewer input, #haproxy-stats input').checkboxradio();
+	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button, .settings-toggle, .installer button').button();
+	$( "input[type=checkbox]" ).not('#user-settings-form input, #personal-token-form input, #log-viewer-form input, .config-viewer input, #haproxy-stats input, .installer input, .admin-check input').checkboxradio();
 	$( ".controlgroup" ).controlgroup();
 	initializeAppNavigation();
 

@@ -5,8 +5,9 @@ jQuery(() => {
     if (!root) return;
     const operator = root.dataset.operator === 'true';
     const view = root.dataset.view || 'overview';
-    const requestedCluster = new URLSearchParams(window.location.search).get('cluster');
     const byId = id => document.getElementById(`pcmk-${id}`);
+    const labels = view === 'setup' ? null : JSON.parse(byId('labels').textContent);
+    const requestedCluster = new URLSearchParams(window.location.search).get('cluster');
     let clusters = [], servers = [], selected = null, digest = null, changeId = null, changeKind = 'cib', polling = false, discovery = null;
     let refreshing = false, clusterRequest = 0, serversLoaded = false, setupWorking = false;
     let setupInitialized = false, setupModeName = '', setupContext = null;
@@ -105,6 +106,11 @@ jQuery(() => {
         const current = new URL(window.location.href);
         current.searchParams.set('cluster', selected.id);
         window.history.replaceState(null, '', current.pathname + current.search + current.hash);
+        root.querySelectorAll('[data-ha-panel]').forEach(link => {
+            const url = new URL(link.href);
+            url.searchParams.set('cluster', selected.id);
+            link.href = url.pathname + url.search;
+        });
         document.querySelectorAll('#app-navigation a[href]').forEach(link => {
             const url = new URL(link.href, window.location.origin);
             if (url.pathname === '/pacemaker' || url.pathname.startsWith('/pacemaker/')) {
@@ -117,11 +123,9 @@ jQuery(() => {
         const twoNodes = selected.members.length === 2;
         byId('quorum-note').hidden = !twoNodes && !(witness.configured && witness.votes === 0);
         note.className = witness.configured && witness.votes > 0 ? 'alert alert-info' : 'alert alert-warning';
-        note.textContent = witness.configured && witness.votes > 0
-            ? 'Two-node cluster: an external quorum witness vote is available. Keep fencing enabled and the witness independent of both nodes.'
-            : witness.configured ? 'The quorum witness is configured but its vote is unavailable. Check qnetd connectivity and TLS certificates. Keep fencing enabled.'
-            : witness.configured === false ? 'Two-node cluster without an external quorum witness: configure an independent qnetd witness, optionally on the Roxy-WI host. Corosync two-node mode is not an independent arbitrator. Fencing remains necessary.'
-            : 'Two-node cluster: the external quorum witness could not be verified. Check quorum diagnostics and configure an independent witness. Fencing remains necessary.';
+        note.textContent = witness.configured && witness.votes > 0 ? labels.with_witness
+            : witness.configured ? labels.lost_witness
+            : witness.configured === false ? labels.no_witness : labels.unknown_witness;
     }
     function registrationWarning() {
         if (!byId('registration-quorum')) return;
@@ -162,7 +166,19 @@ jQuery(() => {
         const request = ++clusterRequest;
         setDisabled('cluster', true);
         setDisabled('refresh', true);
-        message('Loading clusters…');
+        if (selected && selectId && String(selected.id) !== String(selectId)) {
+            // A failed read of the new cluster must never leave the old actions usable.
+            selected = null;
+            byId('dashboard').hidden = true;
+            byId('updated').textContent = '—';
+            byId('nodes').replaceChildren();
+            byId('resources').replaceChildren();
+            byId('no-resources').hidden = true;
+            byId('quorum-note').hidden = true;
+            byId('quorum').className = 'rw-status-badge rw-status-stale';
+            for (const id of ['quorum', 'dc', 'source', 'failures']) byId(id).textContent = '—';
+        }
+        message(labels.loading);
         try {
             if (operator && !serversLoaded) {
                 const result = await api('/servers');
@@ -174,7 +190,7 @@ jQuery(() => {
             if (request !== clusterRequest) return;
             clusters = result.data;
             byId('cluster').replaceChildren();
-            if (!clusters.length) option(byId('cluster'), '', 'No clusters registered');
+            if (!clusters.length) option(byId('cluster'), '', labels.first);
             clusters.forEach(cluster => option(byId('cluster'), cluster.id, cluster.name));
             if (selectId || requestedCluster) byId('cluster').value = selectId || requestedCluster;
             refreshSelect(byId('cluster'));
@@ -182,7 +198,7 @@ jQuery(() => {
             if (operator) {
                 byId('installation-task').replaceChildren();
                 byId('installation-output').textContent = '';
-                byId('installation-status').textContent = 'No installations yet';
+                byId('installation-status').textContent = byId('installation-status').dataset.empty;
             }
             resetDraft(); guidedWizard?.reset();
             byId('dashboard').hidden = !selected;
@@ -236,38 +252,44 @@ jQuery(() => {
         setDisabled('refresh', true);
         setDisabled('cluster', true);
         byId('dashboard').setAttribute('aria-busy', 'true');
-        if (!polling) message('Refreshing cluster status…');
+        if (!polling) message(labels.refreshing);
         try {
             await history();
             const clusterId = selected.id;
             const data = (await api(path('/status'))).data;
             if (selected.id !== clusterId) return;
             quorumNotice(data);
-            byId('quorum').textContent = data.quorate ? 'Quorum available' : 'NO QUORUM';
+            byId('quorum').textContent = data.quorate ? labels.quorate : labels.no_quorum;
             byId('quorum').className = `rw-status-badge rw-status-${data.quorate ? 'running' : 'stopped'}`;
-            byId('dc').textContent = `Coordinator: ${data.dc || 'unavailable'} · Failed actions: ${data.failures} · Read from: ${data.source}`;
+            byId('dc').textContent = data.dc || '—';
+            byId('failures').textContent = data.failures ?? '—';
+            byId('source').textContent = data.source || '—';
+            byId('no-resources').hidden = data.resources.length > 0;
             byId('nodes').replaceChildren();
             data.nodes.forEach(node => {
                 const row = rowIn('nodes');
+                row.className += ' admin-row';
                 cell(row, node.name);
                 ['online', 'standby', 'maintenance', 'unclean'].forEach(key => {
                     const active = isTrue(node[key]);
                     const healthy = key === 'online' ? active : !active;
-                    badge(cell(row, ''), active ? 'Yes' : 'No', healthy ? 'running' : (key === 'unclean' || key === 'online' ? 'stopped' : 'unavailable'));
+                    badge(cell(row, ''), active ? labels.yes : labels.no, healthy ? 'running' : (key === 'unclean' || key === 'online' ? 'stopped' : 'unavailable'));
                 });
-                const actions = cell(row, '');
                 if (operator) {
+                    const actions = cell(row, '');
                     actionMenu(actions, node.name, [['Standby', () => operate('standby', node.name), 'pause'], ['Online', () => operate('online', node.name), 'play']]);
                 }
             });
             byId('resources').replaceChildren();
             data.resources.forEach(resource => {
                 const row = rowIn('resources');
+                row.className += ' admin-row';
                 [resource.id, resource.resource_agent, resource.role, resource.nodes.join(', ')].forEach(value => cell(row, value));
                 const failed = isTrue(resource.failed), blocked = isTrue(resource.blocked);
-                badge(cell(row, ''), failed && blocked ? 'Failed / blocked' : failed ? 'Failed' : blocked ? 'Blocked' : 'Healthy', failed || blocked ? 'stopped' : 'running');
-                const actions = cell(row, '');
+                badge(cell(row, ''), failed && blocked ? labels.failed + ' / ' + labels.blocked
+                    : failed ? labels.failed : blocked ? labels.blocked : labels.healthy, failed || blocked ? 'stopped' : 'running');
                 if (operator) {
+                    const actions = cell(row, '');
                     const icons = {enable: 'play', disable: 'stop', restart: 'redo', cleanup: 'broom', clear: 'eraser'};
                     const items = Object.entries(icons).map(([action, icon]) => [action.charAt(0).toUpperCase() + action.slice(1), () => operate(action, resource.target_id || resource.id), icon, action === 'disable']);
                     selected.members.filter(member => !resource.nodes.includes(member.name)).forEach(member => items.push([`Move to ${member.name}`, () => operate('move', resource.target_id || resource.id, member.name), 'arrow-right']));
@@ -393,12 +415,13 @@ jQuery(() => {
         setDisabled('apply', change.status !== 'validated');
         byId('simulation').textContent = change.result ? JSON.parse(change.result).simulation : '';
     }
+    const setupLabels = view === 'setup' ? JSON.parse(byId('setup-labels').textContent) : null;
     let memberSequence = 0;
     function addMember(member = null, target = 'members', fixed = false) {
         memberSequence++;
         const row = rowIn(target);
         const server = document.createElement('select'); server.required = true; server.setAttribute('aria-label', `Server for member ${memberSequence}`);
-        option(server, '', member ? 'Select the matching Roxy-WI server' : 'Select a server');
+        option(server, '', member ? 'Select the matching Roxy-WI server' : (setupLabels ? byId('members').dataset.select : 'Select a server'));
         servers.forEach(item => option(server, item.id, `${item.name} (${item.ip})`));
         server.value = member?.server_id || '';
         row.insertCell().append(server);
@@ -417,12 +440,12 @@ jQuery(() => {
             address.parentElement.insertBefore(choice, address);
             const note = document.createElement('p'); note.className = 'rw-form-help'; row.cells[0].append(note);
             function addressChoices(values = []) {
-                choice.replaceChildren(new Option('Select a host address', ''));
+                choice.replaceChildren(new Option(setupLabels?.address_choice || 'Select a host address', ''));
                 values.forEach(item => option(choice, item.address, `${item.interface}: ${item.address}/${item.prefix}`));
-                option(choice, '__custom__', 'Custom IP address or DNS name');
-                address.value = ''; address.hidden = true; address.required = false; refreshSelect(choice);
+                option(choice, '__custom__', setupLabels?.custom || 'Custom IP address or DNS name');
+                address.value = ''; address.hidden = true; address.required = false;
+                if (jQuery(choice).selectmenu('instance')) refreshSelect(choice);
             }
-            jQuery(choice).selectmenu({appendTo: view === 'setup' ? root.closest('.ui-dialog') : null});
             addressChoices(); row.dataset.factsReady = 'false';
             jQuery(choice).on('selectmenuchange change', () => {
                 const custom = choice.value === '__custom__';
@@ -433,7 +456,7 @@ jQuery(() => {
                 const serverId = server.value;
                 row.dataset.factsReady = 'false'; row.querySelector('[data-field=name]').value = ''; addressChoices();
                 if (!serverId) { note.textContent = ''; return; }
-                note.textContent = 'Reading hostname and network addresses…';
+                note.textContent = setupLabels?.reading || 'Reading hostname and network addresses…';
                 try {
                     const facts = (await api(`/servers/${serverId}/facts`)).data;
                     if (!row.isConnected || server.value !== serverId) return;
@@ -443,24 +466,50 @@ jQuery(() => {
                         note.textContent = `Existing services: ${facts.active_cluster_services.join(', ') || 'Docker witness data'}. Choose an empty host or use adoption.`;
                         return;
                     }
-                    row.dataset.factsReady = 'true'; note.textContent = `Hostname read from host. Select the intended cluster network${facts.fqdn !== facts.hostname ? `; FQDN: ${facts.fqdn}` : ''}.`;
+                    row.dataset.factsReady = 'true';
+                    note.textContent = setupLabels?.choose_network || 'Hostname read from host. Select the intended cluster network.';
+                    if (facts.fqdn && facts.fqdn !== facts.hostname) note.textContent += ' FQDN: ' + facts.fqdn;
                 } catch (error) { note.textContent = 'Cannot read this host. Check SSH access, then select it again.'; throw error; }
             }));
         }
         const actions = row.insertCell();
-        if (!member || fixed) actions.append(button('Remove', () => { row.querySelectorAll('select').forEach(select => jQuery(select).selectmenu('destroy')); row.remove(); registrationWarning(); }));
-        jQuery(server).selectmenu({appendTo: view === 'setup' ? root.closest('.ui-dialog') : null});
+        if (!member || fixed) {
+            actions.append(button(setupLabels ? byId('members').dataset.remove : 'Remove', () => {
+                row.querySelectorAll('select').forEach(select => jQuery(select).selectmenu('destroy'));
+                row.remove();
+                registrationWarning();
+            }));
+        }
+        if (setupLabels) {
+            row.className = 'admin-fields';
+            const captions = [byId('members').dataset.server, setupLabels.node, setupLabels.address, setupLabels.node_id];
+            captions.forEach((text, index) => {
+                const cell = row.cells[index];
+                const field = cell.querySelector('select, input');
+                const label = document.createElement('label');
+                field.id = field.id || 'pcmk-member-' + memberSequence + '-' + index;
+                label.htmlFor = field.id;
+                label.textContent = text;
+                cell.prepend(label);
+            });
+            initAdminEditorSelects(jQuery(row), root.closest('.ui-dialog'));
+        } else {
+            jQuery(row).find('select').selectmenu();
+        }
         if (fixed) { jQuery(server).selectmenu('option','disabled',true); row.dataset.factsReady='true'; }
         registrationWarning();
     }
     const agentUI = operator && view !== 'setup' ? RoxywiPacemakerDiscovery({byId, api, guard, selected: () => selected, waitTask, refreshSelect, setDisabled, message}) : null;
-    if (view !== 'setup') jQuery(byId('cluster')).on('selectmenuchange change', guard(() => loadClusters(byId('cluster').value)));
+    if (view !== 'setup') {
+        initAdminEditorSelects(jQuery('.pcmk-cluster-field'));
+        jQuery(byId('cluster')).on('selectmenuchange change', guard(() => loadClusters(byId('cluster').value)));
+    }
     if (operator) {
         jQuery(byId('installation-task')).on('selectmenuchange change', guard(showInstallation));
         byId('installation-refresh').addEventListener('click', guard(showInstallation));
     }
     if (view !== 'setup') {
-        byId('refresh').addEventListener('click', guard(() => selected ? refresh() : loadClusters()));
+        byId('refresh').addEventListener('click', guard(() => selected ? refresh() : loadClusters(byId('cluster').value)));
         window.addEventListener('hashchange', navigateSection);
     }
     if (operator && view === 'setup') {
@@ -679,8 +728,8 @@ jQuery(() => {
             byId('name').readOnly = adopting;
             setDisabled('add-member', adopting);
             setDisabled('registration-save', false);
-            byId('registration-title').textContent = adopting ? 'Review discovered cluster and map its nodes' : 'Register a new cluster';
-            jQuery(byId('registration-save')).button('option', 'label', adopting ? 'Adopt verified cluster' : 'Save registration');
+            byId('registration-title').textContent = adopting ? 'Review discovered cluster and map its nodes' : setupLabels.register;
+            jQuery(byId('registration-save')).button('option', 'label', adopting ? 'Adopt verified cluster' : setupLabels.register_save);
             byId('registration').hidden = false;
             setDisabled('bootstrap', true);
         }
@@ -741,7 +790,7 @@ jQuery(() => {
                 byId('registration').hidden = true; byId('discovery').hidden = true;
                 const adopted = !!discovery; discovery = null; await loadSetup(result.data.id);
                 byId('bootstrap-panel').hidden = adopted;
-                message(adopted ? 'Existing cluster adopted without changing its configuration or services.' : 'Registration saved. Review installation options below and install the registered cluster.');
+                message(adopted ? 'Existing cluster adopted without changing its configuration or services.' : setupLabels.registered);
                 window.RoxywiHAClusters.refresh();
                 byId('installation-panel').hidden = adopted;
                 if (adopted) dialog.dialog('close');
@@ -778,8 +827,6 @@ jQuery(() => {
                 if (selected) {
                     byId('bootstrap-syn').checked = !!selected.corosync_settings.syn_flood;
                     byId('bootstrap-fence-pve').checked = !!selected.corosync_settings.fence_pve;
-                    jQuery(byId('bootstrap-syn')).checkboxradio('refresh');
-                    jQuery(byId('bootstrap-fence-pve')).checkboxradio('refresh');
                     const data = await api(path('/history'));
                     await installationHistory(data);
                     const active = data.installations.find(task => task.id === data.task?.id && ['created', 'queued', 'running'].includes(task.status));
@@ -788,7 +835,7 @@ jQuery(() => {
                 } else {
                     byId('installation-task').replaceChildren(); refreshSelect(byId('installation-task'));
                     byId('installation-output').textContent = '';
-                    byId('installation-status').textContent = 'No installations yet';
+                    byId('installation-status').textContent = byId('installation-status').dataset.empty;
                 }
                 setupInitialized = true; message('');
             } catch (error) { byId('setup-retry').hidden = false; throw error; }
@@ -798,7 +845,7 @@ jQuery(() => {
                 position: {my: 'center', at: 'center', of: window}});
         }
         const dialog = jQuery('#ha-corosync-dialog').dialog({autoOpen: false, modal: true, resizable: false, draggable: false,
-            title: 'Corosync / Pacemaker', classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
+            title: 'Corosync / Pacemaker', classes: {'ui-dialog': 'admin-editor-dialog ha-cluster-dialog ha-setup-dialog'},
             open() { jQuery('.ui-widget-overlay').last().addClass('ha-cluster-overlay'); },
             close() {
                 const url = new URL(window.location.href);
@@ -806,7 +853,7 @@ jQuery(() => {
                 window.RoxywiHAClusters.refresh();
             }
         });
-        jQuery(root).find('select').selectmenu('option', 'appendTo', dialog.dialog('widget'));
+        initAdminEditorSelects(jQuery(root), dialog.dialog('widget'));
         async function openSetup(mode = '', clusterId = null) {
             resizeDialog(); dialog.dialog('open');
             // Closing and reopening must preserve forms and the operation being followed.

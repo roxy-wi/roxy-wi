@@ -3,43 +3,75 @@
 {% block h2 %}<span class="pcmk-page-title">Corosync / Pacemaker</span>{% endblock %}
 {% block content %}
 {% from 'include/input_macros.html' import input, checkbox, select %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/table-6.3.9.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/pacemaker.css', v='10.0-1') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pacemaker.css', v='10.2-2') }}">
 {% macro field(id, label, name='', value='', required='', type='text', placeholder='') -%}
 <div class="rw-form-field"><label for="{{ id }}">{{ label }}</label>{{ input(id, name=name, value=value, required=required, type=type, placeholder=placeholder) }}</div>
 {%- endmacro %}
+<script type="application/json" id="pcmk-labels">{{ dict(lang.ha_manage, yes=lang.words.yes|title, no=lang.words.no|title)|tojson }}</script>
 <main class="service-overview-page" id="pacemaker-app" data-view="{{ view }}" data-operator="{{ 'true' if g.user_params['role']|int <= 3 else 'false' }}">
-    <div class="rw-table-toolbar service-page-toolbar pcmk-toolbar" aria-label="Cluster selection">
-        <div class="rw-form-field pcmk-cluster-field"><label for="pcmk-cluster">Cluster</label><select id="pcmk-cluster" disabled><option value="">Loading clusters…</option></select></div>
-        <button type="button" id="pcmk-refresh" class="rw-button rw-button-secondary" disabled>{{ lang.words.refresh|default('Refresh')|title }}</button>
+    <div class="rw-table-toolbar service-page-toolbar pcmk-toolbar" aria-label="{{ lang.words.cluster|title }}">
+        <div class="admin-fields pcmk-cluster-field"><label for="pcmk-cluster">{{ lang.words.cluster|title }}</label><select id="pcmk-cluster" disabled><option value="">{{ lang.ha_manage.loading }}</option></select></div>
+        <button type="button" id="pcmk-refresh" class="rw-button rw-button-secondary" disabled>{{ lang.ha_manage.refresh }}</button>
         <span class="pcmk-updated">{{ lang.ux.status_updated }}: <time id="pcmk-updated">—</time></span>
     </div>
-    <div class="pcmk-feedback"><p id="pcmk-message" class="rw-form-help" role="status" aria-live="polite">Loading clusters…</p></div>
+    <div class="pcmk-feedback"><p id="pcmk-message" class="rw-form-help" role="status" aria-live="polite">{{ lang.ha_manage.loading }}</p></div>
     <section id="pcmk-empty" class="rw-empty-state" hidden>
-        <h3>No clusters registered</h3>
-        <p>Register a new cluster or connect an existing Corosync / Pacemaker cluster to see its nodes, resources and quorum.</p>
+        <h3>{{ lang.ha_manage.first }}</h3>
+        <p>{{ lang.ha_manage.register_help }}</p>
         {% if g.user_params['role']|int <= 3 %}
         <div class="rw-table-toolbar">
-            <a class="rw-button rw-button-primary" href="{{ url_for('ha.cluster_index', setup='new') }}">Set up a cluster</a>
-            <a class="rw-button rw-button-secondary" href="{{ url_for('ha.cluster_index', setup='adopt') }}">Connect an existing cluster</a>
+            <a class="rw-button rw-button-primary" href="{{ url_for('ha.cluster_index', setup='new') }}">{{ lang.ha_manage.setup }}</a>
+            <a class="rw-button rw-button-secondary" href="{{ url_for('ha.cluster_index', setup='adopt') }}">{{ lang.ha_manage.connect }}</a>
         </div>
         {% endif %}
     </section>
     <section id="pcmk-dashboard" hidden>
 <section data-pcmk-view="overview quorum" {% if view not in ['overview', 'quorum'] %}hidden{% endif %}>
-        <div class="rw-panel rw-table-toolbar pcmk-summary"><strong class="rw-status-badge" id="pcmk-quorum">—</strong><span id="pcmk-dc"></span></div>
+        <div class="rw-panel ha-summary">
+            <strong class="rw-status-badge" id="pcmk-quorum">—</strong>
+            <dl>
+                {% for key, id in [('coordinator', 'dc'), ('failures', 'failures'), ('source', 'source')] %}
+                <div><dt>{{ lang.ha_manage[key] }}</dt><dd id="pcmk-{{ id }}">—</dd></div>
+                {% endfor %}
+            </dl>
+        </div>
+        {% if view == 'overview' %}
+            {% with provider='pacemaker', cluster_id=none %}
+                {% include 'include/ha/cluster_actions.html' %}
+            {% endwith %}
+        {% endif %}
         <div id="pcmk-quorum-note" role="status" hidden><p id="pcmk-quorum-description" class="alert alert-warning"></p></div>
 
 </section>
 <section data-pcmk-view="overview" {% if view not in ['overview'] %}hidden{% endif %}>
-        <h3>Nodes</h3>
-        <div class="rw-table-shell rw-panel"><table id="pcmk-node-table" class="overview dataTable" data-ux-table><thead><tr class="overviewHead"><th>Name</th><th>Online</th><th>Standby</th><th>Maintenance</th><th>Unclean</th><th data-sortable="false">Actions</th></tr></thead><tbody id="pcmk-nodes"></tbody></table></div>
-
+        <h3>{{ lang.ha_manage.nodes }}</h3>
+        <div class="rw-table-shell rw-panel">
+            <table id="pcmk-node-table" class="overview dataTable admin-table" data-ux-table data-custom-empty>
+                <thead><tr class="overviewHead">
+                    <th>{{ lang.words.name|title }}</th><th>{{ lang.ha_manage.online }}</th>
+                    <th>{{ lang.ha_manage.standby }}</th><th>{{ lang.ha_manage.in_service }}</th>
+                    <th>{{ lang.ha_manage.unclean }}</th>
+                    {% if g.user_params['role']|int <= 3 %}<th data-sortable="false">{{ lang.ux.actions }}</th>{% endif %}
+                </tr></thead>
+                <tbody id="pcmk-nodes"></tbody>
+            </table>
+        </div>
 </section>
 <section data-pcmk-view="overview resources" {% if view not in ['overview', 'resources'] %}hidden{% endif %}>
-        <h3 id="pcmk-resource-heading">Resources</h3>
-        <div class="rw-table-shell rw-panel"><table id="pcmk-resource-table" class="overview dataTable" data-ux-table><thead><tr class="overviewHead"><th>ID</th><th>Agent</th><th>Role</th><th>Nodes</th><th>Failed / blocked</th><th data-sortable="false">Actions</th></tr></thead><tbody id="pcmk-resources"></tbody></table></div>
-
+        <h3 id="pcmk-resource-heading">{{ lang.ha_manage.resources }}</h3>
+        <div class="rw-table-shell rw-panel">
+            <table id="pcmk-resource-table" class="overview dataTable admin-table" data-ux-table data-custom-empty>
+                <thead><tr class="overviewHead">
+                    <th>ID</th><th>{{ lang.words.agent|title }}</th><th>{{ lang.words.role|title }}</th>
+                    <th>{{ lang.ha_manage.nodes }}</th><th>{{ lang.words.status|title }}</th>
+                    {% if g.user_params['role']|int <= 3 %}<th data-sortable="false">{{ lang.ux.actions }}</th>{% endif %}
+                </tr></thead>
+                <tbody id="pcmk-resources"></tbody>
+            </table>
+            <p class="rw-empty-state" id="pcmk-no-resources" hidden>{{ lang.ha_manage.no_resources }}</p>
+        </div>
 </section>
         {% if g.user_params['role']|int <= 3 %}
         <p id="pcmk-adopted-note" class="rw-form-help" hidden>Adopted cluster: existing Corosync transport and witness settings are preserved. Manage resources, constraints and properties through reviewed CIB changes. Use the planned transport migration below to enable managed membership changes.</p>
@@ -232,5 +264,5 @@
 </main>
 <script src="{{ url_for('static', filename='js/pacemaker-discovery.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/pacemaker-guided.js', v='10.1-1') }}" defer></script>
-<script src="{{ url_for('static', filename='js/pacemaker.js', v='10.0-4') }}" defer></script>
+<script src="{{ url_for('static', filename='js/pacemaker.js', v='10.2-3') }}" defer></script>
 {% endblock %}

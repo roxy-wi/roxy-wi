@@ -1,23 +1,3 @@
-function initAdminEditorSelects(editor) {
-    editor.find('select').selectmenu({
-        appendTo: document.body,
-        classes: {'ui-selectmenu-menu': 'admin-select-options'},
-        open() {
-            // jQuery UI sizes the menu to the longest option and opens it below the field.
-            const button = $(this).selectmenu('widget');
-            const menu = $(this).selectmenu('menuWidget');
-            menu.outerWidth(button.outerWidth());
-            menu.parent().position({of: button, my: 'left top', at: 'left bottom+4', collision: 'flipfit'});
-        },
-        close(event) {
-            if (event.originalEvent?.key === 'Escape') event.originalEvent.stopPropagation();
-        }
-    });
-    editor.off('.adminSelects').on('scroll.adminSelects dialogdragstart.adminSelects dialogbeforeclose.adminSelects', () => {
-        editor.find('select').selectmenu('close');
-    });
-}
-
 $( function() {
     $('#tool-filter').on('input', filterTools);
     $('#tools-refresh').on('click', loadServices);

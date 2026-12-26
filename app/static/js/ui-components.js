@@ -222,7 +222,9 @@
 				render();
 			});
 		}
-		$('<div class="rw-empty-state rw-table-empty" hidden></div>').text(text('no-results', 'No results')).insertAfter(shell);
+		if (!table.hasAttribute('data-custom-empty')) {
+			$('<div class="rw-empty-state rw-table-empty" hidden></div>').text(text('no-results', 'No results')).insertAfter(shell);
+		}
 		if (pageSize) {
 			const pager = $('<div class="rw-table-pager" hidden></div>').insertAfter(shell);
 			pager.append('<button type="button" class="rw-icon-button" data-page="prev" aria-label="Previous">‹</button>');

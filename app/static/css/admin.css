@@ -27,7 +27,8 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
 .admin-page .settings-feedback:is(.profile-error, .admin-error) { border-color: var(--rw-danger); }
 .admin-page .settings-feedback:empty,
 .admin-table [hidden], .admin-editor-dialog [hidden], .admin-error:empty,
-#settings-sections [hidden], .admin-load-status:empty {
+#settings-sections [hidden], .install-section [hidden], .admin-load-status:empty,
+.install-heading .rw-status-badge:empty, .install-section .admin-note:empty {
     display: none !important;
 }
 
@@ -293,12 +294,12 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
         flex-wrap: wrap;
     }
     #admin-tabs::before, #admin-tabs::after { display: none; }
-    .container:has(#admin-tabs, .admin-page) > h2 {
+    .container:has(#admin-tabs, .admin-page, #ha-clusters, .ha-management, .pcmk-page-title) > h2 {
         font-size: 24px;
         margin-right: var(--indent);
         overflow-wrap: anywhere;
     }
-    .container:has(#admin-tabs, .admin-page) #show-user-settings-button {
+    .container:has(#admin-tabs, .admin-page, #ha-clusters, .ha-management, .pcmk-page-title) #show-user-settings-button {
         position: absolute;
         top: 5px;
         right: 52px;
@@ -513,15 +514,17 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
 .setting-control { grid-template-columns: minmax(0, 1fr); gap: 0; }
 .setting-control :is(input, .select2-selection, .ui-selectmenu-button) { margin: 0; }
 .setting-control input[type="checkbox"] {
-    width: 18px;
+    width: 18px !important;
     height: 18px;
+    min-height: 0;
+    flex: none;
     accent-color: var(--rw-primary-hover);
     cursor: pointer;
     vertical-align: middle;
 }
 .setting-result:not(:empty) { display: block; margin-top: 4px; }
 .setting-result:not(.admin-error) { color: var(--rw-success); }
-#admin-general-settings { position: relative; }
+:is(#admin-general-settings, #geolite2) { position: relative; }
 .setting-control .select2-selection--single {
     display: flex;
     align-items: center;
@@ -534,14 +537,14 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
     line-height: 1.3;
 }
 .setting-control .select2-selection--single .select2-selection__arrow { height: 100%; right: 6px; }
-#admin-general-settings :is(.select2-dropdown, .select2-search__field) {
+:is(#admin-general-settings, #geolite2) :is(.select2-dropdown, .select2-search__field) {
     color: inherit;
     border: 1px solid var(--rw-border);
     background: var(--rw-surface);
 }
-#admin-general-settings .select2-results__options { background: var(--rw-surface); overflow-wrap: anywhere; }
-#admin-general-settings .select2-results__option--selected { background: var(--rw-surface-muted); }
-#admin-general-settings .select2-results__option--highlighted {
+:is(#admin-general-settings, #geolite2) .select2-results__options { background: var(--rw-surface); overflow-wrap: anywhere; }
+:is(#admin-general-settings, #geolite2) .select2-results__option--selected { background: var(--rw-surface-muted); }
+:is(#admin-general-settings, #geolite2) .select2-results__option--highlighted {
     background: var(--rw-primary-hover);
     color: #fff;
 }
@@ -552,7 +555,58 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
     #settings-filter { flex: 1; }
     .settings-autosave { order: 1; width: 100%; }
     #settings .setting-row:has(input[type="checkbox"]) { grid-template-columns: minmax(0, 1fr) auto; }
-    #admin-general-settings .select2-search__field { font-size: 16px; }
+    :is(#admin-general-settings, #geolite2) .select2-search__field { font-size: 16px; }
+}
+
+/* Installer */
+.installer .rw-panel { padding-block: 0; }
+.installer .admin-help { display: block !important; margin-top: 12px; }
+.install-section { padding-block: 14px; }
+.install-heading, .admin-fields .admin-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.install-heading { flex-wrap: wrap; margin-bottom: 10px; }
+.install-heading .rw-status-badge { white-space: normal; }
+#tabs .install-heading .admin-refresh { margin-left: auto; padding-inline: 10px; }
+.admin-fields .admin-check { min-height: 30px; cursor: pointer; font-weight: normal; }
+.install-section .rw-button { margin: 0; padding: 5px 14px; min-height: 30px; white-space: normal; }
+.install-fields { align-items: end; }
+.install-fields .admin-note { margin: 0; }
+.install-fields + .install-fields, #ha_cluster_exp_check { margin-top: 10px; }
+#geolite2 .setting-control.admin-fields { gap: 6px; max-width: 420px; }
+#geolite2 .select2-selection__placeholder { color: var(--rw-text-muted); }
+@media (min-width: 621px) {
+    .install-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(110px, auto); }
+}
+@media (min-width: 1101px) {
+    #geolite2 .install-fields { grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr)) minmax(110px, auto); }
+    #service .install-fields {
+        grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)) minmax(110px, auto);
+    }
+    #service .install-fields:not(:has(#hapver)) .admin-field:nth-child(2) { grid-column: span 2; }
+    #service .install-fields > .admin-check { grid-area: 1 / -3; }
+    #service .install-fields .rw-button { grid-area: 1 / -2; }
+    #monitoring .install-section {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2.5fr);
+        align-items: center;
+        column-gap: 14px;
+    }
+    #monitoring .install-heading { margin: 0; }
+    #monitoring .install-fields { grid-column: 2; }
+    #monitoring .install-section > :is(.admin-note, button, pre) { grid-column: 1 / -1; justify-self: start; }
+}
+@media (min-width: 621px) and (max-width: 1100px) {
+    #service .install-fields, #geolite2 .install-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #service .install-fields:has(#hapver) > .admin-field:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 620px) {
+    .installer .rw-panel { padding-inline: 12px; }
+    .install-section .rw-button { min-height: 42px; width: 100%; }
+    .admin-fields .admin-check { min-height: 36px; }
+    .install-heading:has(.admin-refresh) .rw-status-badge { order: 1; flex-basis: 100%; }
 }
 
 /* Backup */
@@ -692,4 +746,18 @@ body:has(.admin-page) .ui-dialog-title { color: inherit !important; }
     #services_table td[data-label]:empty { display: none; }
     #services_table td[data-label]::before { margin-right: 0; }
     #services_table .admin-tool-details td { padding: 12px; }
+}
+
+/* Cluster overview shared by Keepalived and Corosync / Pacemaker. */
+.ha-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ha-summary dl { flex: 1; display: flex; flex-wrap: wrap; gap: 16px; margin: 0; justify-content: space-around; }
+.ha-summary dl > div { min-width: 0; overflow-wrap: anywhere; }
+.ha-summary dt { color: var(--rw-text-muted); }
+.ha-summary dd { margin: 4px 0 0; font-size: 15px; font-weight: 700; }
+.ha-management .rw-button { padding: 7px 12px; white-space: normal; }
+@media (max-width: 720px) {
+    .ha-management .rw-button { flex: 1 1 auto; min-height: 40px; }
+    .ha-summary dl { flex-basis: 100%; display: grid; justify-content: stretch; gap: 8px; }
+    .ha-summary dl > div { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; }
+    .ha-summary dd { margin: 0; font-size: inherit; }
 }

@@ -1,20 +1,41 @@
-.ha-clusters-grid { margin: 16px 0; }
+.ha-clusters-grid { align-items: stretch; margin: 16px 0; }
 #ha-clusters > .rw-table-toolbar > .rw-button { min-height: 30px; padding: 6px 10px; }
-.ha-cluster-card .server-name > a, .ha-cluster-card .server-desc { overflow-wrap: anywhere; }
-.ha-card-member { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.ha-card-member small { color: var(--rw-text-muted); }
+.ha-clusters-grid .service-card { border-top: 1px solid var(--rw-border) !important; }
+.ha-clusters-grid .server-name > a { color: inherit; font-weight: 700; }
+.ha-clusters-grid .server-desc, .ha-card-member > span:not(.rw-status-badge),
+.ha-card-member small, .ha-card-details dt { color: var(--rw-text-muted); }
+.ha-nodes .service-page-toolbar { padding-bottom: 0; }
+.ha-nodes .service-page-toolbar .admin-fields { gap: 8px; }
+.ha-nodes .service-page-toolbar :is(input, .ui-selectmenu-button) { margin-top: 0; }
+.ha-nodes .service-page-toolbar #service-server-search { min-height: 30px; }
+.ha-nodes .service-last-edit { display: block; }
+.ha-nodes .service-card .server-desc { line-height: 1.65; }
+.ha-nodes .service-card .server-act-links { margin-block: 6px; }
+.ha-nodes .service-card .server-act-links > a { padding: 6px 10px; }
+.ha-card-members {
+    margin: 10px 0;
+    padding-block: 6px;
+    border-block: 1px solid var(--rw-border);
+}
+.ha-card-member, .ha-vip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 30px; }
+.ha-card-member > :is(small, .rw-status-badge) { margin-left: auto; }
+.ha-card-member small { font-size: inherit; }
 .ha-cluster-card .admin-action-item > .svg-inline--fa { width: 1.1em; margin: 0; flex-shrink: 0; }
-.ha-card-details { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; margin: 8px 0 0; }
-.ha-card-details dt { font-weight: bold; }
-.ha-card-details dd { margin: 0; overflow-wrap: anywhere; }
-.ha-card-summary { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.ha-card-summary > div { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
-.ha-card-summary dt { flex-shrink: 0; }
+.ha-card-details {
+    display: grid;
+    grid-template-columns: fit-content(45%) minmax(0, 1fr);
+    gap: 6px 12px;
+    align-items: baseline;
+    margin: 0;
+}
+.ha-card-details dd { margin: 0; }
+.ha-vip .ha-text-button { min-height: 30px; }
+.ha-cluster-card .rw-status-badge { font-size: 12px; }
+.ha-cluster-card .rw-status-badge::before { flex-shrink: 0; }
 .ha-installation-status { margin-top: 10px; }
 #ha-corosync-dialog .pcmk-feedback:has(p:empty) { display: none; }
-#ha-corosync-dialog .pcmk-setup-modes { display: flex; flex-wrap: wrap; gap: 12px; }
+#ha-corosync-dialog .pcmk-setup-modes { margin-bottom: 0; }
 #ha-corosync-dialog .pcmk-setup-modes button { flex: 1 1 200px; padding: 14px; }
-#ha-corosync-dialog .pcmk-setup-modes button:last-child { flex: 0 1 auto; }
 #ha-corosync-dialog #pcmk-members .rw-button { white-space: nowrap; padding: 6px 8px; }
 .ha-service-health { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rw-text-muted); }
 .ha-service-health[data-state="up"] { background: var(--rw-success); }
@@ -22,38 +43,131 @@
 .ha-text-button, .ha-plan-status { border: 0; background: none; padding: 0; color: var(--rw-primary, #078fab); font: inherit; text-align: left; cursor: pointer; }
 .ha-text-button:hover, .ha-plan-status:hover { text-decoration: underline; }
 .ha-plan-status { display: block; margin-top: 10px; padding: 6px 9px; border-radius: 6px; background: var(--rw-surface-muted); font-size: 12px; }
-.ha-cluster-dialog .ui-dialog-content { padding: 16px; max-height: calc(100vh - 80px) !important; box-sizing: border-box; overflow-y: auto; }
+.ha-cluster-dialog .ui-dialog-content { box-sizing: border-box; }
 .ui-dialog.ha-cluster-dialog { position: fixed; top: 12px !important; max-height: calc(100vh - 24px); z-index: 10010 !important; }
 .ha-cluster-overlay { z-index: 10009 !important; }
 /* Shared confirmations must appear above the cluster dialog, not behind it. */
-body:has(#ha-corosync-dialog) .ui-dialog.rw-dialog-responsive:not(.ha-cluster-dialog) { z-index: 10012 !important; }
-body:has(#ha-corosync-dialog) .ui-widget-overlay:not(.ha-cluster-overlay) { z-index: 10011 !important; }
-.ha-operation-panel { min-width: 0; }
+body:has(#ha-clusters) .ui-dialog.rw-dialog-responsive:not(.ha-cluster-dialog) { z-index: 10012 !important; }
+body:has(#ha-clusters) .ui-widget-overlay:not(.ha-cluster-overlay) { z-index: 10011 !important; }
 .ha-operation-panel .rw-workspace-feedback:has(p:empty) { display: none; }
 .ha-operation-panel [hidden], #ha-clusters [hidden] { display: none !important; }
 .ha-operation-tabs.ui-tabs { border: 0; padding: 0; background: transparent; }
 .ha-operation-tabs.ui-tabs .ui-tabs-panel { padding: 16px 0 0 !important; }
-.ha-operation-tabs.ui-tabs .ui-tabs-nav { display: flex; padding: 0 !important; border: 0; border-bottom: 1px solid var(--rw-border); border-radius: 0; background: transparent !important; }
-.ha-operation-tabs.ui-tabs .ui-tabs-nav li { margin: 0 8px 0 0; border: 0; background: transparent !important; color: var(--rw-text-muted) !important; }
+.ha-operation-tabs.ui-tabs .ui-tabs-nav { display: flex; flex-wrap: wrap; padding: 0 !important; border: 0; border-bottom: 1px solid var(--rw-border); border-radius: 0; background: transparent !important; }
+.ha-operation-tabs.ui-tabs .ui-tabs-nav li { margin: 0; border: 0; background: transparent !important; color: var(--rw-text-muted) !important; }
 .ha-operation-tabs.ui-tabs .ui-tabs-nav li.ui-tabs-active { color: var(--rw-primary) !important; border-bottom: 2px solid var(--rw-primary, #078fab) !important; }
-.ha-operation-tabs.ui-tabs .ui-tabs-nav a { padding: 9px 12px; color: inherit !important; background: transparent !important; }
+.ha-operation-tabs.ui-tabs .ui-tabs-nav a { padding: 9px 12px; white-space: normal; color: inherit !important; background: transparent !important; }
 .ha-operation-tabs > .ha-audit-status { margin: 12px 0 0 !important; }
 .ha-operation-panel .rw-panel { margin: 0 0 16px; }
 .ha-operation-panel .rw-panel h3 { margin: 0 0 12px; padding: 0; }
 .ha-operation-panel .rw-table-toolbar { margin: 0 0 10px; }
 .ha-operation-panel .rw-page-help { margin: 16px 0 0; }
+#ha-clusters .rw-page-help { margin-inline: 0; }
+.ha-operation-panel .rw-page-help p { margin-top: 0; }
 #ha-clusters .rw-page-help, .ha-operation-panel .rw-page-help { background: var(--rw-surface-muted); color: var(--rw-text-muted) !important; }
-.ha-operation-panel .ui-selectmenu-button { width: 100% !important; box-sizing: border-box; }
-.ha-operation-panel .change-advanced-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
-.ha-operation-panel .rw-form-field { min-width: 0; }
-.ha-operation-panel input.form-control, .ha-operation-panel textarea.form-control { width: 100%; box-sizing: border-box; }
 .ha-operation-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.ha-operation-panel .rw-table-shell { overflow-x: auto; }
+#ha-audit-nodes { margin-bottom: 14px; }
+#ha-audit-nodes legend { font-weight: 700; }
+#ha-audit-attest { margin-top: 12px; }
+#ha-readiness-check .rw-table-shell:has(#ha-audit-checks:empty) { display: none; }
+#ha-readiness-check th:nth-child(2) { width: 55%; }
+#ha-readiness-check summary { margin-top: 6px; cursor: pointer; }
 #ha-audit-history { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
 #ha-audit-nodes fieldset { min-width: 0; border: 1px solid var(--rw-border); border-radius: 6px; }
 #ha-clusters-message:empty, #ha-maintenance-message:empty { display: none; }
 @media (max-width: 600px) {
-    .ha-operation-panel .change-advanced-grid { grid-template-columns: minmax(0, 1fr); }
+    .ha-operation-panel .rw-button { width: 100%; min-height: 40px; margin: 0; }
+    .ha-cluster-card .admin-actions-toggle, .ha-vip .ha-text-button { min-height: 40px; }
+    .ha-cluster-card .admin-actions-toggle { min-width: 40px; }
+    .ha-card-member { padding-block: 4px; }
+    .ha-nodes .service-card .server-act-links > a { padding-block: 10px; }
+    .ha-nodes .service-page-toolbar #service-server-search { min-height: 36px; }
+    .ha-nodes .service-card .server-name { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .ha-nodes .service-card .service-actions { grid-area: 1 / 2 / span 2; }
+    .ha-nodes .service-card .service-last-checked { display: block; margin-left: 0; }
+    .ha-card-member small { flex-basis: 100%; }
+    #ha-readiness-check .rw-table-responsive td { display: block; }
+    #ha-readiness-check .rw-table-responsive td::before { display: block; color: var(--rw-text-muted); }
     .ha-cluster-dialog .ui-dialog-content { padding: 10px; }
-    .ha-operation-tabs .ui-tabs-nav a { padding: 8px; }
+    .ha-operation-tabs.ui-tabs .ui-tabs-nav a { padding: 10px 6px; }
+}
+
+/* Cluster setup shares the admin editor's field sizing, menu styles and footer. */
+.ui-dialog.ha-setup-dialog {
+    inset-inline: 0 !important;
+    margin-inline: auto;
+    max-height: calc(100dvh - 24px);
+}
+.ha-setup-dialog .ui-dialog-buttonpane { border-top: 1px solid var(--rw-border); padding: 10px 16px; }
+.ha-setup-dialog .ui-dialog-buttonset { display: flex; gap: 8px; }
+.ha-setup-dialog .ui-dialog-buttonpane button { margin: 0; min-height: 32px; padding: 6px 16px; }
+.ha-setup-dialog .ui-autocomplete { max-height: 160px; overflow-y: auto; }
+.ha-wizard [hidden], .ha-wizard .admin-note:empty,
+.ha-server-list:has(.ha-member:not([hidden])) + .admin-note { display: none !important; }
+.ha-steps {
+    display: flex;
+    margin: 0 0 16px;
+    padding: 0;
+    list-style: none;
+}
+.ha-steps li { flex: 1; padding: 0 0 10px; border-bottom: 2px solid var(--rw-border); }
+.ha-steps li:not([aria-current]) { color: var(--rw-text-muted); }
+.ha-steps [aria-current] { border-color: var(--rw-primary); font-weight: 700; }
+#ha-members { margin-top: 16px; }
+.ha-server-list { max-height: 190px; overflow-y: auto; }
+.ha-member, .ha-member .check-name:has(.slave_int) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.ha-member { padding: 6px 4px; }
+.ha-member + .ha-member, .ha-service + .ha-service { border-top: 1px solid var(--rw-border); }
+.ha-member .check-name { flex: 1; min-width: 0; }
+.ha-member .slave_int { flex: 0 0 40%; margin-left: auto; }
+.ha-member .slave_int input { margin-top: 0; }
+.ha-member .check-button { margin: 0; flex: none; font-size: 18px; color: inherit; }
+.ha-services { margin: 16px 0 8px; }
+.ha-service { padding-block: 6px; align-items: center; }
+.ha-wizard .admin-help { display: block !important; margin: 0; width: auto; box-sizing: border-box; }
+.ha-wizard #ha-cluster-save-progress { margin: 0 0 12px; }
+#ha-clusters .rw-table-toolbar .rw-button-primary,
+.ui-dialog.ha-cluster-dialog .rw-button-primary,
+#ha-corosync-dialog .pcmk-setup-modes button[aria-pressed="true"] {
+    background: var(--rw-primary-hover) !important;
+    color: white !important;
+}
+#ha-corosync-dialog .pcmk-setup-modes:has([aria-pressed="true"]) { margin-bottom: 14px; }
+#ha-corosync-dialog .ha-member-fields { display: block; width: 100%; }
+#pcmk-members { display: block; }
+#pcmk-members tr { align-items: start; padding-block: 12px; border-bottom: 1px solid var(--rw-border); }
+#ha-corosync-dialog #pcmk-members td { width: auto; min-width: 0; padding: 0; }
+#pcmk-members td:last-child { align-self: end; }
+#pcmk-members p:empty { display: none; }
+#ha-corosync-dialog .rw-table-toolbar { gap: 10px; }
+#ha-corosync-dialog .rw-table-toolbar:last-child { margin: 14px 0 0; }
+#ha-corosync-dialog .rw-table-toolbar .admin-fields { flex: 1 1 260px; gap: 6px; }
+#ha-corosync-dialog .rw-table-toolbar:has(.admin-fields) { align-items: end; }
+#ha-corosync-dialog .rw-table-toolbar .ui-selectmenu-button { max-width: 100%; }
+@media (min-width: 900px) {
+    #pcmk-members tr { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1.3fr) 80px auto; }
+    #pcmk-members td:last-child { align-self: start; margin-top: 21px; }
+}
+@media (max-width: 620px) {
+    #ha-clusters > .rw-table-toolbar > .rw-button,
+    #ha-corosync-dialog .rw-table-toolbar > .rw-button,
+    #ha-corosync-dialog #pcmk-members .rw-button { width: 100%; min-height: 40px; margin: 0; }
+    .ha-setup-dialog .ui-dialog-buttonpane { padding: 8px 10px; }
+    .ha-setup-dialog .ui-dialog-buttonset {
+        display: grid;
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .ha-setup-dialog .ui-dialog-buttonpane button { min-height: 40px; padding-inline: 4px; }
+    .ha-setup-dialog .ui-dialog-buttonset:has(.rw-button-danger) .rw-button-primary { grid-column: 1 / -1; }
+    .ha-steps { gap: 10px; }
+    .ha-cluster-dialog .ui-selectmenu-button .ui-selectmenu-text { white-space: normal; overflow-wrap: anywhere; }
+    .ha-wizard .rw-panel { padding: 12px; gap: 4px; }
+    .ha-member .check-button { width: 40px; height: 40px; }
+    #ha-corosync-dialog .pcmk-setup-modes button { flex-basis: 100%; padding: 8px; }
+    #ha-corosync-dialog .pcmk-setup-modes { gap: 6px; }
 }

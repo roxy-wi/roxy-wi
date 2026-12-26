@@ -2,7 +2,8 @@
 :is(#pacemaker-app, .rw-operations-workspace) [hidden] { display: none !important; }
 :is(#pacemaker-app, .rw-operations-workspace) { min-width: 0; }
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-toolbar { gap: 12px 20px; margin-bottom: 0; padding-bottom: 0; }
-:is(#pacemaker-app, .rw-operations-workspace) .pcmk-cluster-field { grid-template-columns: auto minmax(0, 260px); }
+#pacemaker-app .pcmk-cluster-field { grid-template-columns: auto minmax(0, 280px); align-items: center; }
+#pacemaker-app .pcmk-cluster-field .ui-selectmenu-button { margin-top: 0; }
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-toolbar select,
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-toolbar .ui-selectmenu-button { width: 100% !important; min-width: 0; box-sizing: border-box; }
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-updated { color: var(--rw-text-muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
@@ -22,8 +23,9 @@
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-setup-modes { margin: 0 0 16px; }
 :is(#pacemaker-app, .rw-operations-workspace) .pcmk-setup-modes [aria-pressed="true"] { border-color: var(--rw-primary) !important; color: var(--rw-primary) !important; box-shadow: inset 0 -2px var(--rw-primary); }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-panel { margin-bottom: 16px; }
-:is(#pacemaker-app, .rw-operations-workspace) .pcmk-summary { margin-top: 0; }
-#pcmk-dc { color: var(--rw-text-muted); }
+#pcmk-quorum-description { margin-inline: 0; }
+#pacemaker-app .admin-row > td:first-child { font-weight: 700; }
+#pacemaker-app .admin-row .rw-status-badge { justify-self: start; }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-panel > :last-child { margin-bottom: 0; }
 :is(#pacemaker-app, .rw-operations-workspace) .change-advanced-settings { margin: 0 0 16px; padding: 16px; border-radius: var(--rw-radius); background: var(--rw-surface); }
 :is(#pacemaker-app, .rw-operations-workspace) .change-advanced-settings > summary { line-height: 22px; }
@@ -42,7 +44,7 @@
 :is(#pacemaker-app, .rw-operations-workspace) .rw-table-toolbar > .ui-selectmenu-button { width: min(320px, 100%) !important; box-sizing: border-box; }
 :is(#pacemaker-app, .rw-operations-workspace) :is(.rw-panel, .change-advanced-settings) > .rw-form-field { margin: 16px 0; }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-button { max-width: 100%; white-space: normal; min-height: 30px; font: inherit; font-weight: 600; }
-:is(#pacemaker-app, .rw-operations-workspace) .pcmk-toolbar .rw-button { min-height: 0; white-space: nowrap; }
+#pacemaker-app .pcmk-toolbar .rw-button { white-space: nowrap; }
 :is(#pacemaker-app, .rw-operations-workspace) .ui-selectmenu-text { overflow: hidden; text-overflow: ellipsis; }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-table-shell { box-sizing: border-box; margin-bottom: 16px; }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-table-shell.rw-panel { padding: 0; }
@@ -57,25 +59,32 @@
 #map-table .map-row-actions { display: flex; align-items: center; gap: 6px; }
 #map-table .map-row-actions .rw-icon-button { flex: 0 0 34px; box-sizing: border-box; color: inherit; text-decoration: none; }
 #map-table .map-row-actions .map-action-danger { color: var(--rw-danger); }
-:is(#pacemaker-app, .rw-operations-workspace) table:has(#pcmk-nodes, #pcmk-resources, #pcmk-history, #pcmk-members, #pcmk-membership-members) :is(th, td):last-child { width: 96px; }
-:is(#pacemaker-app, .rw-operations-workspace) .rw-table-shell:has(#pcmk-members, #pcmk-membership-members) table { min-width: 760px; }
-:is(#pacemaker-app, .rw-operations-workspace) table:has(#pcmk-members, #pcmk-membership-members) :is(th, td):nth-child(4) { width: 90px; }
-:is(#pacemaker-app, .rw-operations-workspace) :is(#pcmk-members, #pcmk-membership-members) td { vertical-align: top; }
-:is(#pacemaker-app, .rw-operations-workspace) :is(#pcmk-members, #pcmk-membership-members) input,
-:is(#pacemaker-app, .rw-operations-workspace) :is(#pcmk-members, #pcmk-membership-members) .ui-selectmenu-button { width: 100% !important; min-width: 0; box-sizing: border-box; }
-:is(#pacemaker-app, .rw-operations-workspace) :is(#pcmk-members, #pcmk-membership-members) .rw-form-help { min-height: 3.2em; }
+:is(#pacemaker-app, .rw-operations-workspace) table:has(#pcmk-history, #pcmk-membership-members) :is(th, td):last-child { width: 96px; }
+:is(#pacemaker-app, .rw-operations-workspace) .rw-table-shell:has(#pcmk-membership-members) table { min-width: 760px; }
+:is(#pacemaker-app, .rw-operations-workspace) table:has(#pcmk-membership-members) :is(th, td):nth-child(4) { width: 90px; }
+:is(#pacemaker-app, .rw-operations-workspace) #pcmk-membership-members td { vertical-align: top; }
+:is(#pacemaker-app, .rw-operations-workspace) #pcmk-membership-members input,
+:is(#pacemaker-app, .rw-operations-workspace) #pcmk-membership-members .ui-selectmenu-button { width: 100% !important; min-width: 0; box-sizing: border-box; }
+:is(#pacemaker-app, .rw-operations-workspace) #pcmk-membership-members .rw-form-help { min-height: 3.2em; }
 :is(#pacemaker-app, .rw-operations-workspace) #pcmk-dashboard > section { margin-bottom: 16px; }
 :is(#pacemaker-app, .rw-operations-workspace) #pcmk-dashboard > section > :last-child { margin-bottom: 0; }
 :is(#pacemaker-app, .rw-operations-workspace) .rw-notification-raw:empty { display: none; }
 #pacemaker-app #pcmk-installation-output { max-height: 420px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 :is(#pacemaker-app, .rw-operations-workspace) .config-editor-shell textarea { min-height: 240px; }
 
+@media (max-width: 1020px) {
+    #pacemaker-app .admin-table .admin-row > td { display: flex; align-items: center; gap: 6px; }
+    #pacemaker-app .admin-row > :is(td:first-child, .admin-actions-cell)::before { display: none; }
+    #pacemaker-app .admin-row > td:first-child { font-size: 15px; }
+}
 @media (max-width: 900px) {
     :is(#pacemaker-app, .rw-operations-workspace) .pcmk-updated { width: 100%; margin-left: 0; }
 }
 @media (max-width: 720px) {
-    :is(.pcmk-page-title, .rw-workspace-title) { display: block; padding-top: 28px; margin-right: 15px; font-size: 26px; line-height: 1.3; overflow-wrap: anywhere; }
-    :is(#pacemaker-app, .rw-operations-workspace) .pcmk-cluster-field { grid-template-columns: minmax(0, 1fr); width: 100%; }
+    .rw-workspace-title { display: block; padding-top: 28px; margin-right: 15px; font-size: 26px; line-height: 1.3; overflow-wrap: anywhere; }
+    #pacemaker-app .pcmk-toolbar { gap: 8px; }
+    #pacemaker-app .pcmk-cluster-field { grid-template-columns: minmax(0, 1fr); width: 100%; gap: 6px; }
+    #pacemaker-app .pcmk-toolbar .rw-button, #pacemaker-app .ha-management .rw-button { min-height: 40px; }
     :is(#pacemaker-app, .rw-operations-workspace) .change-advanced-grid { grid-template-columns: minmax(0, 1fr); }
     :is(#pacemaker-app, .rw-operations-workspace) .rw-table-responsive td { min-width: 0; }
     :is(#pacemaker-app, .rw-operations-workspace) .rw-table-responsive td > * { min-width: 0; max-width: 100%; }

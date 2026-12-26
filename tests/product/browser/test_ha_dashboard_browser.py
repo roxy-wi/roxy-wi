@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from app.modules.db.db_model import ConfigChange, HaCluster, HaClusterService, HaMaintenancePlan, PacemakerCluster
+from app.modules.db.db_model import ConfigChange, HaCluster, HaClusterService, HaMaintenancePlan, PacemakerCluster, Server
 from tests.product.test_ha_readiness import readiness_cluster
 from tests.product.test_ha_maintenance import maintenance_cluster, keepalived_maintenance, create, ka_create
 
@@ -22,6 +22,28 @@ def open_panel(page, provider, panel):
 
 def close_panel(page):
     page.locator('.ha-cluster-dialog:visible .ui-dialog-titlebar-close').click()
+
+
+@pytest.mark.parametrize('width', [390, 1090, 1440])
+def test_cluster_card_width_matches_haproxy(
+    logged_in, product_url, keepalived_maintenance, monkeypatch, width,
+):
+    """Compare both cluster providers with the two HAProxy cards at the same viewport."""
+    monkeypatch.setattr('app.modules.server.server.subprocess_execute', lambda *_: (['0'], ''))
+    page = logged_in
+    page.set_viewport_size(dict(width=width, height=900))
+    page.route('**/service/haproxy/statuses', lambda route: route.fulfill(json={'data': []}))
+    page.route('**/service/haproxy/*/last-edit', lambda route: route.fulfill(body='—'))
+    page.goto(product_url + '/service/haproxy')
+    services = page.locator('.service-card-grid > .service-card')
+    expect(services).to_have_count(2)
+    service_width = services.first.bounding_box()['width']
+
+    page.goto(product_url + '/ha/cluster')
+    clusters = page.locator('.ha-cluster-card')
+    expect(clusters).to_have_count(2)
+    for card in clusters.all():
+        assert card.bounding_box()['width'] == pytest.approx(service_width, abs=1)
 
 
 @pytest.mark.parametrize('width,theme', [(1440, 'light'), (390, 'light'), (1440, 'dark')])
@@ -98,6 +120,8 @@ def test_keepalived_live_status_clears_previous_health_and_recovers(
     expect(badge).to_have_text('UP')
     expect(badge).to_have_attribute('title', re.compile('one MASTER and ready standby'))
 
+    owner = card.locator('[data-ha-owner]')
+    expect(owner).to_contain_text(keepalived_maintenance.nodes[11]['name'])
     standby = keepalived_maintenance.nodes[33]
     standby['instances'][0]['state'] = 'FAULT'
     with page.expect_response('**/ha/cluster/*/status'):
@@ -114,6 +138,7 @@ def test_keepalived_live_status_clears_previous_health_and_recovers(
             page.evaluate('RoxywiHAClusters.refresh()')
         expect(badge).to_have_text('Unknown')
         expect(badge).to_have_attribute('title', re.compile('Not all members could be verified'))
+        expect(owner).to_be_hidden()
         assert 'Private SSH detail' not in page.content()
 
     standby['instances'][0]['state'] = 'BACKUP'
@@ -216,3 +241,48 @@ def test_maintenance_inflight_create_survives_close_without_duplicates(
         for route in held:
             route.abort()
         page.unroute('**/ha/api/maintenance')
+
+
+@pytest.mark.parametrize('width', [320, 1280])
+def test_keepalived_cluster_links_open_scoped_controls(
+    logged_in, product_url, keepalived_maintenance, monkeypatch, width,
+):
+    """The cluster route renders the shared service cards and links to this registration."""
+    monkeypatch.setattr('app.modules.server.server.subprocess_execute', lambda *_: (['0'], ''))
+    Server.update(keepalived=1).where(Server.server_id.in_(list(keepalived_maintenance.nodes))).execute()
+    monkeypatch.setattr('app.modules.service.keepalived.collect', lambda server: server)
+    monkeypatch.setattr('app.modules.service.keepalived.summary',
+                        lambda server: 'MASTER' if server.server_id == 11 else 'BACKUP')
+    page = logged_in
+    page.set_viewport_size(dict(width=width, height=800))
+    page.route('**/service/keepalived/*/last-edit', lambda route: route.fulfill(body='—'))
+    page.route('**/service/keepalived/statuses', lambda route: route.fulfill(json={'data': [
+        {'server_id': ident, 'status': 'running'} for ident in keepalived_maintenance.nodes
+    ]}))
+    page.goto(product_url + '/ha/cluster')
+    page.locator('[data-ha-provider="keepalived"] .server-name a').first.click()
+    expect(page.locator('h2').first).to_contain_text(keepalived_maintenance.cluster.name)
+    expect(page.locator('.ha-summary')).to_contain_text('192.0.2.100/24')
+    expect(page.locator('#up-pannel [data-service-status="running"]')).to_have_count(2)
+    expect(page.locator('#div-server-11')).to_contain_text('MASTER')
+    expect(page.locator('#div-server-33')).to_contain_text('BACKUP')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1')
+    page.locator('[data-ha-panel="readiness"]').click()
+    expect(page.locator('#ha-readiness-dialog')).to_be_visible()
+    expect(page.locator('#ha-audit-cluster')).to_have_value(f'keepalived/{keepalived_maintenance.cluster.id}')
+    expect(page.locator('#ha-readiness-check .rw-table-empty')).to_have_count(0)
+
+
+def test_keepalived_management_only_opens_registered_cluster_in_group(product_client, keepalived_maintenance):
+    cluster = keepalived_maintenance.cluster
+    HaCluster.update(group_id=2).where(HaCluster.id == cluster.id).execute()
+    assert product_client.get(f'/ha/cluster/{cluster.id}').status_code == 404
+
+
+def test_unconfigured_cluster_does_not_fall_back_to_all_servers(product_client, product, monkeypatch):
+    monkeypatch.setattr('app.modules.server.server.subprocess_execute', lambda *_: (['0'], ''))
+    cluster = HaCluster.create(name='Incomplete registration', group_id=1, syn_flood=0, description='')
+    response = product_client.get(f'/ha/cluster/{cluster.id}')
+    assert response.status_code == 200
+    assert 'No available servers' in response.text
+    assert f'id="div-server-{product.server.server_id}"' not in response.text

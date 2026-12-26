@@ -19,7 +19,6 @@ const scriptPath = "/static/js"
 const script = `${scriptPath}/script.js`;
 const overview = `${scriptPath}/overview.js`;
 const awesome = `${scriptPath}/fontawesome.min.js`;
-const ha = `${scriptPath}/ha.js`;
 const waf = `${scriptPath}/waf.js`
 
 // csrf_token

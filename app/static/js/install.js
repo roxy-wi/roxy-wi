@@ -1,4 +1,4 @@
-let nice_names = {
+const nice_names = {
 	'haproxy': 'HAProxy',
 	'nginx': 'NGINX',
 	'apache': 'Apache',
@@ -6,158 +6,134 @@ let nice_names = {
 	'keepalived': 'Keepalived',
     'ha_cluster': 'Corosync / Pacemaker'
 };
-$( function() {
-	$('#haproxyaddserv, #haproxy_container_engine').on('change selectmenuchange', loadHaproxyChoices);
-	$('#hapver').on('change selectmenuchange', updateHaproxySource);
-	$('#haproxy_apt_repository').on('change', updateHaproxyInstallButton);
-	$('#haproxy_reload_choices').on('click', loadHaproxyChoices);
-	loadHaproxyChoices();
-	$('#install').click(function () {
-		installService('haproxy')
-	});
-	$('#nginx_install').click(function () {
-		installService('nginx');
-	});
-	$('#apache_install').click(function () {
-		installService('apache');
-	});
-	$('#grafana_install').click(function () {
-		$("#ajaxmon").html('');
-		$("#ajaxmon").html(wait_mess);
-		$.ajax({
-			url: "/install/grafana",
-			success: function (data) {
-				data = data.replace(/\s+/g, ' ');
-				$("#ajaxmon").html('');
-				if (data.indexOf('FAILED') != '-1' || data.indexOf('UNREACHABLE') != '-1' || data.indexOf('ERROR') != '-1') {
-					toastr.clear();
-					let p_err = show_pretty_ansible_error(data);
-					toastr.error(p_err);
-				} else if (data.indexOf('success') != '-1') {
-					toastr.clear();
-					toastr.success(data);
-				} else if (data.indexOf('Info') != '-1') {
-					toastr.clear();
-					toastr.info(data);
-				} else {
-					toastr.clear();
-					toastr.info(data);
-				}
-			}
-		});
-	});
-	$('#haproxy_exp_install').click(function () {
-		installExporter('haproxy');
-	});
-	$('#nginx_exp_install').click(function () {
-		installExporter('nginx');
-	});
-	$('#apache_exp_install').click(function () {
-		installExporter('apache');
-	});
-	$('#keepalived_exp_install').click(function () {
-		installExporter('keepalived');
-	});
-    $('#ha_cluster_exp_install').click(function () {installExporter('ha_cluster');});
-    $('#ha_cluster_exp_addserv').on('selectmenuchange', function () {
-        $('#ha_cluster_exp_listen').val($(this).val());
-        $('#ha_cluster_exp_status').prop('hidden',true);
-        showExporterVersion('ha_cluster');
-    });
-    $('#ha_cluster_exp_check').on('click',function () {
-        const server=$('#ha_cluster_exp_addserv').val();
-        if (!server) {toastr.error('Select a registered cluster node');return;}
-        $.getJSON('/install/exporter/ha_cluster/status/'+encodeURIComponent(server)).done(function (result) {
-            const data=result.data; let text='HA Cluster Exporter has not been installed';
-            if (data.installed) {
-                const target=['0.0.0.0','::'].includes(data.listen_address)?server:data.listen_address;
-                const host=target.includes(':')?'['+target+']':target;
-                text=`${data.version}\nService: ${data.active?'running':'stopped'} · Metrics: ${data.metrics_available?'available':'unavailable'} · Samples: ${data.samples}\nPacemaker: ${data.pacemaker_available?'metrics available':'no metrics'} · Corosync: ${data.corosync_available?'metrics available':'no metrics'}\nEndpoint: http://${host}:${data.port}/metrics\n\nPrometheus scrape configuration:\nscrape_configs:\n  - job_name: ha_cluster\n    static_configs:\n      - targets: ['${host}:${data.port}']\n\nMetric families:\n${data.metrics.join('\n')}`;
-                $('#ha_cluster_exp_listen').val(data.listen_address);$('#ha_cluster_exp_port').val(data.port);
+$(function () {
+    const installer = $('.installer');
+    if (!installer.length) return;
+
+    initAdminEditorSelects(installer.find('.install-fields'));
+    $('#geoip_select').select2({width: '100%', dropdownParent: $('#geolite2')});
+    for (const service of ['haproxy', 'nginx', 'apache']) {
+        const button = service === 'haproxy' ? $('#install') : $('#' + service + '_install');
+        button.on('click', () => installService(service));
+        $('#' + service + 'addserv').on('change selectmenuchange', function () {
+            if (service === 'haproxy') loadHaproxyChoices();
+            else button.prop('disabled', !this.value);
+            showServiceVersion(service);
+        });
+        $('#' + service + '_container_engine').on('change selectmenuchange', function () {
+            const engine = this.value;
+            $(this).closest('.install-section').find('[data-engine]').each(function () {
+                this.hidden = this.dataset.engine !== engine;
+            });
+            if (service === 'haproxy') loadHaproxyChoices();
+        });
+    }
+    $('#hapver').on('change selectmenuchange', updateHaproxySource);
+    $('#haproxy_apt_repository').on('change', updateHaproxyInstallButton);
+    $('#haproxy_reload_choices').on('click', loadHaproxyChoices);
+    loadHaproxyChoices();
+
+    for (const exporter of Object.keys(nice_names)) {
+        const button = $('#' + exporter + '_exp_install');
+        button.on('click', () => installExporter(exporter));
+        $('#' + exporter + '_exp_addserv').on('change selectmenuchange', function () {
+            button.prop('disabled', !this.value);
+            if (exporter === 'ha_cluster') {
+                $('#ha_cluster_exp_listen').val(this.value);
+                $('#ha_cluster_exp_check').prop('disabled', !this.value);
+                $('#ha_cluster_exp_status').prop('hidden', true);
             }
-            $('#ha_cluster_exp_status').text(text).prop('hidden',false);
-        }).fail(function (response) {toastr.error(response.responseJSON?.error||'Cannot read exporter metrics');});
-    });
-	$('#node_exp_install').click(function () {
-		installExporter('node');
-	});
-	$("#haproxyaddserv").on('change selectmenuchange', function () {
-		showServiceVersion('haproxy');
-	});
-	$("#nginxaddserv").on('change selectmenuchange', function () {
-		showServiceVersion('nginx');
-	});
-	$("#apacheaddserv").on('change selectmenuchange', function () {
-		showServiceVersion('apache');
-	});
-	$("#haproxy_exp_addserv").on('selectmenuchange', function () {
-		showExporterVersion('haproxy');
-	});
-	$("#nginx_exp_addserv").on('selectmenuchange', function () {
-		showExporterVersion('nginx');
-	});
-	$("#apache_exp_addserv").on('selectmenuchange', function () {
-		showExporterVersion('apache');
-	});
-	$("#keepalived_exp_addserv").on('selectmenuchange', function () {
-		showExporterVersion('keepalived');
-	});
-	$("#node_exp_addserv").on('selectmenuchange', function () {
-		showExporterVersion('node');
-	});
-	$("#geoipserv").on('selectmenuchange', function () {
-		if ($('#geoip_service option:selected').val() != '------') {
-			checkGeoipInstallation();
-		}
-	});
-	$("#geoip_service").on('selectmenuchange', function () {
-		if ($('#geoipserv option:selected').val() != '------') {
-			checkGeoipInstallation();
-		}
-	});
-	$("#geoip_install").click(function () {
-		let updating_geoip = 0;
-		if ($('#updating_geoip').is(':checked')) {
-			updating_geoip = '1';
-		}
-		$("#ajax-geoip").html(wait_mess);
-		let service = $('#geoip_service option:selected').val();
-		let jsonData = {
-			"server_ip": $('#geoipserv option:selected').val(),
-			"service": service,
-			"update": updating_geoip
-		}
-		$.ajax({
-			url: "/install/geoip",
-			data: JSON.stringify(jsonData),
-			contentType: "application/json; charset=utf-8",
-			type: "POST",
-			success: function (data) {
-				$("#ajax-geoip").html('');
-				if (data.status === 'failed') {
-					toastr.error(data.error);
-				} else {
-					runInstallationTaskCheck(data.tasks_ids);
-				}
-			}
-		});
-	});
+            showExporterVersion(exporter);
+        });
+    }
+    $('#ha_cluster_exp_check').on('click', checkClusterMetrics);
+    $('#geoipserv, #geoip_service').on('change selectmenuchange', checkGeoipInstallation);
+    $('#geoip_install').on('click', installGeoip);
 });
-function checkGeoipInstallation() {
-	$.ajax({
-		url: "/install/geoip/" + $('#geoip_service option:selected').val() + "/" + $('#geoipserv option:selected').val(),
-		success: function (data) {
-			data = data.replace(/^\s+|\s+$/g, '');
-			if (data.indexOf('No such file or directory') != '-1' || data.indexOf('cannot access') != '-1') {
-				$('#cur_geoip').html('<b style="color: var(--red-color)">GeoIPLite is not installed</b>');
-				$('#geoip_install').show();
-			} else {
-				$('#cur_geoip').html('<b style="color: var(--green-color)">GeoIPLite is installed<b>');
-				$('#geoip_install').hide();
-			}
-		}
-	});
+
+function checkClusterMetrics() {
+    const node = $('#ha_cluster_exp_addserv');
+    const server = node.val();
+    if (!server) return;
+    const button = $('#ha_cluster_exp_check').prop('disabled', true);
+    $.getJSON('/install/exporter/ha_cluster/status/' + encodeURIComponent(server)).done(function (result) {
+        if (node.val() !== server) return;
+        const data = result.data;
+        let text = JSON.parse($('#exporter-check-messages').text()).not_installed;
+        if (data.installed) {
+            const target = ['0.0.0.0', '::'].includes(data.listen_address) ? server : data.listen_address;
+            const host = target.includes(':') ? '[' + target + ']' : target;
+            const labels = document.getElementById('ha_cluster_exp_status').dataset;
+            const yesNo = value => value ? labels.yes : labels.no;
+            text = [
+                data.version,
+                labels.active + ': ' + yesNo(data.active),
+                labels.metrics + ': ' + yesNo(data.metrics_available) + ' · ' + labels.samples + ': ' + data.samples,
+                'Pacemaker: ' + yesNo(data.pacemaker_available) + ' · Corosync: ' + yesNo(data.corosync_available),
+                labels.endpoint + ': http://' + host + ':' + data.port + '/metrics',
+                '',
+                labels.config + ':',
+                'scrape_configs:',
+                '  - job_name: ha_cluster',
+                '    static_configs:',
+                "      - targets: ['" + host + ':' + data.port + "']",
+                '',
+                labels.families + ':',
+                ...data.metrics
+            ].join('\n');
+            $('#ha_cluster_exp_listen').val(data.listen_address);
+            $('#ha_cluster_exp_port').val(data.port);
+        }
+        $('#ha_cluster_exp_status').text(text).prop('hidden', false);
+    }).fail(function (response) {
+        if (node.val() === server) toastr.error(response.responseJSON?.error || $('.installer').data('failed'));
+    }).always(function () {
+        if (node.val() === server) button.prop('disabled', false);
+    });
 }
+
+let geoipCheck = 0;
+function checkGeoipInstallation() {
+    const request = ++geoipCheck;
+    const server = $('#geoipserv').val();
+    const service = $('#geoip_service').val();
+    const button = $('#geoip_install').prop('disabled', true);
+    const status = $('#cur_geoip').text('');
+    if (!server || !service) return;
+    const messages = $('.installer').data();
+    status.text(messages.checking);
+    $.get('/install/geoip/' + service + '/' + encodeURIComponent(server)).done(function (data) {
+        if (request !== geoipCheck) return;
+        const missing = data.includes('No such file or directory') || data.includes('cannot access');
+        status.text(missing ? 'GeoLite2 ' + messages.missing : messages.installed);
+        button.prop('disabled', !missing);
+    }).fail(function () {
+        if (request === geoipCheck) status.text(messages.failed);
+    });
+}
+
+function installGeoip() {
+    const request = geoipCheck;
+    const button = $('#geoip_install').prop('disabled', true);
+    $.ajax({
+        url: '/install/geoip',
+        type: 'POST',
+        contentType: 'application/json; charset=utf-8',
+        data: JSON.stringify({
+            server_ip: $('#geoipserv').val(),
+            service: $('#geoip_service').val(),
+            update: $('#updating_geoip').is(':checked') ? '1' : 0
+        }),
+        success(data) {
+            if (data.status === 'failed') toastr.error(data.error);
+            else runInstallationTaskCheck(data.tasks_ids);
+        },
+        complete() {
+            if (request === geoipCheck) button.prop('disabled', false);
+        }
+    });
+}
+
 let haproxyChoiceRequest = 0;
 const haproxySubmitting = new Set();
 const haproxyActiveTasks = new Map();
@@ -185,8 +161,7 @@ let haproxyChoices = [];
 let haproxySelectionTarget = null;
 
 function updateHaproxySource() {
-	const repo = $('#haproxy_apt_repository').prop('checked', false);
-	if (repo.checkboxradio('instance')) repo.checkboxradio('refresh');
+	$('#haproxy_apt_repository').prop('checked', false);
 	const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
 	const allowed = choice?.availability === 'optional_source';
 	$('#haproxy-source-help').prop('hidden', !allowed);
@@ -198,8 +173,7 @@ function updateHaproxyInstallButton() {
 	const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
 	const disabled = haproxyInstallPending($('#haproxyaddserv option:selected').attr('data-id')) || !choice || choice.availability === 'unavailable'
 		|| (choice.availability === 'optional_source' && (!choice.consent || !$('#haproxy_apt_repository').is(':checked')));
-	const button = $('#install').prop('disabled', disabled);
-	if (button.button('instance')) button.button('option', 'disabled', disabled);
+	$('#install').prop('disabled', disabled);
 }
 
 function loadHaproxyChoices() {
@@ -207,7 +181,9 @@ function loadHaproxyChoices() {
 	const latest = ++haproxyChoiceRequest;
 	const host = $('#haproxyaddserv option:selected').attr('data-id');
 	const engine = $('#haproxy_container_engine').val() || 'native';
-	const select = $('#hapver').empty().prop('disabled', true);
+	const select = $('#hapver').prop('disabled', true);
+	select.find('option:not(:first)').remove();
+	select.val('');
 	if (select.selectmenu('instance')) select.selectmenu('disable').selectmenu('refresh');
 	haproxyChoices = [];
 	haproxySelectionTarget = null;
@@ -230,7 +206,6 @@ function loadHaproxyChoices() {
             clearInterval(checkInstallationTaskInterval);
             checkInstallationTaskInterval = setInterval(checkInstallationTask, 3000);
         }
-		select.append(new Option('', '', true, true));
 		for (const item of haproxyChoices) {
 			const label = item.version === 'system' ? status.attr('data-system')
 				: item.image_version ? item.version + ' (' + item.image_version + ')' : item.version;
@@ -250,24 +225,16 @@ function loadHaproxyChoices() {
 }
 
 function installService(service) {
-	let syn_flood = 0;
-	let docker = 0;
-	let select_id = '#' + service + 'addserv';
-	if ($('#' + service + '_syn_flood').is(':checked')) {
-		syn_flood = '1';
-	}
+	const select_id = '#' + service + 'addserv';
+	const syn_flood = $('#' + service + '_syn_flood').is(':checked') ? '1' : 0;
 	const engine = $('#' + service + '_container_engine').val() || 'native';
-	docker = engine === 'native' ? 0 : 1;
-	if ($(select_id).val() === '------' || $(select_id).val() === null) {
+	const docker = engine === 'native' ? 0 : 1;
+	if (!$(select_id).val()) {
 		let select_server = translate_div.attr('data-select_server');
 		toastr.warning(select_server);
 		return false
 	}
-	let jsonData = {};
-	let server = {
-        "master": '0',
-        "id": $(select_id + ' option:selected').attr('data-id'),
-	}
+	const server = {master: '0', id: $(select_id + ' option:selected').attr('data-id')};
 	if (service === 'haproxy') {
 		const choice = haproxyChoices.find(({version}) => version === $('#hapver').val());
 		if (haproxySelectionTarget?.host !== server.id || haproxySelectionTarget?.engine !== engine
@@ -279,15 +246,11 @@ function installService(service) {
 			server.haproxy_apt_consent = choice.consent;
 		}
 	}
-	jsonData['servers'] = {}
-	jsonData['services'] = {};
-	jsonData['services'][service] = {};
-	jsonData['syn_flood'] = syn_flood;
-	jsonData['servers'] = [];
-	jsonData['servers'].push(server);
-	jsonData['services'][service]['enabled'] = 1;
-	jsonData['services'][service]['docker'] = docker;
-	jsonData['services'][service]['container_engine'] = engine;
+	const jsonData = {
+		servers: [server],
+		services: {[service]: {enabled: 1, docker, container_engine: engine}},
+		syn_flood
+	};
 	if (service === 'haproxy') {
 		haproxySubmitting.add(server.id);
 		updateHaproxyInstallButton();
@@ -328,15 +291,11 @@ function installService(service) {
 }
 function installExporter(exporter) {
 	let exporter_id = '#' + exporter + '_exp_addserv';
-	let ext_prom = 0;
 	let nice_exporter_name = nice_names[exporter] + ' exporter';
-	if ($('#' + exporter + '_ext_prom').is(':checked')) {
-		ext_prom = '1';
-	}
 	let jsonData = {
 		"server_ip": $(exporter_id).val(),
 		"exporter_v": $('#' + exporter + 'expver').val(),
-		"ext_prom": ext_prom,
+		"ext_prom": 0,
 	}
     if (exporter==='ha_cluster') {
         if (!jsonData.server_ip) {toastr.error('Select a registered cluster node');return;}
@@ -369,6 +328,8 @@ function showExporterVersion(exporter) {
     const messages = JSON.parse($('#exporter-check-messages').text());
     const server = $('#' + exporter + '_exp_addserv').val();
     const result = $('#cur_' + exporter + '_exp_ver');
+    const button = $('#' + exporter + '_exp_install');
+    button.text($('.installer').attr('data-install'));
     const previous = exporterVersionRequests[exporter];
     // Invalidate callbacks before aborting: abort invokes the error callback too.
     const current = {};
@@ -393,6 +354,7 @@ function showExporterVersion(exporter) {
                 message = messages.not_installed;
             } else if (/^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version)) {
                 message = messages.installed.replace('{version}', version);
+                button.text($('.installer').attr('data-update'));
             }
             result.text(message).attr('aria-busy', 'false');
         },
@@ -406,68 +368,36 @@ function showExporterVersion(exporter) {
 }
 const serviceVersionRequests = {};
 function showServiceVersion(service) {
-	let install_div = service === 'haproxy' ? $('#install') : $('#' + service + '_install');
-	let ver_div = $('#cur_' + service + '_ver');
-	const server = $('#' + service + 'addserv').val();
-	const request = (serviceVersionRequests[service] || 0) + 1;
-	serviceVersionRequests[service] = request;
-	const current = () => serviceVersionRequests[service] === request
-		&& $('#' + service + 'addserv').val() === server;
-	ver_div.text('').css('font-weight', '').attr('aria-busy', 'false');
-	install_div.text('Install').attr('title', 'Install');
-	if (!server || server === '------') return;
-	ver_div.attr('aria-busy', 'true');
-	$.ajax({
-		url: "/service/" + service + "/" + $('#' + service + 'addserv option:selected').val() + "/status",
-		statusCode: {
-			404: function () {
-				if (!current()) return;
-				ver_div.text(service + ' has not installed');
-				install_div.text('Install');
-				install_div.attr('title', 'Install');
-			}
-		},
-		complete: function () {
-			if (current()) ver_div.attr('aria-busy', 'false');
-		},
-		success: function (data) {
-			if (!current()) return;
-			if (data.status === 'failed' || !data.Version) {
-				ver_div.text(service + ' has not installed');
-				install_div.text('Install');
-				install_div.attr('title', 'Install');
-			} else {
-				ver_div.text(data.Version);
-				ver_div.css('font-weight', 'bold');
-				install_div.text('Update');
-				install_div.attr('title', 'Update');
-			}
-		}
-	});
+    const messages = $('.installer').data();
+    const button = service === 'haproxy' ? $('#install') : $('#' + service + '_install');
+    const status = $('#cur_' + service + '_ver');
+    const server = $('#' + service + 'addserv').val();
+    const request = (serviceVersionRequests[service] || 0) + 1;
+    serviceVersionRequests[service] = request;
+    const current = () => serviceVersionRequests[service] === request
+        && $('#' + service + 'addserv').val() === server;
+    const missing = nice_names[service] + ' ' + messages.missing;
+    status.text('').attr('aria-busy', 'false');
+    button.text(messages.install);
+    if (!server) return;
+    status.attr('aria-busy', 'true');
+    $.ajax({
+        url: '/service/' + service + '/' + encodeURIComponent(server) + '/status',
+        error(response) {
+            if (current()) status.text(response.status === 404 ? missing : messages.failed);
+        },
+        complete() {
+            if (current()) status.attr('aria-busy', 'false');
+        },
+        success(data) {
+            if (!current()) return;
+            const installed = data.status !== 'failed' && data.Version;
+            status.text(installed ? data.Version : missing);
+            button.text(installed ? messages.update : messages.install);
+        }
+    });
 }
 function showErrorStatus(service_name, server) {
 	let something_wrong = translate_div.attr('data-something_wrong');
 	toastr.error(something_wrong + ' ' + service_name + ' ' + server);
-}
-function parseAnsibleJsonOutput(output, service_name, select_id) {
-	let was_installed = translate_div.attr('data-was_installed');
-	let server_name = '';
-	for (let k in output['ok']) {
-		if (select_id) {
-			server_name = $(select_id + ' option[value="'+k+'"]').text();
-		}
-		toastr.success(service_name + ' ' + was_installed +' ' + server_name);
-	}
-	for (let k in output['failures']) {
-		if (select_id) {
-			server_name = $(select_id + ' option[value="'+k+'"]').text();
-		}
-		showErrorStatus(service_name, server_name);
-	}
-	for (let k in output['dark']) {
-		if (select_id) {
-			server_name = $(select_id + ' option[value="'+k+'"]').text();
-		}
-		showErrorStatus(service_name, server_name);
-	}
 }

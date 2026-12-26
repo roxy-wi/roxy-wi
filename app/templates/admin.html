@@ -10,7 +10,7 @@
 		<span>{{ lang.service_diagnostics.refresh }}</span>
 	</button>
 {% endmacro %}
-<script src="{{ url_for('static', filename='js/admin/common.js', v='10.2-7') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/common.js', v='10.2-8') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/admin_settings.js', v='10.2-4') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/group.js') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/host-keys.js') }}"></script>
@@ -196,7 +196,7 @@
 {% include 'include/admin_add_user.html' %}
 {% include 'include/admin_add_server.html' %}
 <link href="{{ url_for('static', filename='css/servers.css', v='10.2-1') }}" rel="stylesheet"/>
-<link href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}" rel="stylesheet">
 {% if g.user_params['role'] != 1 %}
     <input id="new-sshgroup" type="hidden" value="{{ g.user_params['group_id'] }}">
 {% endif %}

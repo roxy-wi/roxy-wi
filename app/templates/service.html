@@ -1,6 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ lang.menu_links.hapservers.h2 }} {{ service_desc.service }}{% endblock %}
-{% block h2 %}{{ lang.menu_links.hapservers.h2 }} {{ service_desc.service }}{% endblock %}
+{% block title %}{% if ha_cluster %}{{ ha_cluster.name }} · Keepalived{% else %}{{ lang.menu_links.hapservers.h2 }} {{ service_desc.service }}{% endif %}{% endblock %}
+{% block h2 %}{{ self.title() }}{% endblock %}
 {% block content %}
 {% from 'include/input_macros.html' import input, checkbox, select, copy_to_clipboard %}
 {% set checker_disabled = '' if checker_available else 'disabled' %}
@@ -10,7 +10,24 @@
 <link href="{{ url_for('static', filename='css/chart.min.css') }}" rel="stylesheet">
 <script src="/static/js/metrics.js"></script>
 <script src="/static/js/chart.min-4.3.0.js"></script>
-{% if servers|length == 0 %} {% include 'include/getstarted.html' %} {% endif %}
+{% if ha_cluster %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ha-clusters.css', v='10.2-3') }}">
+<div class="service-overview-page ha-nodes">
+<div class="rw-panel ha-summary">
+    <dl>
+        <div><dt>{{ lang.ha_manage.nodes }}</dt><dd>{{ servers|length }}</dd></div>
+        <div><dt>{{ lang.ha_setup.primary }}</dt><dd>{{ ha_primary or '—' }}</dd></div>
+        <div><dt>VIP</dt><dd>{{ ha_vips|map(attribute='vip')|join(', ') or '—' }}</dd></div>
+    </dl>
+</div>
+{% with provider='keepalived', cluster_id=ha_cluster.id %}
+    {% include 'include/ha/cluster_actions.html' %}
+{% endwith %}
+{% if not servers|length %}<p class="rw-empty-state">{{ lang.ha_setup.no_servers }}</p>{% endif %}
+{% elif servers|length == 0 %}
+    {% include 'include/getstarted.html' %}
+{% endif %}
 <style>
 .ui-checkboxradio-label {
 	padding-bottom: 5px !important;
@@ -53,7 +70,7 @@
 	});
 </script>
 {% if not serv and servers|length %}
-<div class="service-overview-page">
+{% if not ha_cluster %}<div class="service-overview-page">{% endif %}
 <div class="service-page-toolbar rw-table-toolbar" aria-label="{{lang.words.servers|title()}}">
 	{% include 'include/service_card_filters.html' %}
 	<span id="service-poll-summary" class="service-poll-summary" aria-live="polite">
@@ -62,7 +79,7 @@
 	</span>
 </div>
 {% endif %}
-<div id="up-pannel" class="sortable{% if serv %} service-detail-layout{% else %} service-card-grid{% endif %}" data-service="{{service}}" data-status-url="/service/{{service}}/statuses">
+<div id="up-pannel" class="sortable{% if serv %} service-detail-layout{% else %} service-card-grid{% if ha_cluster %} ha-clusters-grid{% endif %}{% endif %}" data-service="{{service}}" data-status-url="/service/{{service}}/statuses">
 	{%- for s in servers %}
 		{%- if serv %}
 			{% set config_id = 'id=config_link' %}
@@ -194,7 +211,7 @@
 				<input type="hidden" id="server-name-{{s.0}}" value="{{s.1}}" />
 				<input type="hidden" id="service" value="{{service}}" />
 				{% if not serv %}
-					<a href="{{ url_for('service.services', service=service, serv=s.2) }}" title="{{lang.words.more|title()}} {{lang.words.about}} {{s.1}}" style="color: #5d9ceb">{{s.1}}</a>
+					<a href="{{ url_for('service.services', service=service, serv=s.2) }}" title="{{lang.words.more|title()}} {{lang.words.about}} {{s.1}}" {% if not ha_cluster %}style="color: #5d9ceb"{% endif %}>{{s.1}}</a>
 				{% else %}
 					{{s.1}}
 				{% endif %}
@@ -253,7 +270,7 @@
 			</div>
 			<div class="server-desc">
                 <b>IP:</b> {{ copy_to_clipboard(value=s.2, style='font-weight: bold') }}
-				{% if s.3 == '' %}
+				{% if not s.3 %}
 				{{lang.words.no_desc|title()}}
 				{% else %}
 				{{s.3|replace("'", "")}}
@@ -263,12 +280,14 @@
                 <b>{{lang.words.process_num|title()}}</b>: <span id="service-process_num-{{ s.0 }}"></span><br />
                 <b id="uptime-word-{{ s.0 }}">{{lang.words.uptime|title()}}</b>: <span id="service-uptime-{{ s.0 }}"></span>
 				<span class="service-last-checked"><b>{{lang.ux.last_checked}}:</b> <span id="service-last-checked-{{s.0}}">—</span></span>
-				<span title="Date of last configuration edit">
+				<span class="service-last-edit" title="Date of last configuration edit">
                     <b>{{lang.services.last_edit}}</b>:
 					<span id="edit_date_{{s.2}}"></span>
 				</span>
 				<div class="overflow_div">
-					{% with cluster_server_id=s.0 %}{% include 'include/service_card_cluster.html' %}{% endwith %}
+					{% if not ha_cluster %}
+						{% with cluster_server_id=s.0 %}{% include 'include/service_card_cluster.html' %}{% endwith %}
+					{% endif %}
 					{% for master in master_slave %}
 					{% if master.3 == s.2 %}
 						{{lang.words.slave_for}}: <b>{{ copy_to_clipboard(value=master.0, style='font-weight: bold') }}</b>
@@ -348,7 +367,7 @@
 		{% endif %}
 	{% endfor %}
 </div>
-	{% if not serv and servers|length %}
+	{% if ha_cluster or (not serv and servers|length) %}
 </div>
 	{% endif %}
 	{% if serv %}

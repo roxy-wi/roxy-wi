@@ -35,7 +35,7 @@ from app.views.service.certificate_views import (
     CertificateCreateView, CertificateFileView, CertificateHistoryView, CertificateUploadView,
 )
 from app.modules.roxywi.class_models import DomainName
-from app.modules.roxywi.exception import RoxywiPermissionError
+from app.modules.roxywi.exception import RoxywiPermissionError, RoxywiResourceNotFound
 from app.modules.subscription.access import MANAGED_SERVICES, is_feature_available, require_feature
 from app.modules.roxywi.error_handler import safe_error_message
 
@@ -166,17 +166,30 @@ def service_statuses(service):
 @check_services
 @get_user_params()
 def services(service, serv):
+    return render_service_page(service, serv)
+
+
+def render_service_page(service, serv, *, ha_cluster=None):
+    """Render the service cards with the same status and tool context for HA members."""
     worker_states = service_event_sql.worker_summary(group_id=int(g.user_params['group_id']))
     tool_availability = {name: worker_states.get(name, {}).get('active', 0) > 0 for name in ('checker', 'metrics')}
     service_desc = service_sql.select_service(service)
-    servers = roxywi_common.get_dick_permit(virt=1, service=service_desc.slug)
+    if ha_cluster is not None:
+        try:
+            router_id = ha_sql.get_router_id(ha_cluster.id, default_router=1)
+        except RoxywiResourceNotFound:
+            # Like the HA inventory, keep an incomplete registration visible.
+            servers = []
+        else:
+            servers = list(ha_sql.select_cluster_master_slaves(ha_cluster.id, g.user_params['group_id'], router_id))
+    else:
+        servers = roxywi_common.get_dick_permit(virt=1, service=service_desc.slug)
+        if len(servers) == 1:
+            serv = servers[0][2]
     servers_with_status1 = []
     waf_server = ''
     cmd = "ps ax |grep -e 'keep_alive.py' |grep -v grep |wc -l"
     keep_alive, stderr = server_mod.subprocess_execute(cmd)
-
-    if len(servers) == 1:
-        serv = servers[0][2]
 
     if serv:
         if roxywi_common.check_is_server_in_group(serv):
@@ -227,7 +240,7 @@ def services(service, serv):
                          for row in docker_settings if row.value == '1'}
     user_subscription = roxywi_common.return_user_subscription()
     kwargs = {
-        'clusters': ha_sql.select_ha_cluster_name_and_slaves(),
+        'clusters': [] if ha_cluster else ha_sql.select_ha_cluster_name_and_slaves(),
         'master_slave': server_sql.is_master(0, master_slave=1),
         'user_subscription': user_subscription,
         'checker_available': tool_availability['checker'] and is_feature_available(MANAGED_SERVICES, user_subscription),
@@ -244,6 +257,12 @@ def services(service, serv):
         'keep_alive': ''.join(keep_alive)
     }
 
+    if ha_cluster is not None:
+        kwargs.update(
+            ha_cluster=ha_cluster,
+            ha_primary=next((row[1] for row in servers if row[31]), None),
+            ha_vips=ha_sql.select_cluster_vips(ha_cluster.id),
+        )
     return render_template('service.html', **kwargs)
 
 

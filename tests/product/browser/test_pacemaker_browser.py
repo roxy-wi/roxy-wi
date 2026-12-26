@@ -270,6 +270,8 @@ def test_viewer_sees_status_without_management_actions(logged_in, product_url, c
     expect(page.locator('#pcmk-nodes tr')).to_have_count(2)
     expect(page.locator('#pacemaker-app .admin-actions-toggle')).to_have_count(0)
     expect(page.locator('#pcmk-register')).to_have_count(0)
+    expect(page.locator('[data-ha-panel="maintenance"]')).to_have_count(0)
+    expect(page.locator('[data-ha-panel="readiness"]')).to_be_visible()
 
 
 def test_initial_server_load_failure_can_be_retried(logged_in, product_url):
@@ -318,3 +320,28 @@ def test_expanded_forms_and_menus_fit_the_workspace(logged_in, product_url, clus
         box = control.bounding_box()
         parent = control.locator('..').bounding_box()
         assert box['width'] <= parent['width'] + 1
+
+
+def test_overview_switch_does_not_keep_previous_actions_or_quorum(logged_in, product_url, cluster_host):
+    page = logged_in
+    page.set_viewport_size(dict(width=320, height=760))
+
+    def registrations(route):
+        response = route.fetch()
+        data = response.json()
+        data['data'].append(dict(data['data'][0], id=999, name='Offline cluster'))
+        route.fulfill(response=response, json=data)
+
+    page.route('**/pacemaker/api', registrations)
+    page.route('**/pacemaker/api/999/**', lambda route: route.fulfill(status=502, json={'error': 'Node offline'}))
+    open_cluster(page, product_url)
+    expect(page.locator('#pcmk-dc')).to_have_text('node-1')
+    assert_no_page_overflow(page)
+    page.locator('#pcmk-cluster-button').click()
+    page.get_by_role('option', name='Offline cluster', exact=True).click()
+    expect(page.locator('#pcmk-message')).to_contain_text('Node offline')
+    expect(page.locator('#pcmk-quorum')).to_have_text('—')
+    expect(page.locator('#pcmk-nodes tr, #pcmk-resources tr')).to_have_count(0)
+    for panel in ['readiness', 'maintenance']:
+        link = page.locator(f'[data-ha-panel="{panel}"]')
+        assert 'cluster=999' in link.get_attribute('href')

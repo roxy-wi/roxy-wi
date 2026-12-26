@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from pathlib import Path
@@ -5,7 +6,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
-from app.modules.db.db_model import InstallationTasks, Server
+from app.modules.db.db_model import InstallationTasks, PacemakerCluster, Server
 from app.modules.operations.queue import deserialize_operation_payload
 from app.modules.service.haproxy_releases import Target
 
@@ -17,14 +18,120 @@ UBUNTU = Target('ubuntu', '26.04', 'resolute', 'aarch64', 'apt')
 ROCKY = Target('rocky', '9.7', 'blue', 'x86_64', 'dnf')
 
 
+def choose_option(page, field, name):
+    page.locator(f'#{field}-button').click()
+    page.get_by_role('option', name=name, exact=True).click()
+
+
 def choose_version(page, version):
-    page.locator('#hapver-button').click()
-    page.get_by_role('option', name=version, exact=True).click()
+    choose_option(page, 'hapver', version)
 
 
 def select_host(page, name):
-    page.locator('#haproxyaddserv-button').click()
-    page.get_by_role('option', name=name, exact=True).click()
+    choose_option(page, 'haproxyaddserv', name)
+
+
+@pytest.mark.parametrize('width,theme', [(320, 'dark'), (390, 'light'), (768, 'light'), (1280, 'dark')])
+def test_installer_tabs_fit_viewport(logged_in, product_url, monkeypatch, width, theme):
+    monkeypatch.setattr('app.modules.common.common.is_tool', lambda *_: True)
+    page = logged_in
+    page.set_viewport_size({'width': width, 'height': 820})
+    page.add_init_script(f"localStorage.setItem('theme', '{theme}')")
+    page.context.add_cookies([{'name': 'lang', 'value': 'ru', 'url': product_url}])
+    page.goto(product_url + '/install#service')
+    if theme == 'dark':
+        expect(page.locator('#service .rw-panel')).to_have_css('background-color', 'rgb(31, 31, 31)')
+    expect(page.locator('#haproxy-source-help')).to_be_hidden()
+    expect(page.locator('#service [data-engine="podman"]:visible')).to_have_count(0)
+    choose_option(page, 'nginx_container_engine', 'Podman')
+    expect(page.locator('#service [data-engine="podman"]:visible')).to_have_count(1)
+    expect(page.locator('#nginx_install')).to_be_disabled()
+    for tab in ('service', 'monitoring', 'geolite2'):
+        page.locator(f'#admin-tabs a[href="#{tab}"]').click()
+        panel = page.locator('#' + tab)
+        expect(panel).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        controls = panel.locator('.ui-selectmenu-button, .rw-button, .select2-selection, input')
+        assert controls.evaluate_all("""items => items.every(item => {
+            const rect = item.getBoundingClientRect();
+            return !rect.width || (rect.left >= 0 && rect.right <= window.innerWidth);
+        })""")
+        if width <= 390:
+            assert panel.locator('.install-fields').evaluate_all("""rows => rows.every(row =>
+                getComputedStyle(row).gridTemplateColumns.split(' ').length === 1)""")
+
+
+def test_monitoring_cluster_fields_and_metrics(logged_in, product_url, product, monkeypatch):
+    monkeypatch.setattr('app.modules.common.common.is_tool', lambda *_: True)
+    PacemakerCluster.create(name='Pair', group_id=1, servers=json.dumps([{'server_id': product.server.server_id}]))
+    Server.create(server_id=12, hostname='Not a member', ip='192.0.2.12', group_id='1', cred_id=11)
+    page = logged_in
+    page.set_viewport_size({'width': 320, 'height': 720})
+    page.route('**/install/exporter/ha_cluster/version/*', lambda route: route.fulfill(body='1.4.3'))
+    page.route('**/install/exporter/ha_cluster/status/*', lambda route: route.fulfill(json={'data': {
+        'installed': True, 'version': '1.4.3', 'active': True, 'listen_address': '0.0.0.0', 'port': 9664,
+        'metrics_available': True, 'samples': 1, 'pacemaker_available': True, 'corosync_available': True,
+        'metrics': ['ha_cluster_pacemaker_node_status'],
+    }}))
+    page.goto(product_url + '/install#monitoring')
+    expect(page.locator('#nodeexpver')).to_have_value('1.12.0')
+    expect(page.locator('#node_exp_addserv option[value="192.0.2.12"]')).to_have_count(1)
+    expect(page.locator('#ha_cluster_exp_addserv option[value="192.0.2.12"]')).to_have_count(0)
+    expect(page.locator('#ha_cluster_exp_install')).to_be_disabled()
+    choose_option(page, 'ha_cluster_exp_addserv', product.server.hostname)
+    expect(page.locator('#cur_ha_cluster_exp_ver')).to_contain_text('1.4.3')
+    expect(page.locator('#ha_cluster_exp_listen')).to_have_value(product.server.ip)
+    expect(page.locator('#ha_cluster_exp_install')).to_be_enabled()
+    expect(page.locator('#ha_cluster_exp_install')).to_have_text('Update')
+    page.locator('#ha_cluster_exp_check').click()
+    expect(page.locator('#ha_cluster_exp_status')).to_contain_text(f'{product.server.ip}:9664/metrics')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+
+
+def test_geoip_install_requires_current_server_and_service(logged_in, product_url, product, monkeypatch):
+    monkeypatch.setattr('app.modules.common.common.is_tool', lambda *_: True)
+    page = logged_in
+    pending = []
+    page.route('**/install/geoip/haproxy/*', lambda route: pending.append(route))
+    page.route('**/install/geoip/nginx/*', lambda route: route.fulfill(body='GeoLite2-Country.mmdb'))
+    page.goto(product_url + '/install#geolite2')
+    button = page.locator('#geoip_install')
+    choose_option(page, 'geoipserv', product.server.hostname)
+    expect(button).to_be_disabled()
+    choose_option(page, 'geoip_service', 'HAProxy')
+    expect(button).to_be_disabled()
+    choose_option(page, 'geoip_service', 'NGINX')
+    expect(page.locator('#cur_geoip')).to_have_text('Installed')
+    with page.expect_response('**/install/geoip/haproxy/*'):
+        pending.pop().fulfill(body='No such file or directory')
+    page.wait_for_function('jQuery.active === 0')
+    expect(button).to_be_disabled()
+    expect(page.locator('#cur_geoip')).to_have_text('Installed')
+    page.route('**/install/geoip/haproxy/*', lambda route: route.fulfill(body='No such file or directory'))
+    choose_option(page, 'geoip_service', 'HAProxy')
+    expect(button).to_be_enabled()
+    expect(page.locator('#updating_geoip')).to_be_checked()
+    page.locator('#updating_geoip').uncheck()
+    page.route('**/install/geoip', lambda route: route.fulfill(json={'status': 'accepted', 'tasks_ids': []}))
+    with page.expect_request('**/install/geoip') as submitted:
+        button.click()
+    assert submitted.value.post_data_json == {'server_ip': product.server.ip, 'service': 'haproxy', 'update': 0}
+
+
+def test_installer_without_ansible_keeps_country_lookup(logged_in, product_url, monkeypatch):
+    monkeypatch.setattr('app.modules.common.common.is_tool', lambda *_: False)
+    page = logged_in
+    page.set_viewport_size({'width': 320, 'height': 720})
+    page.goto(product_url + '/install#service')
+    for tab in ('service', 'monitoring', 'geolite2'):
+        page.locator(f'#admin-tabs a[href="#{tab}"]').click()
+        expect(page.locator(f'#{tab} a[href$="#ansible"]')).to_be_visible()
+        expect(page.locator(f'#{tab} .install-fields')).to_have_count(0)
+    page.locator('#select2-geoip_select-container').click()
+    page.locator('.select2-search__field').fill('Somalia')
+    page.get_by_role('option', name='Somalia SO', exact=True).click()
+    expect(page.locator('#geoip_select')).to_have_value('Somalia SO')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
 
 
 @pytest.mark.parametrize('service,button', [('haproxy','install'),('nginx','nginx_install'),('apache','apache_install')])
@@ -176,7 +283,7 @@ def test_installer_ignores_release_response_for_previous_host(
     status_pending = []
     page.route('**/service/haproxy/192.0.2.11/status', lambda route: status_pending.append(route))
     current_status = {'status': 'failed'} if old_status == 200 else {'Version': '3.0.12'}
-    expected_version = 'haproxy has not installed' if old_status == 200 else '3.0.12'
+    expected_version = 'HAProxy is not installed' if old_status == 200 else '3.0.12'
     expected_button = 'Install' if old_status == 200 else 'Update'
     page.route('**/service/haproxy/192.0.2.12/status', lambda route: route.fulfill(json=current_status))
     stored = []

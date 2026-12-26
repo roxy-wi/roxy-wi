@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('ha-clusters');
     if (!root) return;
+    const labels = JSON.parse(document.getElementById('ha-labels').textContent);
     const grid = root.querySelector('.ha-clusters-grid'), snapshots = new Map(), health = new Map();
     const healthRequests = new Set(), serviceHealth = new Map();
     const controllers = {readiness: window.RoxywiHAReadiness, maintenance: window.RoxywiHAMaintenance};
@@ -17,8 +18,8 @@ document.addEventListener('DOMContentLoaded', () => {
     Object.entries(controllers).forEach(([name, controller]) => {
         dialogs[name] = jQuery('#ha-' + name + '-dialog').dialog({
             autoOpen: false, modal: true, resizable: false, draggable: false,
-            classes: {'ui-dialog': 'rw-dialog-responsive ha-cluster-dialog'},
-            open() { jQuery('.ui-widget-overlay').last().addClass('ha-cluster-overlay'); },
+            classes: {'ui-dialog': 'admin-editor-dialog rw-dialog-responsive ha-cluster-dialog'},
+            open: openHaWizard,
             close() {
                 controller.close(); activePanel = null;
                 const url = new URL(window.location.href);
@@ -35,7 +36,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const dialog = dialogs[panel];
         sizeDialog(dialog);
         dialog.dialog('widget').find('.ui-dialog-title').text(
-            (panel === 'readiness' ? 'HA readiness' : 'Node maintenance') + ' · ' + context.name);
+            labels[panel] + ' · ' + context.name);
         activePanel = panel;
         dialog.dialog('open'); controllers[panel].open(context);
         const url = new URL(window.location.href);
@@ -52,8 +53,8 @@ document.addEventListener('DOMContentLoaded', () => {
             case 'readiness': case 'maintenance': openPanel(card, action.dataset.haAction, action.dataset.change); break;
             case 'edit': createHaClusterStep1(true, id); break;
             case 'delete': confirmDeleteCluster(id); break;
-            case 'vip': add_vip_ha_cluster(id, name); break;
-            case 'edit-vip': add_vip_ha_cluster(id, name, action.dataset.vipId, action.dataset.vip, 1); break;
+            case 'vip': openVipEditor(id, name); break;
+            case 'edit-vip': openVipEditor(id, name, action.dataset.vipId, action.dataset.vip); break;
         }
     });
     function showPlans() {
@@ -87,22 +88,35 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!document.hidden) plansTimer = setTimeout(refreshPlans, 10000);
         }
     }
+    function showVipOwners(card, state) {
+        const members = new Map(Array.from(card.querySelectorAll('[data-member-id]'),
+            row => [Number(row.dataset.memberId), row.querySelector('strong').textContent.trim()]));
+        const vips = new Map((state?.vips || []).map(item => [item.vip, item]));
+        for (const row of card.querySelectorAll('[data-address]')) {
+            const vip = vips.get(row.dataset.address);
+            const badge = row.querySelector('[data-ha-owner]');
+            const owners = (vip?.owners || []).map(id => members.get(id) || '#' + id);
+            badge.hidden = !owners.length;
+            badge.textContent = owners.length ? labels.vip_owner + ' · ' + owners.join(', ') : '';
+            badge.className = 'rw-status-badge rw-status-' + (vip?.status === 'ok' ? 'running'
+                : vip?.status === 'error' ? 'stopped' : 'stale');
+        }
+    }
     function showPacemakerStatus(card, state) {
-        if (card.dataset.haProvider !== 'pacemaker') return;
         const isTrue = value => value === true || value === 'true';
         const nodes = new Map((state?.nodes || []).map(node => [node.name, node]));
         for (const row of card.querySelectorAll('[data-ha-node]')) {
             const node = nodes.get(row.dataset.haNode), badge = row.querySelector('[data-ha-node-status]');
-            const [label, tone] = !node ? ['Unknown', 'stale']
-                : isTrue(node.unclean) ? ['Unclean', 'stopped']
-                : !isTrue(node.online) ? ['Offline', 'stopped']
-                : isTrue(node.maintenance) ? ['Maintenance', 'unavailable']
-                : isTrue(node.standby) ? ['Standby', 'unavailable'] : ['Online', 'running'];
+            const [label, tone] = !node ? [labels.unknown, 'stale']
+                : isTrue(node.unclean) ? [labels.unclean, 'stopped']
+                : !isTrue(node.online) ? [labels.offline, 'stopped']
+                : isTrue(node.maintenance) ? [labels.in_service, 'unavailable']
+                : isTrue(node.standby) ? [labels.standby, 'unavailable'] : [labels.online, 'running'];
             badge.textContent = label;
             badge.className = 'rw-status-badge rw-status-' + tone;
         }
         const quorum = card.querySelector('[data-ha-quorum]');
-        quorum.textContent = !state ? 'Unknown' : state.quorate ? 'Available' : 'No quorum';
+        quorum.textContent = !state ? labels.unknown : state.quorate ? labels.available : labels.no_quorum;
         quorum.className = 'rw-status-badge rw-status-' + (!state ? 'stale' : state.quorate ? 'running' : 'stopped');
         card.querySelector('[data-ha-coordinator]').textContent = state?.dc || '—';
         card.querySelector('[data-ha-failures]').textContent = state?.failures ?? '—';
@@ -110,18 +124,18 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!state) { resources.textContent = '—'; return; }
         const active = state.resources.filter(resource => isTrue(resource.active)).length;
         const failed = state.resources.filter(resource => isTrue(resource.failed) || isTrue(resource.blocked)).length;
-        resources.textContent = `${active} / ${state.resources.length} active` + (failed ? ` · ${failed} failed / blocked` : '');
+        resources.textContent = `${active} / ${state.resources.length} ${labels.active}` + (failed ? ` · ${failed} ${labels.failed.toLowerCase()} / ${labels.blocked.toLowerCase()}` : '');
     }
     function showHealth(card, status, title, state) {
         const [label, tone, border] = ({
             ok: ['UP', 'running', 'up'], healthy: ['UP', 'running', 'up'],
             error: ['DOWN', 'stopped', 'down'], failed: ['DOWN', 'stopped', 'down'],
-            'quorum-lost': ['No quorum', 'stopped', 'down'],
-            'node-unavailable': ['Node unavailable', 'unavailable', 'unknown'],
-            'resource-failed': ['Resource failed', 'stopped', 'down'],
-            'witness-unavailable': ['Witness unavailable', 'unavailable', 'unknown'],
-            warning: ['Degraded', 'unavailable', 'unknown']
-        })[status] || ['Unknown', 'stale', 'dis'];
+            'quorum-lost': [labels.no_quorum, 'stopped', 'down'],
+            'node-unavailable': [labels.node_down, 'unavailable', 'unknown'],
+            'resource-failed': [labels.resource_down, 'stopped', 'down'],
+            'witness-unavailable': [labels.witness_down, 'unavailable', 'unknown'],
+            warning: [labels.degraded, 'unavailable', 'unknown']
+        })[status] || [labels.unknown, 'stale', 'dis'];
         const badge = card.querySelector('[data-ha-health]');
         badge.dataset.haHealth = status;
         badge.className = 'rw-status-badge service-status-badge rw-status-' + tone;
@@ -129,7 +143,8 @@ document.addEventListener('DOMContentLoaded', () => {
         badge.title = title;
         card.classList.remove('div-server-head-up', 'div-server-head-down', 'div-server-head-unknown', 'div-server-head-dis');
         card.classList.add('div-server-head-' + border);
-        showPacemakerStatus(card, state);
+        if (card.dataset.haProvider === 'pacemaker') showPacemakerStatus(card, state);
+        else showVipOwners(card, state);
     }
     async function checkHealth(card) {
         if (!card.querySelector('.ha-card-member') || healthRequests.has(key(card))) return;
@@ -138,7 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             const response = await jQuery.ajax({url: card.dataset.haStatusUrl, global: false});
             status = card.dataset.haProvider === 'pacemaker' ? response.health : response.status;
-            state = response.data;
+            state = card.dataset.haProvider === 'pacemaker' ? response.data : response;
             title = (response.message ? response.message + '\n' : '') +
                 'Last checked: ' + new Date().toLocaleString();
         } catch (error) { status = 'unknown'; title = errorText(error, 'Unable to check cluster status'); }
@@ -164,9 +179,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (current) { current.dataset.state = status; current.title = title; }
         }
     }
-    async function refresh() {
+    let changedCard = null;
+    async function refresh(changedId) {
         clearTimeout(cardsTimer);
+        if (changedId) changedCard = changedId;
         if (cardsLoading || document.hidden) return;
+        const changed = changedCard;
+        changedCard = null;
         cardsLoading = true;
         try {
             const html = await jQuery.ajax({url: root.dataset.cards, dataType: 'html', global: false});
@@ -179,9 +198,16 @@ document.addEventListener('DOMContentLoaded', () => {
             for (const card of incoming) {
                 const current = document.getElementById(card.id), snapshot = card.outerHTML;
                 if (!current) { grid.append(card); snapshots.set(card.id, snapshot); }
-                else if (snapshots.get(card.id) !== snapshot && !current.contains(document.activeElement) &&
+                else if (snapshots.get(card.id) !== snapshot &&
+                    (card.id === changed || !current.contains(document.activeElement)) &&
                     !current.querySelector('.admin-actions-toggle[aria-expanded="true"]')) {
+                    const focused = current.contains(document.activeElement) ? document.activeElement : null;
                     current.replaceWith(card); snapshots.set(card.id, snapshot);
+                    if (focused) {
+                        const vip = Array.from(card.querySelectorAll('[data-vip-id]')).find(item =>
+                            item.dataset.vipId === focused.dataset.vipId);
+                        (vip || card.querySelector('.admin-actions-toggle')).focus({preventScroll: true});
+                    }
                 }
                 const saved = health.get(key(card));
                 if (saved) showHealth(document.getElementById(card.id), saved.status, saved.title, saved.state);
@@ -211,7 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
             feedback.dataset.error = 'cards';
         } finally {
             cardsLoading = false;
-            if (!document.hidden) cardsTimer = setTimeout(refresh, 60000);
+            if (!document.hidden) cardsTimer = setTimeout(refresh, changedCard ? 0 : 60000);
         }
     }
     document.addEventListener('visibilitychange', () => {

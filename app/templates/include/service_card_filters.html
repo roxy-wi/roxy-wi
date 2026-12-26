@@ -1,8 +1,8 @@
-<label class="rw-form-field" for="service-server-search">
+<label class="rw-form-field{% if ha_cluster %} admin-fields{% endif %}" for="service-server-search">
     <span>{{ lang.ux.search }}</span>
     <input type="search" id="service-server-search" placeholder="{{ lang.ux.search }} {{ lang.words.servers }}">
 </label>
-<label class="rw-form-field" for="service-status-filter">
+<label class="rw-form-field{% if ha_cluster %} admin-fields{% endif %}" for="service-status-filter">
     <span>{{ lang.words.status|title }}</span>
     <select id="service-status-filter" {% if status_filter_disabled|default(true) %}disabled{% endif %}>
         <option value="all">{{ lang.ux.all }}</option>

@@ -1,25 +1,35 @@
 {% import 'languages/'+lang|default('en')+'.html' as lang %}
-{% from 'include/input_macros.html' import input %}
-<div class="enabled-check" id="enabled-check">
-    {%- for s in slaves -%}
-    {%- if not s.31 -%}
-    <div class="{{ loop.cycle('odd', 'even') }}" id="remove_check-{{s.0}}" data-name="{{ s.1 }}">
-        <div class="check-name">
-            <div style="width: 150px; display: inline-block;">{{ s.1|replace("'", "") }}</div>
-            <span class="slave_int" id="slave_int_div-{{s.0}}" data-ip="{{s.2}}">
-                {{ input('slave_int-'+s.0|string(), value=s.32, size='7', title=lang.phrases.int_vrrp + ' ' +lang.ha_page.start_enter) }}
-            </span>
-        </div>
-        <div class="add_user_group check-button" data-ip="{{s.2}}" onclick="removeCheckFromStatus({{s.0}}, this.dataset.ip)">-</div>
+<section class="admin-field">
+    <h3>{{ lang.ha_setup.available }}</h3>
+    <div id="all-checks" class="ha-server-list">
+        {% for server in free_servers %}
+            <div class="ha-member" id="add_check-{{ server.server_id }}" data-name="{{ server.hostname }}">
+                <div class="check-name" title="{{ server.desc }}">{{ server.hostname }}</div>
+                <button type="button" class="rw-icon-button check-button" data-ip="{{ server.ip }}"
+                        aria-label="{{ lang.words.add|title }} {{ server.hostname }}"
+                        onclick="addCheckToStatus({{ server.server_id }}, this.dataset.ip)">+</button>
+            </div>
+        {% endfor %}
     </div>
-    {%- endif -%}
-    {%- endfor -%}
-</div>
-<div id="all-checks">
-    {% for s in free_servers %}
-    <div class="{{ loop.cycle('odd', 'even') }} all-checks" id="add_check-{{ s.server_id }}" data-name="{{ s.hostname }}">
-        <div class="check-name" title="{{s.desc}}" data-help="{{s.desc}}">{{ s.hostname|replace("'", "") }}</div>
-        <div class="add_user_group check-button" title="{{lang.words.add|title()}} {{lang.words.service}}" data-ip="{{s.ip}}" onclick="addCheckToStatus('{{ s.server_id }}', this.dataset.ip)">+</div>
+    <p class="admin-note">{{ lang.ha_setup.no_servers }}</p>
+</section>
+<section class="admin-field">
+    <h3>{{ lang.ha_setup.backups }} <span class="need-field">*</span></h3>
+    <div id="enabled-check" class="ha-server-list">
+        {% for s in slaves if not s.31 %}
+            <div class="ha-member" id="remove_check-{{ s.0 }}" data-name="{{ s.1 }}">
+                <div class="check-name">
+                    <div>{{ s.1 }}</div>
+                    <span class="slave_int" id="slave_int_div-{{ s.0 }}" data-ip="{{ s.2 }}">
+                        <input id="slave_int-{{ s.0 }}" value="{{ s.32 }}" placeholder="eth0" required
+                               aria-label="{{ lang.words.interface|title }} {{ s.1 }}" autocomplete="off">
+                    </span>
+                </div>
+                <button type="button" class="rw-icon-button check-button" data-ip="{{ s.2 }}"
+                        aria-label="{{ lang.words.delete|title }} {{ s.1 }}"
+                        onclick="removeCheckFromStatus({{ s.0 }}, this.dataset.ip)">−</button>
+            </div>
+        {% endfor %}
     </div>
-    {% endfor %}
-</div>
+    <p class="admin-note">{{ lang.ha_setup.add_backup }}</p>
+</section>

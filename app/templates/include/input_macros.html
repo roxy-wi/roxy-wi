@@ -1,3 +1,19 @@
+{% macro admin_check(id, text, checked=false) %}
+    <label class="setting-control admin-check" for="{{ id }}">
+        <input type="checkbox" id="{{ id }}" name="{{ id }}"{% if checked %} checked{% endif %}>
+        <span>{{ text }}</span>
+    </label>
+{% endmacro %}
+
+{% macro runtime_field(id, labels) %}
+    <label for="{{ id }}">{{ labels.runtime }}</label>
+    <select id="{{ id }}" name="{{ id }}">
+        <option value="native">{{ labels.native }}</option>
+        <option value="docker">Docker</option>
+        <option value="podman">Podman</option>
+    </select>
+{% endmacro %}
+
 {% macro settings_heading(section, title, count) -%}
     <h3>
         <button type="button" class="settings-toggle plus-after" id="{{ section }}-section-head"

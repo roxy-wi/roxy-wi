@@ -117,3 +117,25 @@ def test_viewer_cannot_open_setup_and_old_installer_is_removed(
     page.goto(product_url + '/ha/cluster?setup=new')
     expect(page.locator('#ha-corosync-dialog')).to_have_count(0)
     expect(page.get_by_role('button', name='Create Corosync cluster', exact=True)).to_have_count(0)
+
+
+def test_registration_fields_fit_narrow_screen(logged_in, product_url, product):
+    page = logged_in
+    page.set_viewport_size({'width': 320, 'height': 640})
+    page.context.add_cookies([{'name': 'lang', 'value': 'ru', 'url': product_url}])
+    page.goto(product_url + '/ha/cluster?setup=new')
+    panel = page.locator('#ha-corosync-dialog')
+    rows = panel.locator('#pcmk-members tr')
+    expect(rows).to_have_count(2)
+    page.locator('#pcmk-add-member').click()
+    expect(rows).to_have_count(3)
+    expect(page.locator('#pcmk-registration-quorum')).to_be_hidden()
+    expect(rows.last.locator('[data-field=nodeid]')).to_have_value('3')
+    assert panel.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+    for row in rows.all():
+        expect(row.locator('label')).to_have_count(4)
+        assert row.locator('input:visible, .ui-selectmenu-button, button').evaluate_all(
+            'fields => fields.every(el => el.getBoundingClientRect().right <= window.innerWidth)')
+    rows.last.get_by_role('button', name='Удалить').click()
+    expect(rows).to_have_count(2)
+    expect(page.locator('#pcmk-registration-quorum')).to_be_visible()

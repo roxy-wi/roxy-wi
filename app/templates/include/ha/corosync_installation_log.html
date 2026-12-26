@@ -1,9 +1,12 @@
         <section id="pcmk-installation-panel" class="rw-panel" {% if view not in ['logs', 'history'] %}hidden{% endif %}>
-            <h3>Installation logs</h3>
+            <h3>{{ lang.ha_setup.logs }}</h3>
             <div class="rw-table-toolbar">
-                <label for="pcmk-installation-task">Installation</label>{{ select('pcmk-installation-task', values={}) }}
-                <button type="button" id="pcmk-installation-refresh" class="rw-button rw-button-secondary">Refresh log</button>
+                <div class="{% if view == 'setup' %}admin-fields setting-control{% else %}rw-form-field{% endif %}">
+                    <label for="pcmk-installation-task">{{ lang.words.installation|title }}</label>
+                    {{ select('pcmk-installation-task', values={}) }}
+                </div>
+                <button type="button" id="pcmk-installation-refresh" class="rw-button rw-button-secondary">{{ lang.ha_setup.refresh_log }}</button>
             </div>
-            <p id="pcmk-installation-status" class="rw-form-help" role="status">No installations yet</p>
+            <p id="pcmk-installation-status" class="rw-form-help" role="status" data-empty="{{ lang.ha_setup.no_logs }}">{{ lang.ha_setup.no_logs }}</p>
             <pre id="pcmk-installation-output" class="rw-notification-raw"></pre>
         </section>

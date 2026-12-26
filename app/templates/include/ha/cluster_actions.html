@@ -1,0 +1,13 @@
+<nav class="ha-management rw-table-toolbar" aria-label="{{ lang.ha_page.ha }}">
+    <a class="rw-button rw-button-secondary" href="{{ url_for('ha.cluster_index') }}">
+        <span class="fas fa-arrow-left" aria-hidden="true"></span> {{ lang.ha_manage.all }}
+    </a>
+    {% for panel, icon in [('readiness', 'clipboard-check'), ('maintenance', 'tools')] %}
+        {% if panel == 'readiness' or g.user_params['role']|int <= 3 %}
+        <a class="rw-button rw-button-secondary" data-ha-panel="{{ panel }}"
+           href="{{ url_for('ha.cluster_index', provider=provider, cluster=cluster_id, panel=panel) }}">
+            <span class="fas fa-{{ icon }}" aria-hidden="true"></span> {{ lang.ha_manage[panel] }}
+        </a>
+        {% endif %}
+    {% endfor %}
+</nav>

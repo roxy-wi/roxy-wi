@@ -2,211 +2,132 @@
 {% block title %}{{ lang.ha_page.has }} {% endblock %}
 {% block h2 %}{{ lang.ha_page.has }} {% endblock %}
 {% block content %}
-{% from 'include/input_macros.html' import input, checkbox, copy_to_clipboard, select %}
-<link rel="stylesheet" href="{{ url_for('static',filename='css/pacemaker.css',v='10.0-3') }}">
-<script src="{{ url_for('static', filename='js/ha.js', v='10.1-3') }}"></script>
-<script src="/static/js/overview.js"></script>
-<link href="{{ url_for('static', filename='css/servers.css') }}" rel="stylesheet"/>
-<link href="{{ url_for('static', filename='css/ha.css') }}" rel="stylesheet">
+{% from 'include/input_macros.html' import admin_check, runtime_field %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/pacemaker.css', v='10.2-2') }}">
+<script src="{{ url_for('static', filename='js/ha.js', v='10.2-2') }}"></script>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/table-6.3.9.css') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/ha-clusters.css', v='10.0-5') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ha-clusters.css', v='10.2-3') }}">
+<script type="application/json" id="ha-labels">{{ lang.ha_manage|tojson }}</script>
 <main id="ha-clusters" class="service-overview-page" data-cards="{{ url_for('ha.cluster_cards') }}" data-plans="{{ url_for('ha.maintenance_active') if maintenance_enabled else '' }}">
     {% if g.user_params['role']|int <= 3 %}
     <div class="rw-table-toolbar">
-        {% if '5' in g.user_params['user_services'].split() %}<button type="button" class="rw-button rw-button-primary" onclick="createHaClusterStep1()" {% if not is_needed_tool %}disabled title="Ansible is required to create a Keepalived cluster"{% endif %}>Create Keepalived cluster</button>{% endif %}
-        {% if '7' in g.user_params['user_services'].split() %}<button type="button" class="rw-button rw-button-secondary" data-ha-setup="">Create Corosync cluster</button>{% endif %}
+        {% if '5' in g.user_params['user_services'].split() %}<button type="button" class="rw-button rw-button-primary" onclick="createHaClusterStep1()" {% if not is_needed_tool %}disabled title="{{ lang.ha_setup.ansible }}"{% endif %}>{{ lang.ha_setup.keep }}</button>{% endif %}
+        {% if '7' in g.user_params['user_services'].split() %}<button type="button" class="rw-button rw-button-secondary" data-ha-setup="">{{ lang.ha_setup.corosync }}</button>{% endif %}
     </div>
     {% endif %}
     <p id="ha-clusters-message" class="rw-form-help" role="status" aria-live="polite"></p>
     <div class="service-card-grid ha-clusters-grid"></div>
-    <p id="ha-clusters-empty" class="rw-empty-state" hidden>No HA clusters registered in this group.</p>
-    <aside class="alert alert-info rw-page-help">Manage Keepalived and Corosync / Pacemaker clusters here. Open Actions on a cluster to check readiness or plan node maintenance. Each window includes the history for that cluster.</aside>
+    <p id="ha-clusters-empty" class="rw-empty-state" hidden>{{ lang.ha_setup.empty }}</p>
+    <aside class="alert alert-info rw-page-help">{{ lang.ha_setup.help }}</aside>
 </main>
 {% if g.user_params['role']|int <= 3 and '7' in g.user_params['user_services'].split() %}
 <div id="ha-corosync-dialog" style="display: none">{% include 'include/ha/corosync_setup.html' %}</div>
-<script src="{{ url_for('static', filename='js/pacemaker.js', v='10.0-3') }}" defer></script>
+<script src="{{ url_for('static', filename='js/pacemaker.js', v='10.2-3') }}" defer></script>
 {% endif %}
 <div id="ha-readiness-dialog" style="display: none">{% include 'include/ha/readiness.html' %}</div>
 <div id="ha-maintenance-dialog" style="display: none">{% include 'include/ha/maintenance.html' %}</div>
-<div id="create-ha-cluster-step-1" style="display: none;">
-    <table class="overview" id="create-ha-cluster-step-1-overview"
-           title="{{lang.words.create|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}"
-           data-edit="{{lang.words.edit|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}">
-        {% include 'include/tr_validate_tips.html' %}
-        <tr>
-            <td class="padding20" style="width: 50%">
-                {{lang.words.name|title()}}
-                <span class="need-field">*</span>
-            </td>
-            <td>
-                {{ input('ha-cluster-name', autofocus='autofocus') }}
-            </td>
-        </tr>
-         <tr>
-            <td class="padding20">
-                {{lang.words.desc|title()}}
-            </td>
-            <td>
-                {{ input('ha-cluster-desc', autofocus='autofocus') }}
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20">
-                {{lang.words.master|title()}}
-                <span class="need-field">*</span>
-            </td>
-            <td>
-                <select id="ha-cluster-master"></select>
-            </td>
-        </tr>
-        <tr>
-            <td class="padding10">{{lang.words.current2|title()}} {{lang.words.installation}}</td>
-            <td id="cur_master_ver"></td>
-        </tr>
-        <tr>
-            <td class="padding20">
-                {{lang.words.master|title()}} {{lang.words.interface|title()}}
-                <span class="need-field">*</span>
-            </td>
-            <td>{{ input('ha-cluster-master-interface', size='7', title=lang.phrases.int_vrrp, placeholder='eth0') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20">
-                VIP
-                <span class="need-field">*</span>
-            </td>
-            <td>{{ input('vrrp-ip', size='14') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20"><label for="ha-cluster-vrid">VRID</label></td>
-            <td>
-                <input id="ha-cluster-vrid" type="number" min="1" max="255" step="1" class="form-control"
-                       placeholder="{{ lang.ha_page.vrid_auto|default('Automatic') }}" aria-describedby="ha-cluster-vrid-help"
-                       data-vrid-error="{{ lang.ha_page.vrid_error|default('VRID must be an integer between 1 and 255') }}">
-            </td>
-        </tr>
-        <tr><td colspan="2"><p id="ha-cluster-vrid-help" class="rw-form-help">{{ lang.ha_page.vrid_help|default('Optional, 1–255. Leave empty to assign automatically on creation or keep the current value on edit. Clusters sharing a network need distinct VRIDs. Changing a live VRID requires coordinated configuration on all members.') }}</p></td></tr>
-        <tr>
-            <td class="padding20">
-                {{lang.words.all|title()}} {{lang.words.servers}}
-            </td>
-            <td>{{lang.words.slaves|title()}} {{lang.words.servers}}</td>
-        </tr>
-    </table>
-    <div class="checks"></div>
+{% macro wizard_steps(current) %}
+    <ol class="ha-steps">
+        {% for title in [lang.ha_setup.nodes, lang.ha_setup.options] %}
+            <li{% if loop.index == current %} aria-current="step"{% endif %}>{{ loop.index }}. {{ title }}</li>
+        {% endfor %}
+    </ol>
+{% endmacro %}
+
+<div id="create-ha-cluster-step-1" class="ha-wizard" style="display: none"
+     data-create="{{ lang.ha_setup.keep }}" data-edit="{{ lang.ha_setup.edit }}"
+     data-missing="Keepalived {{ lang.phrases.is_not_installed }}" data-error="{{ lang.installer.check_failed }}"
+     data-interface="{{ lang.words.interface|title }}" data-interface-error="{{ lang.ha_setup.interface_error }}"
+     data-vip-error="{{ lang.ha_setup.vip_error }}" data-backup-error="{{ lang.ha_setup.add_backup }}">
+    {{ wizard_steps(1) }}
+    <div class="admin-fields">
+        <div class="admin-field">
+            <label for="ha-cluster-name">{{ lang.words.name|title }} <span class="need-field">*</span></label>
+            <input id="ha-cluster-name" required autofocus>
+        </div>
+        <div class="admin-field">
+            <label for="ha-cluster-desc">{{ lang.words.desc|title }}</label>
+            <input id="ha-cluster-desc">
+        </div>
+        <div class="admin-field">
+            <label for="ha-cluster-master">{{ lang.ha_setup.primary }} <span class="need-field">*</span></label>
+            <select id="ha-cluster-master" required>
+                <option value="" selected disabled>{{ lang.installer.select_server }}</option>
+            </select>
+            <div class="admin-note" id="cur_master_ver" role="status"></div>
+        </div>
+        <div class="admin-field">
+            <label for="ha-cluster-master-interface">{{ lang.words.interface|title }} <span class="need-field">*</span></label>
+            <input id="ha-cluster-master-interface" placeholder="eth0" required autocomplete="off">
+        </div>
+        <div class="admin-field">
+            <label for="vrrp-ip">VIP <span class="need-field">*</span></label>
+            <input id="vrrp-ip" placeholder="192.0.2.100" required>
+        </div>
+        <div class="admin-field">
+            <label for="ha-cluster-vrid">VRID</label>
+            <input id="ha-cluster-vrid" type="number" min="1" max="255" step="1"
+                   placeholder="{{ lang.ha_page.vrid_auto }}" aria-describedby="ha-cluster-vrid-help"
+                   data-vrid-error="{{ lang.ha_page.vrid_error }}">
+        </div>
+    </div>
+    <p id="ha-cluster-vrid-help" class="admin-note">{{ lang.ha_page.vrid_help }}</p>
+    <div id="ha-members" class="admin-fields settings-section"></div>
 </div>
-<div id="create-ha-cluster-step-2" class="rw-operations-workspace" style="display: none;">
+
+<div id="create-ha-cluster-step-2" class="ha-wizard rw-operations-workspace" style="display: none">
+    {{ wizard_steps(2) }}
     <div id="ha-cluster-save-progress" role="status" class="alert alert-warning" hidden></div>
-    <table class="overview" id="create-ha-cluster-step-2-overview"
-           title="{{lang.words.create|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}"
-           data-edit="{{lang.words.edit|title()}} {{lang.ha_page.ha}} {{lang.words.cluster}}">
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.create_virt_server}}">{{lang.words.add|title()}} VIRT {{lang.words.server}}</span></td>
-            <td class="help_cursor">{{ checkbox('virt_server', title=lang.ha_page.create_virt_server, checked='checked') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20" style="width: 50%" title="{{lang.ha_page.return_master}}">
-                {{lang.words.stay|title()}} {{lang.words.as}} {{lang.words.master|title()}}
-            </td>
-            <td>
-                {{ checkbox('return_master', title=lang.ha_page.return_master) }}
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20">
-                SYN-flood {{lang.words.protection}}
-            </td>
-            <td>
-                {{ checkbox('syn_flood') }}
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor">
-                <span title="{{lang.ha_page.use_src_help}}">{{ lang.ha_page.use_src }}</span>
-            </td>
-            <td class="help_cursor">
-                {{ checkbox('use_src', title=lang.ha_page.use_src_help) }}
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.try_install}} HAProxy">HAProxy</span></td>
-            <td class="help_cursor">{{ checkbox('hap', title=lang.ha_page.try_install+' HAProxy') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor" style="display: none" id="haproxy_docker_td_header">
-                <label for="haproxy_cluster_engine" title="{{lang.ha_page.try_install}} HAProxy {{lang.ha_page.as_docker}}">Runtime</label>
-            </td>
-            <td class="help_cursor" style="display: none" id="haproxy_docker_td">
-                <div class="rw-form-field">{{ select('haproxy_cluster_engine', values={'native':'Native','docker':'Docker','podman':'Podman'}, selected='native') }}</div>
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.try_install}} NGINX">NGINX</span></td>
-            <td class="help_cursor">{{ checkbox('nginx', title=lang.ha_page.try_install+' NGINX') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor" style="display: none" id="nginx_docker_td_header">
-                <label for="nginx_cluster_engine" title="{{lang.ha_page.try_install}} NGINX {{lang.ha_page.as_docker}}">Runtime</label>
-            </td>
-            <td class="help_cursor" style="display: none" id="nginx_docker_td">
-                <div class="rw-form-field">{{ select('nginx_cluster_engine', values={'native':'Native','docker':'Docker','podman':'Podman'}, selected='native') }}</div>
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.try_install}} Apache">Apache</span></td>
-            <td class="help_cursor">{{ checkbox('apache', title=lang.ha_page.try_install+' Apache') }}</td>
-        </tr>
-        <tr><td class="padding20"><label for="apache_cluster_engine">Apache runtime</label></td><td><div class="rw-form-field">{{ select('apache_cluster_engine', values={'native':'Native','docker':'Docker','podman':'Podman'}, selected='native') }}</div></td></tr>
-    </table>
-    <div class="alert alert-warning">
-        {{lang.ha_page.save_apply|safe}}
+    <div id="ha-cluster-options">
+        <div class="rw-panel admin-fields">
+            {{ admin_check('virt_server', lang.ha_setup.virtual, true) }}
+            {{ admin_check('return_master', lang.ha_setup.return_master, true) }}
+            {{ admin_check('syn_flood', lang.installer.syn_flood) }}
+            {{ admin_check('use_src', lang.ha_page.use_src) }}
+        </div>
+        <div class="settings-section ha-services">
+            <h3>{{ lang.words.services|title }}</h3>
+            {% for id, service, name in [('hap', 'haproxy', 'HAProxy'), ('nginx', 'nginx', 'NGINX'), ('apache', 'apache', 'Apache')] %}
+                <div class="admin-fields ha-service">
+                    {{ admin_check(id, name) }}
+                    <div class="admin-field" hidden>
+                        {{ runtime_field(service ~ '_cluster_engine', lang.installer) }}
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        <aside class="alert alert-warning admin-help">{{ lang.ha_setup.save }}</aside>
     </div>
 </div>
-<div id="add-vip" style="display: none">
-    <table class="overview" id="add-vip-table" title="{{lang.ha_page.add_vip}}" data-edit="{{lang.words.edit|title()}} VIP">
-        <tr>
-            <td class="padding20">
-                VIP
-                <span class="need-field">*</span>
-            </td>
-            <td>{{ input('vrrp-ip-add', size='14') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20"><label for="vrrp-ip-add-vrid">VRID</label></td>
-            <td>
-                <input id="vrrp-ip-add-vrid" type="number" min="1" max="255" step="1" class="form-control"
-                       placeholder="{{ lang.ha_page.vrid_auto|default('Automatic') }}" aria-describedby="vrrp-ip-add-vrid-help"
-                       data-vrid-error="{{ lang.ha_page.vrid_error|default('VRID must be an integer between 1 and 255') }}">
-            </td>
-        </tr>
-        <tr><td colspan="2"><p id="vrrp-ip-add-vrid-help" class="rw-form-help">{{ lang.ha_page.vrid_help|default('Optional, 1–255. Leave empty to assign automatically on creation or keep the current value on edit. Clusters sharing a network need distinct VRIDs. Changing a live VRID requires coordinated configuration on all members.') }}</p></td></tr>
-        <tr>
-            <td class="padding20">{{lang.words.servers|title()}}</td>
-            <td id="vip_servers"></td>
-        </tr>
-        <tr>
-            <td class="padding20" style="width: 50%" title="{{lang.ha_page.return_master}}">
-                {{lang.words.stay|title()}} {{lang.words.as}} {{lang.words.master|title()}}
-            </td>
-            <td>
-                {{ checkbox('vrrp-ip-add-return_master', title=lang.ha_page.return_master) }}
-            </td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.create_virt_server}}">{{lang.words.add|title()}} VIRT {{lang.words.server}}</span></td>
-            <td class="help_cursor">{{ checkbox('vrrp-ip-add-virt_server', title=lang.ha_page.create_virt_server, checked='checked') }}</td>
-        </tr>
-        <tr>
-            <td class="padding20 help_cursor"><span title="{{lang.ha_page.use_src_help}}">{{ lang.ha_page.use_src }}</span></td>
-            <td class="help_cursor">{{ checkbox('vrrp-ip-add-use_src', title=lang.ha_page.use_src_help, checked='checked') }}</td>
-        </tr>
-    </table>
-</div>
-<div id="dialog-confirm" style="display: none;">
-    <p><span class="ui-icon ui-icon-alert" style="float:left; margin:3px 12px 20px 0;"></span>{{lang.phrases.are_you_sure}}</p>
+<div id="add-vip" class="ha-wizard" style="display: none" data-create="{{ lang.ha_page.add_vip }}"
+     data-edit="{{ lang.words.edit|title }} VIP" data-error="{{ lang.ha_manage.vip_error }}">
+    <div class="admin-fields">
+        <div class="admin-field">
+            <label for="vrrp-ip-add">VIP <span class="need-field">*</span></label>
+            <input id="vrrp-ip-add" placeholder="192.0.2.100" required autofocus>
+        </div>
+        <div class="admin-field">
+            <label for="vrrp-ip-add-vrid">VRID</label>
+            <input id="vrrp-ip-add-vrid" type="number" min="1" max="255" step="1"
+                   placeholder="{{ lang.ha_page.vrid_auto }}" aria-describedby="vrrp-ip-add-vrid-help"
+                   data-vrid-error="{{ lang.ha_page.vrid_error }}">
+        </div>
+    </div>
+    <p id="vrrp-ip-add-vrid-help" class="admin-note">{{ lang.ha_page.vrid_help }}</p>
+    <section class="settings-section ha-services">
+        <h3>{{ lang.ha_setup.nodes }}</h3>
+        <div id="vip_servers" class="admin-fields"></div>
+        <p id="vip-error" class="admin-error" role="alert"></p>
+    </section>
+    <div class="admin-fields rw-panel">
+        {{ admin_check('vrrp-ip-add-return_master', lang.ha_setup.return_master) }}
+        {{ admin_check('vrrp-ip-add-virt_server', lang.ha_setup.virtual, true) }}
+        {{ admin_check('vrrp-ip-add-use_src', lang.ha_page.use_src, true) }}
+    </div>
 </div>
 <script src="{{ url_for('static', filename='js/ha-maintenance-ui.js', v='10.0-2') }}" defer></script>
-<script src="{{ url_for('static', filename='js/ha-readiness.js', v='10.0-4') }}" defer></script>
-<script src="{{ url_for('static', filename='js/ha-maintenance.js', v='10.0-4') }}" defer></script>
-<script src="{{ url_for('static', filename='js/ha-clusters.js', v='10.1-1') }}" defer></script>
+<script src="{{ url_for('static', filename='js/ha-readiness.js', v='10.2-2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/ha-maintenance.js', v='10.2-2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/ha-clusters.js', v='10.2-2') }}" defer></script>
 {% endblock %}

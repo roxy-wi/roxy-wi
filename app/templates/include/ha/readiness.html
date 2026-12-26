@@ -1,43 +1,87 @@
 <section class="rw-operations-workspace ha-operation-panel" id="ha-readiness" data-api="{{ url_for('ha.subjects') }}" data-role="{{ g.user_params['role'] }}">
     <input type="hidden" id="ha-audit-cluster">
     <div id="ha-readiness-tabs" class="ha-operation-tabs">
-        <ul><li><a href="#ha-readiness-check">Check</a></li><li><a href="#ha-readiness-history">History</a></li><li><a href="#ha-readiness-settings">Settings</a></li></ul>
-    <div class="ha-audit-status">
-        <p id="ha-audit-time" class="rw-form-help"></p>
-        <p id="ha-audit-message" class="rw-form-help" role="status" aria-live="polite"></p>
+        <ul>
+            <li><a href="#ha-readiness-check">{{ lang.ha_manage.check }}</a></li>
+            <li><a href="#ha-readiness-history">{{ lang.words.history|title }}</a></li>
+            <li><a href="#ha-readiness-settings">{{ lang.words.settings|title }}</a></li>
+        </ul>
+        <div class="ha-audit-status">
+            <p id="ha-audit-time" class="rw-form-help"></p>
+            <p id="ha-audit-message" class="rw-form-help" role="status" aria-live="polite"></p>
+        </div>
+        <div id="ha-readiness-check">
+            {% if g.user_params['role']|int <= 3 %}
+            <div class="rw-table-toolbar">
+                <button type="button" id="ha-audit-run" class="rw-button rw-button-primary">{{ lang.ha_manage.run }}</button>
+            </div>
+            {% endif %}
+            <div class="rw-table-shell rw-panel">
+                <table class="overview dataTable" data-ux-table data-custom-empty>
+                    <thead><tr class="overviewHead">
+                        <th>{{ lang.ha_manage.check }}</th><th>{{ lang.ha_manage.evidence }}</th><th>{{ lang.ux.result }}</th>
+                    </tr></thead>
+                    <tbody id="ha-audit-checks"></tbody>
+                </table>
+            </div>
+        </div>
+        <div id="ha-readiness-history">
+            <div id="ha-audit-history"></div>
+            <button type="button" id="ha-audit-more" class="rw-button rw-button-secondary" hidden>{{ lang.ha_manage.older_checks }}</button>
+        </div>
+        <div id="ha-readiness-settings">
+            <section class="rw-panel">
+                <h3>{{ lang.ha_manage.domains }}</h3>
+                <form id="ha-audit-domains">
+                    <div id="ha-audit-nodes" class="admin-fields"></div>
+                    {% if g.user_params['role']|int <= 2 %}
+                    <button class="rw-button rw-button-primary" type="submit">{{ lang.ha_manage.save_domains }}</button>
+                    {% endif %}
+                </form>
+            </section>
+            <section class="rw-panel">
+                <h3>{{ lang.ha_manage.tests }}</h3>
+                <p id="ha-audit-verification"></p>
+                <div id="ha-audit-tests"></div>
+                {% if g.user_params['role']|int <= 2 %}
+                <details>
+                    <summary>{{ lang.ha_manage.external }}</summary>
+                    <form id="ha-audit-attest" class="admin-fields">
+                        <div class="admin-field">
+                            <label for="ha-test-kind">{{ lang.ha_manage.test }}</label>
+                            <select id="ha-test-kind">
+                                <option value="planned-switchover">{{ lang.ha_manage.switchover }}</option>
+                                <option value="fencing">Fencing</option>
+                                <option value="network-partition">{{ lang.ha_manage.partition }}</option>
+                            </select>
+                        </div>
+                        <div class="admin-field">
+                            <label for="ha-test-result">{{ lang.ux.result }}</label>
+                            <select id="ha-test-result">
+                                <option value="passed">{{ lang.ha_manage.passed }}</option>
+                                <option value="failed">{{ lang.ha_manage.failed }}</option>
+                            </select>
+                        </div>
+                        <div class="admin-field">
+                            <label for="ha-test-at">{{ lang.ha_manage.tested }}</label>
+                            <input id="ha-test-at" type="datetime-local" required>
+                        </div>
+                        <div class="admin-field">
+                            <label for="ha-test-note">{{ lang.ha_manage.procedure }}</label>
+                            <textarea id="ha-test-note" minlength="10" maxlength="2000" required></textarea>
+                        </div>
+                        <div class="admin-field-wide">
+                            <button class="rw-button rw-button-primary" type="submit">{{ lang.ha_manage.attest }}</button>
+                        </div>
+                    </form>
+                </details>
+                {% endif %}
+            </section>
+        </div>
     </div>
-    <div id="ha-readiness-check">
-    <div class="rw-table-toolbar">
-        {% if g.user_params['role']|int <= 3 %}<button type="button" id="ha-audit-run" class="rw-button rw-button-primary">Run readiness audit</button>{% endif %}
-    </div>
-    <div class="rw-table-shell"><table class="overview dataTable"><thead><tr class="overviewHead"><th>Check</th><th>Evidence</th><th>Result</th></tr></thead><tbody id="ha-audit-checks"></tbody></table></div>
-    </div>
-    <div id="ha-readiness-history"><div id="ha-audit-history"></div><button type="button" id="ha-audit-more" class="rw-button rw-button-secondary" hidden>Load older audits</button></div>
-    <div id="ha-readiness-settings">
-    <section class="rw-panel">
-        <h3>Failure domains</h3>
-        <form id="ha-audit-domains"><div id="ha-audit-nodes" class="change-advanced-grid"></div>
-        {% if g.user_params['role']|int <= 2 %}<button class="rw-button rw-button-primary" type="submit">Save failure domains</button>{% endif %}</form>
-    </section>
-    <section class="rw-panel">
-        <h3>Test evidence</h3>
-        <p id="ha-audit-verification">Last automatically verified HA test: unknown.</p>
-        <div id="ha-audit-tests"></div>
-        {% if g.user_params['role']|int <= 2 %}
-        <details><summary>Record an external test</summary><form id="ha-audit-attest">
-            <div class="change-advanced-grid">
-                <div class="rw-form-field"><label for="ha-test-kind">Test</label><select id="ha-test-kind"><option value="planned-switchover">Planned switchover</option><option value="fencing">Fencing</option><option value="network-partition">Network partition</option></select></div>
-                <div class="rw-form-field"><label for="ha-test-result">Result</label><select id="ha-test-result"><option value="passed">Passed</option><option value="failed">Failed</option></select></div>
-                <div class="rw-form-field"><label for="ha-test-at">Tested at (local time)</label><input id="ha-test-at" class="form-control" type="datetime-local" required></div>
-                <div class="rw-form-field"><label for="ha-test-note">Procedure and evidence reference</label><textarea id="ha-test-note" class="form-control" minlength="10" maxlength="2000" required></textarea></div>
-            </div><button class="rw-button rw-button-primary" type="submit">Record operator attestation</button>
-        </form></details>
-        {% endif %}
-    </section>
-    </div></div>
     <aside class="alert alert-info rw-page-help">
-        <p>Compare Keepalived and Pacemaker readiness using independent observations from every registered member. This audit reads state and does not perform a switchover, fence a node or change configuration.</p>
-        <p>Record the actual hypervisor, power, uplink and storage domains. Guest addresses or VM identifiers do not prove physical independence. Empty values remain unknown.</p>
-        <p>A configured agent, a successful audit or a command accepted by the cluster does not establish successful failover. Operator records are attestations, tied to the selected configuration, and are shown separately from automated verification.</p>
+        <p>{{ lang.ha_help.audit }}</p>
+        <p>{{ lang.ha_help.domains }}</p>
+        <p>{{ lang.ha_help.evidence }}</p>
     </aside>
 </section>

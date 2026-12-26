@@ -1,6 +1,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('ha-maintenance');
     if (!root) return;
+    const labels = JSON.parse(document.getElementById('ha-labels').textContent);
     const ui = window.RoxywiMaintenance, node = ui.node, el = id => document.getElementById(id);
     const userId = Number(root.dataset.userId), role = Number(root.dataset.role), snapshots = new Map();
     const form = el('ha-maintenance-create');
@@ -24,7 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function select(input, values) {
-        const placeholder = 'Select node';
+        const placeholder = labels.choose;
         input.replaceChildren(new Option(placeholder, ''), ...values.map(value => new Option(value.name, value.id)));
         if (jQuery(input).selectmenu('instance')) jQuery(input).selectmenu('refresh');
         else jQuery(input).selectmenu();
@@ -184,7 +185,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (history.size <= completed.length) nextBefore = response.next_before;
             renderPlans(el('maintenance-plans'), active);
             renderPlans(el('maintenance-history'), [...history.values()].sort((a, b) => b.id - a.id));
-            if (!history.size) el('maintenance-history').textContent = 'No completed or cancelled plans.';
+            if (!history.size) el('maintenance-history').textContent = labels.no_plans;
             el('maintenance-more').hidden = !nextBefore;
             if (el('maintenance-new')) el('maintenance-new').hidden = active.length > 0;
             if (plans.some(plan => plan.operation)) interval = 3000;
