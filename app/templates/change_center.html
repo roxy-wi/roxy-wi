@@ -161,6 +161,8 @@
 	<form id="change-webhook-form" class="change-webhook-form" hidden>
 		<input type="hidden" id="change-webhook-id">
 		<label><b>{{lang.words.name|title()}}</b><input type="text" id="change-webhook-name" maxlength="255" required></label>
+		{% set profile_select_id = 'change-webhook-profile' %}
+		{% include 'include/https_profile.html' %}
 		<label><b>URL</b><input type="url" id="change-webhook-url" maxlength="2048" required placeholder="https://automation.example/hooks/roxy-wi"></label>
 		<label><b>{{lang.change_center.webhook_secret}}</b><input type="password" id="change-webhook-secret" maxlength="4096" autocomplete="new-password"></label>
 		<label><b>{{lang.change_center.webhook_events}}</b><select id="change-webhook-events" multiple size="8">

@@ -891,6 +891,7 @@ $(function () {
         });
     }
 
+    let webhookProfiles = [], selectedWebhookProfile;
     function resetWebhookForm(webhook) {
         $('#change-webhook-id').val(webhook ? webhook.id : '');
         $('#change-webhook-name').val(webhook ? webhook.name : '');
@@ -902,13 +903,25 @@ $(function () {
         $('#change-webhook-enabled').prop('checked', webhook ? webhook.enabled : true);
         $('#change-webhook-verify-tls').prop('checked', webhook ? webhook.verify_tls : true);
         $('#change-webhook-form').prop('hidden', false);
+        const tls = $('#change-webhook-verify-tls');
+        selectedWebhookProfile = window.RoxywiHttpsProfile(
+            document.getElementById('change-webhook-profile'), document.getElementById('change-webhook-url'),
+            webhookProfiles, webhook?.profile, active => {
+                if (active) tls.prop('checked', true);
+                tls.prop('disabled', active);
+                if (tls.checkboxradio('instance')) tls.checkboxradio('refresh');
+            }, document.getElementById('change-webhooks-dialog'));
+        $('#change-webhooks-dialog').dialog('option', 'position', {my: 'center', at: 'center', of: window});
     }
 
     function loadWebhooks() {
         if (!$('#change-webhooks-dialog').length) return;
         const body = $('#change-webhooks-dialog tbody');
         renderTableMessage(body, 4, i18n.loading);
+        $('#change-webhook-new').prop('disabled', true);
         $.getJSON('/changes/api/webhooks').done(function (response) {
+            webhookProfiles = response.profiles || [];
+            $('#change-webhook-new').prop('disabled', false);
             body.empty();
             (response.data || []).forEach(function (webhook) {
                 const actions = $('<div class="change-webhook-actions">')
@@ -964,6 +977,8 @@ $(function () {
             enabled: $('#change-webhook-enabled').is(':checked'),
             verify_tls: $('#change-webhook-verify-tls').is(':checked')
         };
+        try { payload.profile = selectedWebhookProfile(); }
+        catch (error) { window.RoxywiUI.toastError(error.message); return; }
         if (secret || !webhookId) payload.secret = secret || null;
         $.ajax({
             url: '/changes/api/webhooks' + (webhookId ? '/' + webhookId : ''),
@@ -975,7 +990,10 @@ $(function () {
             toastr.success(i18n.webhookSaved);
             $('#change-webhook-form').prop('hidden', true);
             loadWebhooks();
-        }).always(function () { form.find('input, select, button').prop('disabled', false); });
+        }).always(function () {
+            form.find('input, select, button').prop('disabled', false);
+            if (payload.profile) $('#change-webhook-verify-tls').prop('disabled', true);
+        });
     });
 
     const savedFilters = readFilters();

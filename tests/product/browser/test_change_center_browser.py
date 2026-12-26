@@ -80,3 +80,27 @@ def test_filters_match_config_selects_and_filter_changes(logged_in, product_url,
     for field in ('service', 'status', 'drift'):
         expect(page.locator('#change-list-' + field + '-button')).to_be_visible()
     page.screenshot(path=str(tmp_path / 'mobile.png'), full_page=True)
+
+
+def test_webhook_editor_binds_profile_and_locks_tls(logged_in, product_url, product):
+    from tests.product.test_webhook_profiles import webhook_profile
+    data, _ = webhook_profile()
+    page = logged_in
+    page.goto(product_url + '/changes')
+    page.locator('#change-open-webhooks').click()
+    page.locator('#change-webhook-new').click()
+    page.locator('#change-webhook-name').fill('Automation')
+    page.locator('#change-webhook-profile-button').click()
+    page.get_by_role('option', name='Receiver · v1').click()
+    expect(page.locator('#change-webhook-url')).to_have_value(data['url'])
+    expect(page.locator('#change-webhook-url')).not_to_be_editable()
+    expect(page.locator('#change-webhook-verify-tls')).to_be_checked()
+    expect(page.locator('#change-webhook-verify-tls')).to_be_disabled()
+    expect(page.locator('#change-webhook-form [type="submit"]')).to_be_in_viewport()
+    if os.environ.get('PROFILE_SCREENSHOT'):
+        expect(page.locator('#nprogress')).to_have_count(0)
+        page.screenshot(path=os.environ['PROFILE_SCREENSHOT'])
+    with page.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/api/webhooks')) as response:
+        page.locator('#change-webhook-form [type="submit"]').click()
+    assert response.value.status == 201
+    assert response.value.json()['data']['profile'] == data['profile']
