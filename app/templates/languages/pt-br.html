@@ -2413,6 +2413,12 @@
     "disabled": "Desativado",
     "tls": "Certificados TLS",
     "clear_unused": "Remover os valores salvos que não são mais usados —",
+    "integration": "Integração",
+    "generic": "Uso geral",
+    "assignments": "Configurações de integração",
+    "assignment_help": "Selecione uma revisão por integração. As configurações locais serão usadas novamente após desvincular o perfil.",
+    "local_settings": "Usar configurações locais",
+    "missing_revision": "Revisão indisponível. Escolha uma conexão.",
     "title": "Perfis de conexão",
     "intro": "Reutilize uma conexão e suas credenciais nas integrações. TLS é ativado por padrão.",
     "new": "Novo perfil de conexão",
@@ -2451,7 +2457,31 @@
     "checking": "Verificando conexão…",
     "saved": "Perfil de conexão salvo.",
     "removed": "Perfil de conexão excluído.",
-    "failed": "A solicitação falhou."
+    "failed": "A solicitação falhou.",
+    "messages": {
+        "invalid_profile": "Confira o destino, o transporte e as credenciais.",
+        "identity_changed": "Digite novamente ou limpe as credenciais antes de alterar o destino.",
+        "tls_required": "Limpe as credenciais TLS antes de usar uma conexão sem criptografia.",
+        "key_pair_required": "Informe o certificado do cliente e a chave privada correspondente.",
+        "password_required": "Digite uma senha.",
+        "token_required": "Digite um token ou uma chave de API.",
+        "clear_credentials": "Limpe as credenciais salvas antes de alterar a autenticação.",
+        "invalid_tls": "Verifique a AC, o certificado do cliente e a chave privada.",
+        "not_found": "Perfil de conexão não encontrado.",
+        "forbidden": "Você não tem permissão para gerenciar este perfil de conexão.",
+        "missing_group": "Grupo não encontrado.",
+        "immutable_group": "Crie outro perfil para mudar de grupo.",
+        "stale_revision": "O perfil mudou. Recarregue a página e tente novamente.",
+        "duplicate_name": "Já existe um perfil com esse nome.",
+        "disabled": "Este perfil de conexão está desativado.",
+        "in_use": "Este perfil está em uso. Você pode desativá-lo.",
+        "revision_required": "Informe a revisão atual do perfil.",
+        "check_unverified": "Não foi possível verificar a entrega UDP. Nenhum datagrama foi enviado.",
+        "check_connected": "Conexão estabelecida. Nenhum dado da aplicação foi enviado.",
+        "check_accepted": "O servidor aceitou a solicitação HEAD.",
+        "check_rejected": "O servidor não aceitou a solicitação HEAD.",
+        "check_failed": "Falha na conexão. Verifique o destino, o TLS e as credenciais."
+    }
 } %}
 
 {% set external_audit = {

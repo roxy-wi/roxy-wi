@@ -5,7 +5,7 @@
 {% block content %}
 {% set t = lang.external_audit %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-4') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/external_audit.css', v='10.2-2') }}">
 <script id="audit-receiver-translations" type="application/json">{{ t|tojson }}</script>
 <div class="admin-page admin-list connection-profiles-page audit-receivers-page" data-group-id="{{ g.user_params.group_id }}" data-role="{{ g.user_params.role }}">
@@ -75,6 +75,6 @@
         </div>
     </form>
 </template>
-<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-2') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-3') }}"></script>
 <script src="{{ url_for('static', filename='js/admin/external_audit.js', v='10.2-2') }}"></script>
 {% endblock %}
