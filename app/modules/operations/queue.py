@@ -263,11 +263,19 @@ def publish_pending_operations(
                 if confirmed is False:
                     raise RuntimeError('RabbitMQ did not confirm the operation')
             except Exception as error:
+                # A delivery can be claimed before its publish confirmation
+                # arrives. Never replace the worker's result or lease with a
+                # late publisher error, including after lease recovery.
                 InstallationTasks.update(
                     attempts=InstallationTasks.attempts + 1,
                     error=str(error),
                     updated_at=utc_now(),
-                ).where(InstallationTasks.id == task.id).execute()
+                ).where(
+                    (InstallationTasks.id == task.id)
+                    & (InstallationTasks.operation_id == task.operation_id)
+                    & (InstallationTasks.status == 'created')
+                    & (InstallationTasks.attempts == task.attempts)
+                ).execute()
             else:
                 InstallationTasks.update(
                     status='published',
@@ -276,7 +284,9 @@ def publish_pending_operations(
                     updated_at=utc_now(),
                 ).where(
                     (InstallationTasks.id == task.id)
+                    & (InstallationTasks.operation_id == task.operation_id)
                     & (InstallationTasks.status == 'created')
+                    & (InstallationTasks.attempts == task.attempts)
                 ).execute()
                 published += 1
     finally:
