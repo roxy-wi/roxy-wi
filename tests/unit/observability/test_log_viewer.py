@@ -93,6 +93,127 @@ def test_copytruncate_detected_even_if_replacement_is_longer(app, journal):
     assert len(after['entries']) == 1
 
 
+@pytest.mark.parametrize('length, replacement_fill', [(32, 'b'), (16_384, 'b'), (16_384, 'a')])
+def test_concurrent_rewrite_does_not_advance_internal_cursor(client, actor, journal, monkeypatch, length, replacement_fill):
+    path = journal / 'rwi-web.log'
+    timestamp = (datetime.now(NOW.tzinfo) - timedelta(seconds=1)).isoformat()
+    before = event('before', timestamp=timestamp)
+    tail = event('tail-' + 'c' * 32768, timestamp=timestamp)
+    path.write_text(before, encoding='utf-8')
+    url = '/logs/internal/query'
+    values = {'relative': 3600, 'limit': 1}
+    first = client.post(url, data=values, headers=actor[1])
+    assert first.status_code == 200
+    cursor = first.json['cursor']
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write(event('old-' + 'a' * length, timestamp=timestamp) + tail)
+    replacement = before + event('new-' + replacement_fill * length, timestamp=timestamp) + tail
+    original = log_query.LogQuery.entry
+    changed = False
+
+    def rewrite_during_parse(self, line, group_id=None):
+        nonlocal changed
+        if not changed:
+            changed = True
+            # Real same-inode truncate/overwrite after the reader loaded bytes.
+            inode = path.stat().st_ino
+            path.write_text(replacement, encoding='utf-8')
+            assert path.stat().st_ino == inode
+        return original(self, line, group_id)
+
+    monkeypatch.setattr(log_query.LogQuery, 'entry', rewrite_during_parse)
+    pending = client.post(url, data={**values, 'cursor': cursor}, headers=actor[1])
+    assert changed
+    assert pending.status_code == 503
+    assert 'cursor' not in pending.json
+    # The browser retries with exactly the old cursor after a 503.
+    recovered = client.post(url, data={**values, 'cursor': cursor}, headers=actor[1])
+    assert recovered.status_code == 200
+    assert [json.loads(row['text'])['message'] for row in recovered.json['entries']] == ['new-' + replacement_fill * length]
+    assert recovered.json['more'] is True
+    following = client.post(url, data={**values, 'cursor': recovered.json['cursor']}, headers=actor[1])
+    assert [json.loads(row['text'])['message'] for row in following.json['entries']] == ['tail-' + 'c' * 32768]
+    final = client.post(url, data={**values, 'cursor': following.json['cursor']}, headers=actor[1])
+    assert final.json['entries'] == []
+
+
+def test_initial_window_boundary_comes_from_verified_prefix(client, actor, journal, monkeypatch):
+    path = journal / 'rwi-web.log'
+    timestamp = (datetime.now(NOW.tzinfo) - timedelta(seconds=1)).isoformat()
+
+    def record(message):
+        return event(message, timestamp=timestamp)
+
+    preceding = record('preceding-' + 'p' * 100)
+    wanted = record('target replacement')
+    filler = record('ignored-' + 'x' * 32768)
+    tail = wanted
+    while len(tail) + len(filler) + len(record('ignored')) <= log_query.CHUNK_BYTES:
+        tail += filler
+    tail += record('ignored' + 'x' * (log_query.CHUNK_BYTES - len(tail) - len(record('ignored'))))
+    replacement = preceding + tail
+    original = record('preceding-' + 'p' * 99) + record('old target record!!') + tail[len(wanted):]
+    assert len(original) == len(replacement)
+    offset = len(original) - log_query.CHUNK_BYTES
+    assert offset > 64
+    assert original[offset - 1] != '\n'
+    assert replacement[offset - 1] == '\n'
+    path.write_text(original, encoding='utf-8')
+    anchor = log_query._anchor_bytes
+    rewritten = False
+
+    def rewrite_before_prefix(stream, position):
+        nonlocal rewritten
+        if not rewritten:
+            rewritten = True
+            assert position == offset
+            inode = path.stat().st_ino
+            path.write_text(replacement, encoding='utf-8')
+            assert path.stat().st_ino == inode
+        return anchor(stream, position)
+
+    monkeypatch.setattr(log_query, '_anchor_bytes', rewrite_before_prefix)
+    url = '/logs/internal/query'
+    values = {'relative': 3600, 'search': 'target'}
+    response = client.post(url, data=values, headers=actor[1])
+    assert rewritten
+    if response.status_code == 503:
+        assert 'cursor' not in response.json
+        response = client.post(url, data=values, headers=actor[1])
+    assert response.status_code == 200
+    assert [json.loads(row['text'])['message'] for row in response.json['entries']] == ['target replacement']
+    follow = client.post(url, data={**values, 'cursor': response.json['cursor']}, headers=actor[1])
+    assert follow.status_code == 200
+    assert follow.json['entries'] == []
+
+
+def test_concurrent_append_keeps_internal_cursor_valid(app, journal, monkeypatch):
+    path = journal / 'rwi-web.log'
+    path.write_text(event('before'), encoding='utf-8')
+    first = read(app)
+    with path.open('a', encoding='utf-8') as stream:
+        stream.write(event('during'))
+    original = log_query.LogQuery.entry
+    appended = False
+
+    def append_during_parse(self, line, group_id=None):
+        nonlocal appended
+        if not appended:
+            appended = True
+            with path.open('a', encoding='utf-8') as stream:
+                stream.write(event('after'))
+        return original(self, line, group_id)
+
+    monkeypatch.setattr(log_query.LogQuery, 'entry', append_during_parse)
+    second = read(app, cursor=first['cursor'])
+    assert appended and not second['reset']
+    assert [json.loads(row['text'])['message'] for row in second['entries']] == ['during']
+    third = read(app, cursor=second['cursor'])
+    assert not third['reset']
+    assert [json.loads(row['text'])['message'] for row in third['entries']] == ['after']
+    assert read(app, cursor=third['cursor'])['entries'] == []
+
+
 def test_oversized_line_does_not_pin_cursor_or_render_its_suffix(app, journal, monkeypatch):
     monkeypatch.setattr(log_query, 'MAX_LINE', 100)
     monkeypatch.setattr(log_query, 'CHUNK_BYTES', 200)
