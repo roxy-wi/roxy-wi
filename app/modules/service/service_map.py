@@ -90,12 +90,12 @@ def ha_dependencies(group_id, user_id, allowed):
             vips.setdefault(item.cluster_id_id, []).append(item.vip)
     for cluster in clusters:
         nodes = members.get(cluster.id, set()) & allowed
-        dependency = dict(provider='keepalived', id=cluster.id, name=cluster.name, members=sorted(nodes),
+        dependency = dict(provider='keepalived', id=cluster.id, registration_key=cluster.readiness_key, name=cluster.name, members=sorted(nodes),
             vips=vips.get(cluster.id, []), evidence='registered topology')
         for node in nodes: result.setdefault(node, []).append(dependency)
     for cluster in (PacemakerCluster.select().where(PacemakerCluster.group_id == int(group_id)) if '7' in grants else []):
         nodes = {int(item['server_id']) for item in json.loads(cluster.servers)} & allowed
-        dependency = dict(provider='pacemaker', id=cluster.id, name=cluster.name, members=sorted(nodes),
+        dependency = dict(provider='pacemaker', id=cluster.id, registration_key=cluster.readiness_key, name=cluster.name, members=sorted(nodes),
             vips=[], evidence='registered membership; current resource placement is not inferred')
         for node in nodes: result.setdefault(node, []).append(dependency)
     return result
@@ -137,7 +137,7 @@ def view(group_id, user_id, impact_node=None, *, service=None):
                     domain_origin='discovered' if name in front['domains'] else 'operator-supplied' if name else 'unknown',
                     relationship='confirmed' if confirmation else 'discovered',
                     confirmation=dict(id=confirmation.id, user_id=confirmation.user_id, at=utc_iso(confirmation.created_at), note=confirmation.note) if confirmation else None,
-                    listeners=front['listeners'], addresses=report['addresses'], backends=front['backends'], tls=front['tls'],
+                    listeners=front['listeners'], backend_names=front.get('backend_names', []), addresses=report['addresses'], backends=front['backends'], tls=front['tls'],
                     ha=dependencies, impact=[dict(server_id=node, reason=reason) for node, reason in sorted(impact.items())],
                     identity_current=identity_current, observed_at=report['observed_at'], fingerprint=found['fingerprint'],
                     partial=found['partial'] or bool(front['unsupported_backends'] or front['not_inventoried']),

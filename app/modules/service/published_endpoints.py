@@ -166,7 +166,15 @@ def parse(service,text):
             not_inventoried=not_inventoried,unresolved_routes=unresolved,partial=partial,
             unresolved_route_evidence=evidence,
             routing='candidate dependencies; conditional routing is not fully evaluated'))
-        if service=='haproxy':frontends[-1]['tls_listeners']=secured
+        if service=='haproxy':
+            frontends[-1]['tls_listeners']=secured
+            # Expose only literal, defined candidate pools; conditions are not
+            # evaluated. A listen section can also own its own server pool.
+            pools = {node['name'] for node_id in seen if (node := indexed.get(node_id, {})).get('type') == 'backend'
+                     and node.get('defined')}
+            if front['type']=='listen':
+                pools.add(front['name'])
+            frontends[-1]['backend_names']=sorted(pools)
     if len(frontends)>128:raise ValueError('Too many frontends for a bounded inventory')
     return dict(frontends=frontends,partial=bool(graph.get('partial') or any(front['partial'] for front in frontends)),fingerprint=hashlib.sha256(text.encode()).hexdigest())
 
