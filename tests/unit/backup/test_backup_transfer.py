@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 import threading
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 from botocore.exceptions import ClientError
@@ -43,6 +44,8 @@ def test_s3_rejects_credential_bearing_and_non_origin_endpoints(value):
 def test_s3_defaults_to_tls_and_accepts_explicit_local_endpoint():
     assert transfer.endpoint_url('192.0.2.1') == 'https://192.0.2.1'
     assert transfer.endpoint_url('http://localhost:9000/') == 'http://localhost:9000'
+    assert transfer.endpoint_url('https://[2001:db8::1]:9443/') == 'https://[2001:db8::1]:9443'
+    assert transfer.endpoint_url('http://[::1]:9000') == 'http://[::1]:9000'
 
 
 def test_filename_selection_does_not_cross_server_boundaries():
@@ -211,3 +214,17 @@ def test_s3_access_denied_is_not_treated_as_a_missing_bucket(monkeypatch):
         with pytest.raises(ClientError):
             transfer.upload_s3(config, SimpleNamespace(hostname='source'), {})
         stubber.assert_no_pending_responses()
+
+
+def test_s3_bare_ipv6_endpoint_is_a_valid_https_origin():
+    config = SimpleNamespace(s3_server='2001:db8::1', access_key='test-access',
+                             secret_key='test-secret')
+    client = transfer.s3_client(config)
+    try:
+        signed = client.generate_presigned_url('get_object', Params={'Bucket': 'configs', 'Key': 'example.cfg'})
+        parsed = urlsplit(signed)
+        assert parsed.hostname == '2001:db8::1'
+        assert client.meta.endpoint_url == 'https://[2001:db8::1]'
+        assert transfer.endpoint_url(config.s3_server) == 'https://[2001:db8::1]'
+    finally:
+        client.close()

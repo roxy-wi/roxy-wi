@@ -2,6 +2,7 @@
 
 import errno
 import hashlib
+from ipaddress import AddressValueError, IPv6Address
 import os
 from pathlib import Path, PurePosixPath
 import shutil
@@ -62,6 +63,14 @@ def source_files(server):
 def endpoint_url(value):
     value = str(value).strip()
     if '://' not in value:
+        # The backup request accepts a bare IPv6 address as well as a URL.
+        # Brackets distinguish the address from an optional port in an origin.
+        try:
+            address = IPv6Address(value)
+        except AddressValueError:
+            pass
+        else:
+            value = f'[{address}]'
         value = 'https://' + value
     parsed = urlsplit(value)
     if (parsed.scheme not in ('http', 'https') or not parsed.hostname
