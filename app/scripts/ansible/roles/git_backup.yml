@@ -22,21 +22,33 @@
         https_proxy: "{{PROXY}}"
       when: INIT
 
+    - name: Look up backup account home
+      getent:
+        database: passwd
+        key: "{{ ansible_user }}"
+      when: not DELJOB
+
+    - name: Set backup account home
+      set_fact:
+        backup_home: "{{ ansible_facts.getent_passwd[ansible_user][4] }}"
+        backup_gid: "{{ ansible_facts.getent_passwd[ansible_user][2] }}"
+      when: not DELJOB
+
     - name: Create home dir
       file:
-        path: '/home/{{ ansible_user }}/.ssh'
+        path: '{{ backup_home }}/.ssh'
         state: directory
         mode: 0700
-        group: '{{ ansible_user }}'
+        group: '{{ backup_gid }}'
         owner: '{{ ansible_user }}'
       when: INIT
 
     - name: Copy ssh file
       copy:
         src: '{{ KEY }}'
-        dest: '/home/{{ ansible_user }}/.ssh/git_{{ SERVICE }}_key'
+        dest: '{{ backup_home }}/.ssh/git_{{ SERVICE }}_key'
         mode: 0600
-        group: '{{ ansible_user }}'
+        group: '{{ backup_gid }}'
         owner: '{{ ansible_user }}'
         force: yes
       when: INIT
@@ -48,7 +60,18 @@
     - name: Git init
       shell: 'cd {{ CONFIG_DIR }} && git init'
       when: INIT
-      become: no
+      vars:
+        ansible_become: false
+
+    # Legacy initialized repositories may be root-owned. Register only this
+    # configured checkout in the backup account's own Git configuration.
+    - name: Add dir exception
+      shell: |
+        git config --global --get-all safe.directory | grep -Fxq -- {{ CONFIG_DIR | quote }} ||
+          git config --global --add safe.directory {{ CONFIG_DIR | quote }}
+      when: not DELJOB
+      vars:
+        ansible_become: false
 
     - name: Git configure
       blockinfile:
@@ -58,33 +81,71 @@
           	name = Roxy-WI
           	email = roxy-wi@.com
       when: INIT
-
-    - name: Add dir exception
-      shell: 'git config --global --add safe.directory {{ CONFIG_DIR }}'
-      when: INIT
-      become: no
+      vars:
+        ansible_become: false
 
     - name: Git add remote
       shell: 'cd {{ CONFIG_DIR }} && git add --all . && git commit -m "Roxy-WI init repo" && git branch -M {{ BRANCH }} && git remote add origin {{ REPO }}'
       when: INIT
-      become: no
+      vars:
+        ansible_become: false
+
+    # Persist the selected identity only for a repository initialized here.
+    # The backup user must already trust the Git server's host key.
+    - name: Configure Git backup SSH identity
+      command:
+        argv:
+          - git
+          - config
+          - --local
+          - core.sshCommand
+          - >-
+            ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes
+            -i {{ (backup_home ~ '/.ssh/git_' ~ SERVICE ~ '_key') | quote }}
+        chdir: "{{ CONFIG_DIR }}"
+      when: INIT and not register_name.stat.exists
+      vars:
+        ansible_become: false
 
     - name: Git add push
-      shell: 'cd {{ CONFIG_DIR }} && GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -i /home/{{ ansible_user }}/.ssh/git_{{ SERVICE }}_key" git push -u origin {{ BRANCH }}'
+      shell: 'cd {{ CONFIG_DIR }} && git push -u origin {{ BRANCH }}'
       when: INIT
-      become: no
+      vars:
+        ansible_become: false
+
+    - name: Verify the backup account can read the checkout
+      command:
+        argv: [git, status, --porcelain]
+        chdir: "{{ CONFIG_DIR }}"
+      changed_when: false
+      when: not DELJOB
+      vars:
+        ansible_become: false
+
+    # Earlier versions accidentally installed the named job as root when
+    # inventory enabled sudo. Remove it before installing the corrected job.
+    - name: Remove legacy root git backup job
+      cron:
+        name: "Git backup {{ SERVICE }} configs"
+        user: root
+        state: absent
+      when: ansible_user != 'root'
 
     - name: Creates git job
       cron:
         name: "Git backup {{ SERVICE }} configs"
+        user: "{{ ansible_user }}"
         special_time: "{{ PERIOD }}"
-        job: 'cd {{ CONFIG_DIR }} && git add --all . && git commit -m "Roxy-WI backup job at $(date)" && git push --set-upstream origin {{ BRANCH }}'
+        job: >-
+          cd {{ CONFIG_DIR }} && git add --all . &&
+          (git diff --cached --quiet --; result=$?;
+          case "$result" in 0) :;; 1) git commit -m "Roxy-WI backup job at $(date)";; *) exit "$result";; esac) &&
+          git push --set-upstream origin {{ BRANCH }}
       when: not DELJOB
-      become: no
 
     - name: Removes git backup job
       cron:
         name: "Git backup {{ SERVICE }} configs"
+        user: "{{ ansible_user }}"
         state: absent
       when: DELJOB
-      become: no
