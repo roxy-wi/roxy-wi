@@ -6,11 +6,11 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from app.modules.roxywi.exception import RoxywiValidationError
+from app.modules.integrations.connection_errors import ProfileValidationError
 
 
 SECRET_FIELDS = frozenset({'password', 'token', 'ca_pem', 'client_cert_pem', 'client_key_pem'})
-IDENTITY_FIELDS = ('transport', 'host', 'port', 'url', 'auth', 'username', 'header_name')
+IDENTITY_FIELDS = ('purpose', 'transport', 'host', 'port', 'url', 'auth', 'username', 'header_name')
 AUTHENTICATION_FIELDS = frozenset({'password', 'token', 'client_cert_pem', 'client_key_pem'})
 
 
@@ -28,6 +28,7 @@ class ProfileInput(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     group_id: int = Field(ge=0)
     enabled: bool = True
+    purpose: str = Field(default='', max_length=48)
     revision: int | None = Field(default=None, ge=1)
     transport: Literal['tcp_tls', 'tcp', 'udp', 'https'] = 'tcp_tls'
     host: str = Field(default='', max_length=253)
@@ -83,16 +84,16 @@ def parse_input(data):
         return ProfileInput.model_validate(data)
     except (ValidationError, ValueError, TypeError):
         # Pydantic errors can contain the original secret input.
-        raise RoxywiValidationError('Invalid connection profile; check destination, transport and credentials') from None
+        raise ProfileValidationError('invalid_profile', 'Invalid connection profile; check destination, transport and credentials') from None
 
 
 def require_credentials_for_identity_change(body, previous_settings, previous_credentials):
     """Hidden credentials may only be reused for the same destination identity."""
-    changed = any(previous_settings.get(key) != getattr(body, key) for key in IDENTITY_FIELDS)
+    changed = any(previous_settings.get(key, '' if key == 'purpose' else None) != getattr(body, key) for key in IDENTITY_FIELDS)
     retained = any(previous_credentials.get(key) and key not in body.secrets and key not in body.clear_secrets
                    for key in AUTHENTICATION_FIELDS)
     if changed and retained:
-        raise RoxywiValidationError('Re-enter or clear saved authentication credentials before changing the destination identity')
+        raise ProfileValidationError('identity_changed', 'Re-enter or clear saved authentication credentials before changing the destination identity')
 
 
 def merge_credentials(body, previous):
@@ -103,21 +104,24 @@ def merge_credentials(body, previous):
     if body.transport not in {'tcp_tls', 'https'} and any(values.get(k) for k in (
         'ca_pem', 'client_cert_pem', 'client_key_pem',
     )):
-        raise RoxywiValidationError('TLS credentials require a TLS transport; explicitly clear them first')
+        raise ProfileValidationError('tls_required', 'TLS credentials require a TLS transport; explicitly clear them first')
     if bool(values.get('client_cert_pem')) != bool(values.get('client_key_pem')):
-        raise RoxywiValidationError('Provide both client certificate and private key')
+        raise ProfileValidationError('key_pair_required', 'Provide both client certificate and private key')
     if body.auth == 'basic' and not values.get('password'):
-        raise RoxywiValidationError('A password is required')
+        raise ProfileValidationError('password_required', 'A password is required')
     if body.auth in {'bearer', 'api_key'} and not values.get('token'):
-        raise RoxywiValidationError('A token is required')
-    if body.auth == 'none' and (values.get('password') or values.get('token')):
-        raise RoxywiValidationError('Explicitly clear credentials before disabling authentication')
+        raise ProfileValidationError('token_required', 'A token is required')
+    if body.purpose:
+        from app.modules.integrations.provider_profiles import validate
+        validate(body, values)
+    elif body.auth == 'none' and (values.get('password') or values.get('token')):
+        raise ProfileValidationError('clear_credentials', 'Explicitly clear credentials before disabling authentication')
     if body.auth == 'basic' and values.get('token') or body.auth in {'bearer', 'api_key'} and values.get('password'):
-        raise RoxywiValidationError('Explicitly clear credentials for the previous authentication method')
+        raise ProfileValidationError('clear_credentials', 'Explicitly clear credentials for the previous authentication method')
     from app.modules.integrations.connection_transport import tls_context
     if body.transport in {'tcp_tls', 'https'}:
         try:
             tls_context(values)  # Validate certificate/key pairing before saving.
         except (OSError, ValueError):
-            raise RoxywiValidationError('Invalid CA, client certificate or private key') from None
+            raise ProfileValidationError('invalid_tls', 'Invalid CA, client certificate or private key') from None
     return values
