@@ -5,16 +5,27 @@
 {% block content %}
 {% set t = lang.connection_profiles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-8') }}">
-<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-3') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/connection_profiles.css', v='10.2-4') }}">
 <script id="connection-profile-translations" type="application/json">{{ t|tojson }}</script>
-<div class="admin-page admin-list connection-profiles-page" data-role="{{ g.user_params.role }}">
+<script id="connection-profile-providers" type="application/json">{{ providers|default({})|tojson }}</script>
+<div class="admin-page admin-list connection-profiles-page" data-role="{{ g.user_params.role }}" data-group-id="{{ g.user_params.group_id }}">
     {{ connection_list('connection-profile', t, lang) }}
+    <section id="profile-integrations" hidden>
+        <h3>{{ t.assignments }}</h3>
+        <p>{{ t.assignment_help }}</p>
+        <table class="overview admin-table"><thead><tr><th>{{ t.integration }}</th><th>{{ t.name }}</th><th>{{ t.title }}</th><th>{{ lang.words.actions|title }}</th></tr></thead><tbody></tbody></table>
+    </section>
 </div>
 
 <template id="connection-profile-editor">
     <form class="profile-form admin-controls" id="connection-profile-form" autocomplete="off">
         <div class="profile-editor-body">
             <div class="profile-fields">
+                <label class="rw-form-field">{{ t.integration }}
+                    <select id="connection-profile-purpose" name="purpose"><option value="">{{ t.generic }}</option>
+                        {% for key, spec in (providers|default({})).items() %}<option value="{{ key }}">{{ spec.label }}</option>{% endfor %}
+                    </select>
+                </label>
                 <label class="rw-form-field">{{ t.name }}
                     <input name="name" required maxlength="128">
                 </label>
@@ -34,6 +45,6 @@
         </div>
     </form>
 </template>
-<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-2') }}"></script>
-<script src="{{ url_for('static', filename='js/admin/connection_profiles.js', v='10.2-3') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/connection_editor.js', v='10.2-3') }}"></script>
+<script src="{{ url_for('static', filename='js/admin/connection_profiles.js', v='10.2-5') }}"></script>
 {% endblock %}

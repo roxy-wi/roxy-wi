@@ -7,6 +7,7 @@ from dataclasses import replace
 from peewee import IntegrityError, SqliteDatabase
 
 from app.modules.common.time import utc_now
+from app.modules.integrations.connection_errors import ProfileConflictError, ProfileValidationError
 from app.modules.integrations.connection_options import (
     SECRET_FIELDS, ResolvedConnection, parse_input, merge_credentials, require_credentials_for_identity_change,
 )
@@ -14,7 +15,7 @@ from app.modules.db import connection_profiles as store
 from app.modules.operations.queue import serialize_operation_payload, deserialize_operation_payload
 from app.modules.roxywi import logger
 from app.modules.roxywi.exception import (
-    RoxywiConflictError, RoxywiPermissionError, RoxywiResourceNotFound, RoxywiValidationError,
+    RoxywiPermissionError, RoxywiResourceNotFound, RoxywiValidationError,
 )
 
 
@@ -39,11 +40,14 @@ def list_profiles(group_id):
 
 def receiver_choices(active_group, *, all_groups=False):
     """Expose the destination of the offered revision without authentication settings."""
-    choices = store.receiver_choices(active_group, all_groups=all_groups)
-    for profile in choices:
+    choices = []
+    for profile in store.receiver_choices(active_group, all_groups=all_groups):
         settings = json.loads(profile.pop('settings'))
+        if settings.get('purpose'):
+            continue
         keys = ('transport', 'url') if settings['transport'] == 'https' else ('transport', 'host', 'port')
         profile['endpoint'] = {key: settings[key] for key in keys}
+        choices.append(profile)
     return choices
 
 
@@ -55,12 +59,12 @@ def _may_manage(profile_group, active_group, role):
 
 
 @contextmanager
-def _write(profile_id=None, group_id=None, scope_group_id=None):
+def write_transaction(profile_id=None, group_id=None, scope_group_id=None):
     database = store.database()
     with database.atomic(*(('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ())):
         scope = group_id if scope_group_id is None else scope_group_id
         if scope and store.lock_group(scope) is None:
-            raise RoxywiValidationError('Group does not exist')
+            raise ProfileValidationError('missing_group', 'Group does not exist')
         yield get(profile_id, group_id, lock=True) if profile_id is not None else None
 
 
@@ -69,13 +73,15 @@ def save(data, *, group_id, role, actor_id, profile_id=None):
     _may_manage(body.group_id, group_id, role)
     settings = body.model_dump(exclude={'name', 'group_id', 'enabled', 'revision', 'secrets', 'clear_secrets'})
     try:
-        with _write(profile_id, group_id, scope_group_id=body.group_id) as old:
+        with write_transaction(profile_id, group_id, scope_group_id=body.group_id) as old:
             if profile_id is not None:
                 _may_manage(old.group_id, group_id, role)
+                if body.purpose != json.loads(old.settings).get('purpose', ''):
+                    raise ProfileValidationError('invalid_profile', 'Create a new profile for another integration')
                 if body.group_id != old.group_id:
-                    raise RoxywiValidationError('Create a new profile to change its group')
+                    raise ProfileValidationError('immutable_group', 'Create a new profile to change its group')
                 if body.revision != old.revision:
-                    raise RoxywiConflictError('The profile changed; reload before saving')
+                    raise ProfileConflictError('stale_revision', 'The profile changed; reload before saving')
                 previous = deserialize_operation_payload(old.credentials_encrypted)
                 require_credentials_for_identity_change(body, json.loads(old.settings), previous)
                 credentials = merge_credentials(body, previous)
@@ -85,7 +91,7 @@ def save(data, *, group_id, role, actor_id, profile_id=None):
                     credentials_encrypted=encrypted, updated_at=utc_now(),
                 )
                 if changed != 1:
-                    raise RoxywiConflictError('The profile changed; reload before saving')
+                    raise ProfileConflictError('stale_revision', 'The profile changed; reload before saving')
                 profile = get(old.id, group_id, lock=True)
             else:
                 credentials = merge_credentials(body, {})
@@ -96,7 +102,7 @@ def save(data, *, group_id, role, actor_id, profile_id=None):
                 )
             store.record_revision(profile, actor_id)
     except IntegrityError:
-        raise RoxywiConflictError('A connection profile with this name already exists') from None
+        raise ProfileConflictError('duplicate_name', 'A connection profile with this name already exists') from None
     logger.info('Connection profile saved', user_id=actor_id, group_id=profile.group_id,
                 profile_id=profile.id, revision=profile.revision)
     return public(profile)
@@ -108,7 +114,7 @@ def resolve(profile_id, group_id, *, revision=None):
 
 def _resolved(profile, revision=None):
     if not profile.enabled:
-        raise RoxywiConflictError('Connection profile is disabled')
+        raise ProfileConflictError('disabled', 'Connection profile is disabled')
     row = profile
     if revision is not None:
         row = store.revision(profile.id, revision)
@@ -121,13 +127,10 @@ def _resolved(profile, revision=None):
 @contextmanager
 def pin_for_receiver(profile_id, group_id):
     """Lock the current profile until the caller inserts its pinned receiver revision."""
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         # Use the locked row rather than another consistent read, which could
         # observe an older revision in a surrounding MySQL transaction.
-        if not profile.enabled:
-            raise RoxywiConflictError('Connection profile is disabled')
-        yield ResolvedConnection(profile.id, profile.revision, json.loads(profile.settings),
-                                 deserialize_operation_payload(profile.credentials_encrypted))
+        yield _resolved(profile)
 
 
 def retain_audit_receiver_pin(previous, destination):
@@ -137,22 +140,22 @@ def retain_audit_receiver_pin(previous, destination):
         raise RoxywiValidationError('An existing pin can only be retained when disabling its receiver')
     # This runs inside the receiver write transaction. The normal locked lookup
     # still checks visibility, but does not open or refresh the old credentials.
-    with _write(previous.profile_id, destination.group_id):
+    with write_transaction(previous.profile_id, destination.group_id):
         if destination.group_id:
             store.insert_reference(previous.profile_id, group_id=destination.group_id,
                                    consumer='audit', consumer_id=f'{destination.id}:{destination.revision}')
 
 
 def delete(profile_id, *, group_id, role, actor_id, revision):
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         if profile is None:
             raise RoxywiResourceNotFound('Connection profile not found in this group')
         _may_manage(profile.group_id, group_id, role)
         if store.in_use(profile.id):
-            raise RoxywiConflictError('This profile is in use; disable it instead')
+            raise ProfileConflictError('in_use', 'This profile is in use; disable it instead')
         changed = store.delete(profile.id, revision)
         if changed != 1:
-            raise RoxywiConflictError('The profile changed; reload before deleting')
+            raise ProfileConflictError('stale_revision', 'The profile changed; reload before deleting')
     logger.info('Connection profile deleted', user_id=actor_id, group_id=profile.group_id, profile_id=profile.id)
 
 
@@ -167,7 +170,7 @@ def _consumer_key(group_id, consumer, consumer_id):
 def bind_use(profile_id, group_id, *, consumer, consumer_id):
     """Consumers register their reference in the transaction creating that use."""
     key = _consumer_key(group_id, consumer, consumer_id)
-    with _write(profile_id, group_id) as profile:
+    with write_transaction(profile_id, group_id) as profile:
         if profile is None:
             raise RoxywiResourceNotFound('Connection profile not found in this group')
         connection = _resolved(profile)
