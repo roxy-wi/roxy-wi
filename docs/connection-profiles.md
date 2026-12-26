@@ -150,6 +150,26 @@ database. The application initializes the schema at test startup.
 ROXYWI_DATABASE_ENGINE=mysql python -m pytest tests/integration/test_connection_profile_storage.py -q
 ```
 
+## Localized feedback
+
+Use the stable JSON `code` for profile errors and checks. For example, a
+conflicting edit returns HTTP 409 with `stale_revision`. Checks return
+`check_connected`, `check_unverified`, `check_accepted`, `check_rejected` or
+`check_failed`. HTTPS responses also include the numeric `http_status`.
+Legacy `status`, `error` and `detail` fields remain available. The UI looks up
+the code in the active locale and uses a translated fallback for unknown codes.
+
+## HTTPS consumers
+
+A consumer stores the pair `profile_id` and `revision` and the exact reviewed
+URL. Its own transaction must wrap the consumer save and `profile_https.bind`.
+The worker resolves the pinned revision for the consuming group and enforces
+the destination policy on every address before sending a request. Disabling
+the profile stops future resolutions. The selector requires a deliberate
+choice if its saved revision is no longer offered. Local settings stay available.
+
+See [native integration settings](provider-profiles.md) for provider-specific credentials and revision selection.
+
 For a retryable release, retain the opaque `assignment_id` returned by
 `bind_use()` and pass it to `unbind_use()`. The assignment identity is
 distinct from the profile's revision and changes when the target is reassigned.
