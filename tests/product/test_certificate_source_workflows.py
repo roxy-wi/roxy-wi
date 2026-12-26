@@ -198,3 +198,44 @@ def test_source_automatic_sync_queues_multiple_sources_with_a_batch_limit(produc
     jobs = models.InstallationTasks.select().where(models.InstallationTasks.operation_type == 'certificate-source')
     assert jobs.count() == 3
     assert {row.active_task_id for row in models.CertificateSource.select()} == {job.id for job in jobs}
+
+
+@pytest.mark.parametrize('change', ['disable', 'reschedule', 'disable-after-error', 'reschedule-after-error'])
+def test_automatic_source_dispatch_rechecks_due_state_under_lock(product_client, product, monkeypatch, change):
+    from datetime import timedelta
+
+    body = dict(source_body(), enabled=True)
+    created = product_client.post(API, json=body)
+    assert created.status_code == 201
+    source = created.json['data']
+    ident = source['id']
+    enqueue = sources.enqueue
+    postponed = sources.utc_now() + timedelta(hours=1)
+
+    def enqueue_after_change(row, user_id, **kwargs):
+        assert row.id == ident and row.enabled
+        if change.startswith('disable'):
+            disabled = product_client.put(f'{API}/{ident}', json=dict(body, enabled=False, revision=source['revision']))
+            assert disabled.status_code == 200
+        else:
+            # Another completed operation can advance the next check after
+            # this scheduler has selected the earlier, due row.
+            models.CertificateSource.update(next_check=postponed).where(
+                models.CertificateSource.id == ident).execute()
+        if change.endswith('-after-error'):
+            from app.modules.roxywi.exception import RoxywiConflictError
+            raise RoxywiConflictError('Source operation failed before the scheduler resumed')
+        return enqueue(row, user_id, **kwargs)
+
+    monkeypatch.setattr(sources, 'enqueue', enqueue_after_change)
+    assert sources.dispatch_due() == 0
+    current = models.CertificateSource.get_by_id(ident)
+    assert current.active_task_id is None
+    assert not models.InstallationTasks.select().where(models.InstallationTasks.operation_type == 'certificate-source').exists()
+    if change.startswith('disable'):
+        assert not current.enabled and current.next_check is None
+        # Disabling automatic checks does not prohibit explicit operator sync.
+        monkeypatch.setattr(sources, 'enqueue', enqueue)
+        assert product_client.post(f'{API}/{ident}/sync', json={}).status_code == 202
+    else:
+        assert current.next_check == postponed

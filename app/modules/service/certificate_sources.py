@@ -133,9 +133,19 @@ def save(body, group_id, user_id, source_id=None):
         return row
 
 
-def enqueue(row, user_id, *, check=False, recover=False):
+def enqueue(row, user_id, *, check=False, recover=False, due_before=None):
     with transaction():
-        row = locked(CertificateSource, CertificateSource.id == row.id)
+        selected = row
+        row = locked(CertificateSource, CertificateSource.id == selected.id)
+        # The scheduler's candidate list is only a snapshot. An operator may
+        # disable or edit the source, or another operation may finish, before
+        # we acquire the lock. Explicit checks/syncs are still allowed.
+        if due_before is not None and (
+            not row.enabled or row.next_check is None or row.next_check > due_before
+            or row.group_id != selected.group_id or row.revision != selected.revision
+            or row.next_check != selected.next_check
+        ):
+            return None
         if recover:
             if row.active_task_id:
                 parent = InstallationTasks.get_or_none(InstallationTasks.id == row.active_task_id)
@@ -335,8 +345,15 @@ def dispatch_due(limit=25):
     due=list(CertificateSource.select().where(CertificateSource.enabled & (CertificateSource.next_check <= now)).limit(limit))
     for row in due:
         try:
-            enqueue(row, row.user_id)
-            count += 1
+            if enqueue(row, row.user_id, due_before=now) is not None:
+                count += 1
         except Exception:
-            CertificateSource.update(next_check=now + timedelta(minutes=15)).where(CertificateSource.id == row.id).execute()
+            # Deferral must not overwrite a newer schedule or re-enable a
+            # disabled source's next check if the attempted enqueue raced an edit.
+            CertificateSource.update(next_check=now + timedelta(minutes=15)).where(
+                (CertificateSource.id == row.id) & (CertificateSource.group_id == row.group_id)
+                & (CertificateSource.revision == row.revision) & CertificateSource.enabled
+                & (CertificateSource.next_check == row.next_check)
+                & (CertificateSource.active_task_id == row.active_task_id)
+            ).execute()
     return count
