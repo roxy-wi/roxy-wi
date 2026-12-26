@@ -231,6 +231,22 @@ finally:
             database_container = start_database(restored_database, backup, 'database-after')
             import_database(database_container)
         fixture_run(restored, 'verify-restored')
+        if database == 'sqlite':
+            # Run the operator preflight on the detached, read-only restore with
+            # no access to the restored broker or any other network.
+            offline = ['--rm', '--network', 'none', *mount(restored, '/restore', True),
+                       '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,mode=1777']
+            def preflight(key, check=True):
+                return docker('run', *offline, '--env', 'ROXYWI_SECRET_PHRASE=' + key,
+                              '--entrypoint', 'python', image, 'verify_controller_restore.py',
+                              '--state-dir', '/restore', check=check)
+            report = json.loads(preflight(environment['ROXYWI_SECRET_PHRASE']).stdout)
+            assert report['status'] == 'passed', report
+            assert report['checks']['encrypted_state']['decrypted'] > 0
+            assert report['checks']['configuration_versions']['referenced'] == 4
+            rejected = preflight(base64.urlsafe_b64encode(os.urandom(32)).decode(), check=False)
+            assert rejected.returncode == 2 and json.loads(rejected.stdout)['status'] == 'blocked'
+            print('Offline SQLite restore preflight passed and rejected the wrong key.', flush=True)
         wrong_key = base64.urlsafe_b64encode(os.urandom(32)).decode()
         rejected = fixture_run(restored, 'verify-restored', check=False,
                                extra=('--env', 'ROXYWI_SECRET_PHRASE=' + wrong_key))

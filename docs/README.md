@@ -5,6 +5,7 @@ and support matrix whenever a workflow, endpoint, deployment requirement or
 compatibility boundary changes. Website documentation is maintained separately;
 adding a Markdown file here does not publish it to roxy-wi.org.
 
+- [Controller disaster recovery and offline SQLite restore preflight](controller-disaster-recovery.md)
 - [Managed IP/CIDR feeds, approval, versions and rollback](managed-acl-feeds.md)
 - [Verify the certificate actually served after deployment or renewal](certificate-deployment-verification.md)
 - [Published-service map, confirmation and node impact](published-services.md)
