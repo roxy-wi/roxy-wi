@@ -4,29 +4,43 @@
 import argparse
 import base64
 import os
-from pathlib import Path
 import re
 import secrets
 import subprocess
 import sys
-
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_FILE = ROOT / 'docker' / '.env.quickstart'
 PROJECT = 'roxywi-quickstart'
+PROJECT_KEY = 'ROXYWI_QUICKSTART_PROJECT'
+PROJECT_PATTERN = re.compile(r'roxywi-quickstart-[0-9a-f]{24}')
 KEYS = ('ROXYWI_VERSION', 'ROXYWI_PUBLIC_URL', 'ROXYWI_SECRET_KEY',
         'ROXYWI_SECRET_PHRASE', 'ROXYWI_RABBITMQ_PASSWORD')
 
 
+def read_environment(path):
+    values = dict(line.split('=', 1) for line in path.read_text(encoding='utf-8').splitlines()
+                  if '=' in line and not line.startswith('#'))
+    if not all(values.get(key, '').strip() for key in KEYS):
+        raise RuntimeError(f'{path} is incomplete. Restore the existing secrets before starting.')
+    project = values.get(PROJECT_KEY)
+    version = values['ROXYWI_VERSION']
+    if ((project is not None and (not PROJECT_PATTERN.fullmatch(project) or
+                                  version != project.removeprefix('roxywi-'))) or
+            (project is None and PROJECT_PATTERN.fullmatch(f'roxywi-{version}'))):
+        raise RuntimeError(f'{path} has an invalid quick-start project identity. Restore the original environment.')
+    return values
+
+
 def prepare_environment(path=ENV_FILE):
     if path.exists():
-        values = dict(line.split('=', 1) for line in path.read_text(encoding='utf-8').splitlines()
-                      if '=' in line and not line.startswith('#'))
-        if not all(values.get(key, '').strip() for key in KEYS):
-            raise RuntimeError(f'{path} is incomplete. Restore the existing secrets before starting.')
+        read_environment(path)
         return False
-    values = dict(zip(KEYS, ('quickstart', 'https://localhost:8443', secrets.token_urlsafe(48),
+    instance = secrets.token_hex(12)
+    values = dict(zip(KEYS, (f'quickstart-{instance}', 'https://localhost:8443', secrets.token_urlsafe(48),
                            base64.urlsafe_b64encode(os.urandom(32)).decode(), secrets.token_urlsafe(32))))
+    values[PROJECT_KEY] = f'{PROJECT}-{instance}'
     # Exclusive creation prevents a second start from replacing persisted keys.
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, 'w', encoding='utf-8', newline='\n') as stream:
@@ -37,14 +51,17 @@ def prepare_environment(path=ENV_FILE):
 
 
 def compose(*args):
-    return ['docker', 'compose', '--project-name', PROJECT, '--env-file', str(ENV_FILE),
+    # Keep the existing project and named volumes for legacy environment files.
+    # New checkouts store their own project identity with the persisted secrets.
+    project = read_environment(ENV_FILE).get(PROJECT_KEY, PROJECT) if ENV_FILE.exists() else PROJECT
+    return ['docker', 'compose', '--project-name', project, '--env-file', str(ENV_FILE),
             '-f', str(ROOT / 'docker' / 'docker-compose.sqlite.yml'),
             '-f', str(ROOT / 'docker' / 'compose.quickstart.yml'), *args]
 
 
 def run(args, **kwargs):
     # A shell's production settings must not override the local evaluation file.
-    environment = {key: value for key, value in os.environ.items() if key not in KEYS}
+    environment = {key: value for key, value in os.environ.items() if key not in (*KEYS, PROJECT_KEY)}
     return subprocess.run(args, cwd=ROOT, env=environment, check=True, **kwargs)
 
 

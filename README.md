@@ -96,7 +96,11 @@ python3 docker/quickstart.py password
 
 Open **https://localhost:8443**, accept the local evaluation certificate, and sign
 in as `admin` with the generated password. Secrets and application data persist
-between starts. The first build downloads application dependencies.
+between starts. Keep `docker/.env.quickstart` with its checkout: new quick starts
+use a unique Compose project and image tag stored in that file. Existing environment
+files retain their original project and volumes. Only one evaluation can listen on
+port 8443 at a time; stop it from its own checkout before starting another.
+The first build downloads application dependencies.
 
 Continue with [your first server](https://roxy-wi.org/howto/setup#server),
 or read the full [quick-start guide](https://roxy-wi.org/description/operations#quickstart) for status, logs and stopping.

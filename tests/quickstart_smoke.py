@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """Exercise the documented quick start on an isolated Linux Docker runner."""
 
-from http.cookiejar import CookieJar
 import importlib.util
 import json
-from pathlib import Path
 import ssl
 import subprocess
 import sys
 import time
+from http.cookiejar import CookieJar
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.error import URLError
 from urllib.request import HTTPCookieProcessor, HTTPSHandler, Request, build_opener
-
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('quickstart', ROOT / 'docker' / 'quickstart.py')
@@ -50,10 +50,40 @@ def wait_ready(client):
         time.sleep(2)
 
 
+def assert_checkout_isolation():
+    # Resolve Compose resources for two independent environments without starting
+    # either project. The ordinary smoke test below exercises an actual restart.
+    original_path = quickstart.ENV_FILE
+    manifests = []
+    try:
+        with TemporaryDirectory() as temporary:
+            for name in ('checkout-one', 'checkout-two'):
+                path = Path(temporary) / name / '.env.quickstart'
+                path.parent.mkdir()
+                quickstart.ENV_FILE = path
+                quickstart.prepare_environment(path)
+                original = path.read_bytes()
+                manifest = json.loads(quickstart.run(quickstart.compose('config', '--format', 'json'),
+                                                     capture_output=True, text=True).stdout)
+                assert not quickstart.prepare_environment(path)
+                assert path.read_bytes() == original
+                manifests.append(manifest)
+    finally:
+        quickstart.ENV_FILE = original_path
+    first, second = manifests
+    assert first['name'] != second['name'], 'Independent environments share a Compose project'
+    assert first['services']['web']['image'] != second['services']['web']['image']
+    assert {v['name'] for v in first['volumes'].values()}.isdisjoint(
+        v['name'] for v in second['volumes'].values())
+    assert {v['name'] for v in first['networks'].values()}.isdisjoint(
+        v['name'] for v in second['networks'].values())
+
+
 def main():
     # Never stop a developer's existing evaluation stack or replace its secrets.
     if quickstart.ENV_FILE.exists():
         raise RuntimeError('Run this test in a clean, disposable checkout without .env.quickstart')
+    assert_checkout_isolation()
     try:
         launch('start')
         original = quickstart.ENV_FILE.read_bytes()
