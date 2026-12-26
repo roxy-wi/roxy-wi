@@ -72,7 +72,8 @@ def check_new_version(service):
 
 
 def update_user_status() -> None:
-	user_license = sql.get_setting('license')
+	from app.modules.integrations.providers.license import options
+	profile = options()
 	proxy_dict = common.return_proxy_dict()
 	retry_strategy = Retry(
 		total=3,
@@ -81,8 +82,10 @@ def update_user_status() -> None:
 	adapter = HTTPAdapter(max_retries=retry_strategy)
 	roxy_wi_get_plan = requests.Session()
 	roxy_wi_get_plan.mount("https://", adapter)
-	json_body = {'license': user_license}
-	roxy_wi_get_plan = requests.post('https://roxy-wi.org/user/license', timeout=5, proxies=proxy_dict, json=json_body)
+	params = profile or dict(timeout=5, json={'license': sql.get_setting('license')})
+	roxy_wi_get_plan = requests.post('https://roxy-wi.org/user/license', proxies=proxy_dict, **params)
+	if profile and not 200 <= roxy_wi_get_plan.status_code < 300:
+		raise RuntimeError('License service rejected the update')
 	try:
 		status = roxy_wi_get_plan.json()
 		roxy_sql.update_user_status(status['status'], status['plan'], status['method'])
