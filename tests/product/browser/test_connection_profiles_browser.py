@@ -1,7 +1,9 @@
 import os
+import re
 from pathlib import Path
 
 import pytest
+from flask import request
 from playwright.sync_api import expect
 
 from app.modules.db.db_model import UserGroups
@@ -59,7 +61,7 @@ def test_profile_creation_edit_and_check_do_not_return_saved_password(logged_in,
     search.clear()
     expect(row).to_be_visible()
     choose_action(row, 'Test connection')
-    expect(page.locator('#connection-profile-status')).to_have_text('Transport checked')
+    expect(page.locator('#connection-profile-status')).to_have_text('Connection established. No application data was sent.')
     expect(row.locator('.admin-actions-toggle')).to_have_attribute('aria-expanded', 'false')
     expect(row.locator('.admin-actions-menu')).to_be_hidden()
     expect(page.locator('body')).not_to_contain_text('SyntheticBrowserPassword!')
@@ -263,12 +265,81 @@ def test_profile_layout_and_failed_save(logged_in, product, product_url, theme):
         assert form.evaluate('el => el.scrollWidth <= el.clientWidth')
         assert page.evaluate('document.documentElement.scrollWidth') <= width
     page.route('**/admin/connection-profiles/*', lambda route: route.fulfill(
-        status=409, json={'error': 'Profile changed'}))
+        status=409, json={'code': 'stale_revision', 'error': 'Profile changed'}))
     form.locator('[name=name]').fill('Новая версия')
     form.locator('[type=submit]').click()
-    expect(form.locator('[role=alert]')).to_have_text('Profile changed')
+    expect(form.locator('[role=alert]')).to_have_text('Профиль изменён. Обновите страницу и повторите попытку.')
     expect(page.locator('#toast-container .toast-error')).to_have_count(0)
     expect(form.locator('[name=name]')).to_have_value('Новая версия')
     expect(form.locator('[type=submit]')).to_be_enabled()
     form.locator('#connection-profile-cancel').click()
     expect(form).to_be_hidden()
+
+
+def test_localized_check_and_error_ignore_english_api_fallback(logged_in, product_url, monkeypatch):
+    profiles.save(body(), group_id=1, role=1, actor_id=1)
+    monkeypatch.setattr('app.routes.admin.connection_profiles.check_connection',
+                        lambda _: dict(status='rejected', detail='English fallback', http_status=405))
+    page = logged_in
+    page.context.add_cookies([dict(name='lang', value='fr', url=product_url)])
+    page.goto(product_url + '/admin/connections')
+    choose_action(page.locator('#connection-profile-table tbody tr'), 'Tester la connexion')
+    status = page.locator('#connection-profile-status')
+    expect(status).to_have_text('Le serveur a refusé la requête HEAD. (HTTP 405)')
+    if os.environ.get('ROXYWI_CAPTURE_TRANSLATION'):
+        expect(page.locator('#nprogress')).to_have_count(0)
+        page.screenshot(path=os.environ['ROXYWI_CAPTURE_TRANSLATION'])
+    page.locator('#connection-profile-new').click()
+    form = page.locator('#connection-profile-form')
+    form.locator('[name="name"]').fill('Invalid')
+    form.locator('[name="transport"]').select_option('https')
+    form.locator('[name="url"]').fill('http://invalid.example.test')
+    form.locator('[type="submit"]').click()
+    expect(form.locator('[role=alert]')).to_have_text('Vérifiez la destination, le transport et les identifiants.')
+
+
+def test_cached_previous_asset_is_replaced_on_normal_reload(logged_in, app, product_url, monkeypatch):
+    from app.routes.admin import connection_profiles as routes
+
+    profiles.save(body(), group_id=1, role=1, actor_id=1)
+    monkeypatch.setattr(routes, 'check_connection',
+                        lambda _: {'status': 'rejected', 'detail': 'English fallback', 'http_status': 405})
+    old_version = '10.2-3'
+    old_path = '/static/js/admin/connection_profiles.js?v=' + old_version
+    previous_release = True
+    render = routes.render_template
+    send_static = app.view_functions['static']
+    old_requests = []
+
+    def render_release(*args, **kwargs):
+        html = render(*args, **kwargs)
+        if previous_release:
+            return re.sub(r'(connection_profiles\.js\?v=)[^"]+', r'\g<1>' + old_version, html)
+        return html
+
+    def send_release(filename):
+        if request.full_path == old_path:
+            old_requests.append(request.full_path)
+            return app.response_class(
+                'window.previousProfileAsset = true;',
+                mimetype='application/javascript',
+                headers={'Cache-Control': 'public, max-age=86400'},
+            )
+        return send_static(filename=filename)
+
+    monkeypatch.setattr(routes, 'render_template', render_release)
+    monkeypatch.setitem(app.view_functions, 'static', send_release)
+    page = logged_in
+    page.context.add_cookies([{'name': 'lang', 'value': 'ru', 'url': product_url}])
+    page.goto(product_url + '/admin/connections?before-upgrade=1')
+    assert page.evaluate('window.previousProfileAsset') is True
+    page.goto(product_url + '/admin/connections?before-upgrade=2')
+    assert page.evaluate('window.previousProfileAsset') is True
+    assert old_requests == [old_path]  # The second navigation used Chromium's cache.
+
+    previous_release = False
+    page.reload()
+    assert page.locator('script[src*="connection_profiles.js"]').get_attribute('src') != old_path
+    assert page.evaluate('window.previousProfileAsset') is None
+    choose_action(page.locator('#connection-profile-table tbody tr'), 'Проверить подключение')
+    expect(page.locator('#connection-profile-status')).to_have_text('Сервер не принял запрос HEAD. (HTTP 405)')

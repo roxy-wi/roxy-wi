@@ -13,7 +13,7 @@ from app.modules.roxywi.class_models import (
     BackupRequest, EscapedString, GitBackupRequest, IdDataResponse, IdResponse, S3BackupRequest,
 )
 from app.modules.roxywi.exception import RoxywiConflictError
-from app.modules.service import backup_scheduler
+from app.modules.service import backup_scheduler, profile_lifecycle
 
 
 def backup_form_options(group_id: int) -> dict:
@@ -75,7 +75,7 @@ def _validate_config(kind, data):
         endpoint_url(data.s3_server)
 
 
-def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, del_job: int = 0) -> int:
+def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, del_job: int = 0, *, profile_options=None) -> int:
     require_feature(GIT_BACKUP)
     service_config_dir = sql.get_setting(service + '_dir')
     ssh_settings = ssh_mod.return_ssh_keys_path(server_ip, data.cred_id)
@@ -88,6 +88,7 @@ def create_git_backup_inv(data: GitBackupRequest, server_ip: str, service: str, 
         "BRANCH": data.branch,
         "SERVICE": service,
         "DELJOB": del_job,
+        **(profile_options or {}),
         "KEY": ssh_settings['key']
     }
 
@@ -127,7 +128,7 @@ def delete_backup(json_data: BackupRequest, backup_id: int) -> tuple:
         schedule = backup_scheduler.ensure_editable('fs', backup_id)
         stored = backup_sql.get_backup(backup_id, 'fs')
         task_id = _schedule_receipt('fs', int(stored.server_id), 'deleted')
-        backup_sql.delete_backup(backup_id, 'fs')
+        profile_lifecycle.delete_backup('fs', backup_id)
         schedule.delete_instance()
     roxywi_common.logging('backup ', f'A backup job for server {json_data.server_id} has been deleted', roxywi=1, login=1)
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
@@ -137,8 +138,8 @@ def update_backup(json_data: BackupRequest, backup_id: int) -> tuple:
     _validate_config('fs', json_data)
     with backup_scheduler.transaction():
         schedule = backup_scheduler.ensure_editable('fs', backup_id)
+        profile_lifecycle.update_backup('fs', backup_id, **json_data.model_dump(mode='json'))
         backup_scheduler.ensure_unique_server('fs', json_data.server_id, exclude_id=backup_id)
-        backup_sql.update_backup_job(backup_id, 'fs', **json_data.model_dump(mode='json'))
         backup_scheduler.configure('fs', backup_id, json_data.time, existing=schedule)
         task_id = _schedule_receipt('fs', json_data.server_id, 'updated')
     roxywi_common.logging('backup ', f'A backup job for server {json_data.server_id} has been updated', roxywi=1, login=1)
@@ -170,8 +171,8 @@ def update_s3_backup(data: S3BackupRequest, backup_id: int) -> tuple:
     _validate_config('s3', data)
     with backup_scheduler.transaction():
         schedule = backup_scheduler.ensure_editable('s3', backup_id)
+        profile_lifecycle.update_backup('s3', backup_id, **data.model_dump(mode='json'))
         backup_scheduler.ensure_unique_server('s3', data.server_id, exclude_id=backup_id)
-        backup_sql.update_backup_job(backup_id, 's3', **data.model_dump(mode='json'))
         backup_scheduler.configure('s3', backup_id, data.time, existing=schedule)
         task_id = _schedule_receipt('s3', data.server_id, 'updated')
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
@@ -182,7 +183,7 @@ def delete_s3_backup(data: S3BackupRequest, backup_id: int) -> tuple:
         schedule = backup_scheduler.ensure_editable('s3', backup_id)
         stored = backup_sql.get_backup(backup_id, 's3')
         task_id = _schedule_receipt('s3', int(stored.server_id), 'deleted')
-        backup_sql.delete_backup(backup_id, 's3')
+        profile_lifecycle.delete_backup('s3', backup_id)
         schedule.delete_instance()
     roxywi_common.logging('backup ', f'The S3 backup job for server {data.server_id} has been deleted', roxywi=1, login=1)
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
@@ -215,14 +216,20 @@ def create_git_backup(data: GitBackupRequest, is_api: bool) -> tuple:
 
 
 def update_git_backup(data: GitBackupRequest, backup_id: int) -> tuple:
+    from app.modules.integrations.providers.git import options
+
     require_feature(GIT_BACKUP)
-    server = server_sql.get_server(data.server_id)
-    service_name = service_sql.select_service_name_by_id(data.service_id).lower()
-    with InstallationTasks._meta.database.atomic():
-        task_id = create_git_backup_inv(data, server.ip, service_name)
+    with profile_lifecycle.locked_backup('git', backup_id) as (owning_group, server_id):
+        roxywi_common.require_active_group_access(owning_group)
+        if server_id != data.server_id:
+            raise RoxywiConflictError('Create a separate Git backup for a different server')
+        server = server_sql.get_server(server_id)
+        service_name = service_sql.select_service_name_by_id(data.service_id).lower()
+        profile_options = options(owning_group, backup_id, data.repo, data.branch)
         backup_sql.update_backup_job(
             backup_id, 'git', **data.model_dump(mode='json', exclude={'init'})
         )
+        task_id = create_git_backup_inv(data, server.ip, service_name, profile_options=profile_options)
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
 
 
@@ -230,8 +237,8 @@ def delete_git_backup(data: GitBackupRequest, backup_id: int) -> tuple:
     require_feature(GIT_BACKUP)
     server_ip = server_sql.get_server(data.server_id).ip
     service_name = service_sql.select_service_name_by_id(data.service_id).lower()
-    with InstallationTasks._meta.database.atomic():
+    with backup_scheduler.transaction():
         task_id = create_git_backup_inv(data, server_ip, service_name, 1)
-        backup_sql.delete_backup(backup_id, 'git')
+        profile_lifecycle.delete_backup('git', backup_id)
 
     return {'status': 'accepted', 'tasks_ids': [task_id]}, 202
