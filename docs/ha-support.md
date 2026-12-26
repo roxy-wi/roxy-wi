@@ -1,18 +1,21 @@
 # HA technologies and deployment support
 
-Open **HA Cluster** and select **HA technology**. Keepalived/VRRP provides virtual
-IP failover; Corosync/Pacemaker provides quorum, fencing, dependencies and resource
-orchestration. The selector opens the appropriate existing management workflow.
-It does not convert a running Keepalived cluster into a Pacemaker cluster, merge
-their database records or change the subscription/access checks of Keepalived HA.
+Open **Operations → HA cluster**. **Create Keepalived cluster** starts the
+VRRP virtual IP workflow. **Create Corosync cluster** opens the Pacemaker
+workflow for quorum, fencing, dependencies and resources. The two buttons
+require separate service grants (HA cluster and Corosync / Pacemaker) and
+a role with creation rights. Creating a cluster does not convert an existing
+cluster or combine its records with the other technology.
 
 For Pacemaker installation, adoption and a qnetd-only host, use
 **HA cluster → Create Corosync cluster**. Day-to-day management is also available
 under **Services → Corosync / Pacemaker**. Its standard service submenu opens
 Overview, Resources, Configuration, Quorum/witness, Logs, Monitoring and Versions.
-Each submenu item opens its own URL and retains the selected cluster. Installation
-options and SYN-flood tuning are confined to Installation. Operator-only links are hidden from viewers; opening a section does not apply
-configuration changes or automatically load a credential-bearing CIB into the editor.
+Each submenu item opens its own URL and retains the selected cluster. Open
+**Create new cluster**, **Add existing cluster** or **Quorum witness** in the
+setup dialog. Viewers cannot use operator-only actions. Opening a section
+does not apply configuration changes or automatically load a credential-bearing
+CIB into the editor.
 
 ## Why offer both HA technologies?
 
@@ -85,11 +88,11 @@ a guarantee for every historic Pacemaker release. See the
 | Component | Supported workflow |
 | --- | --- |
 | Roxy-WI controller in Docker | Existing image and Compose roles: Web, Scheduler, Operations and Service Events; remote nodes are managed over SSH |
-| Managed HAProxy/NGINX/Apache, including Keepalived HA | Native/Docker/Podman runtime choices; Podman provisioning and explicit rootless adoption are described in the [managed component guide](managed-containers.md); new Podman VM qualification pending |
+| Managed HAProxy/NGINX/Apache, including Keepalived HA | Native/Docker/Podman runtime choices; Podman provisioning and explicit rootless adoption are described in the [managed component guide](managed-containers.md) with test results for Debian 13.7 and Rocky Linux 9.8 |
 | A containerized Pacemaker workload | `ocf:heartbeat:docker` or `ocf:heartbeat:podman` in the resource form; advanced bundles through the complete CIB editor |
 | Corosync/Pacemaker daemons inside a generic Docker container | Automatic provisioning is refused; run the cluster daemons on the systemd hosts |
-| Standalone qnetd in Docker on an independent registered host | Installation → Install witness only → Runtime: Docker; managed image build, persistent CA, TLS signing and native cluster qdevice clients; see the [Docker witness guide](corosync-pacemaker-witness-docker.md) |
-| Standalone qnetd in Podman on an independent registered host | Runtime: Podman; managed image/NSS identity, systemd supervisor, reviewed native conversion, update/trust/recovery; new Podman VM qualification pending |
+| Standalone qnetd in Docker on an independent registered host | Quorum witness → Runtime → Docker → Install witness only. The installation uses a managed image, persistent CA, TLS signing and native cluster qdevice clients. See the [Docker witness guide](corosync-pacemaker-witness-docker.md) |
+| Standalone qnetd in Podman on an independent registered host | Quorum witness → Runtime → Podman → Install witness only. See [managed components](managed-containers.md) for the recorded Debian 13.7 and Rocky Linux 9.8 migration and image refresh tests. |
 | qnetd inside the Roxy-WI application container | Not installed by this module; choose a separate host service through its registered SSH credentials |
 
 For a container workload, install the runtime and matching OCF agent on every

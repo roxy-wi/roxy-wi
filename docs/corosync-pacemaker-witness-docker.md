@@ -2,8 +2,8 @@
 
 Use **HA cluster → Create Corosync cluster → Quorum witness**, choose an
 independent registered host, select **Runtime: Docker** and confirm installation.
-Choose **Native** for the package/systemd variant. **Podman** is also available;
-its new lifecycle and pending qualification are described in the
+Choose **Native** for the package/systemd variant. For **Podman**, see the lifecycle
+instructions and VM test results in the
 [managed component guide](managed-containers.md). The server entry
 and its existing SSH credentials refer to the Docker **host**, not a container.
 The deployment choice is stored in the durable Operations task.

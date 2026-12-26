@@ -184,34 +184,59 @@ def swagger_ui():
 @validate(body=LoginRequest)
 def do_login(body: LoginRequest):
     """
-    Do log in
+    Sign in to the API
+    A successful login returns an access token. A protected local account may
+    require another step. For mfa_required, send the challenge, channel "api"
+    and an otp or recovery_code to POST /auth/login/complete.
+    For enrollment_required, send the challenge and channel "api" to
+    POST /auth/enrollment/start, then the new challenge, channel "api" and
+    otp to POST /auth/enrollment/confirm. A challenge is not an access token.
     ---
     tags:
       - Authentication
-    description: This route is used to log into the system
     parameters:
       - name: body
         in: body
+        required: true
         schema:
           type: object
+          required: [login, password]
           properties:
             login:
               type: string
-              required: true
               description: The user's login name
             password:
               type: string
-              required: true
+              format: password
               description: The user's password
     responses:
       200:
-        description: Login successfully, return a JWT token
+        description: Authenticated. JWT lifetime defaults to one hour (main.jwt_expires_hours).
         schema:
           type: object
           properties:
             access_token:
               type: string
-              description: JWT token for user authentication
+              description: JWT for authenticated API requests
+      202:
+        description: Complete the additional local authentication step.
+        schema:
+          type: object
+          required: [status, challenge, methods, expires_in]
+          properties:
+            status:
+              type: string
+              enum: [mfa_required, enrollment_required]
+            challenge:
+              type: string
+              description: Short-lived challenge for the next authentication step
+            methods:
+              type: array
+              items:
+                type: string
+            expires_in:
+              type: integer
+              description: Challenge lifetime in seconds
       401:
         description: Authentication Error
     """

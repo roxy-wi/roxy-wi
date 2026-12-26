@@ -21,6 +21,8 @@ runtime choice for its HAProxy, NGINX and Apache components.
 | Docker | Existing Docker installation, retaining legacy API compatibility |
 | Podman | Rootful, host-network Podman container supervised by a native Quadlet |
 
+![Proxy services installer with Server, Runtime and Version fields and Refresh server information](screenshots/managed-containers/proxy-services.png)
+
 Choose the registered server and runtime before selecting an HAProxy release.
 Roxy-WI reads the target OS, architecture, and cached package metadata over
 its existing SSH connection. Use **Refresh server information** to query it again.

@@ -80,6 +80,21 @@ def test_enrollment_confirms_before_activating_and_encrypts_setup(product_client
     assert product_client.post('/auth/totp/confirm',json={'challenge':data['challenge'],'otp':pyotp.TOTP(data['secret']).at(clock[0])}).status_code == 400
 
 
+def test_swagger_describes_local_api_login_challenges(product_client):
+    """Keep the login contract visible to clients that consume the Swagger spec."""
+    response = product_client.get('/api/spec')
+    assert response.status_code == 200
+    login_spec = response.get_json()['paths']['/api/login']['post']
+    responses = login_spec['responses']
+    assert 'access_token' in responses['200']['schema']['properties']
+    challenge = responses['202']['schema']
+    assert set(challenge['required']) == {'status', 'challenge', 'methods', 'expires_in'}
+    assert set(challenge['properties']['status']['enum']) == {'mfa_required', 'enrollment_required'}
+    assert 'access_token' not in challenge['properties']
+    assert '/auth/login/complete' in login_spec['description']
+    assert '/auth/enrollment/confirm' in login_spec['description']
+
+
 def test_web_and_api_password_only_cannot_issue_full_credentials(app, product_client, product, clock):
     secret, _ = setup(product_client, product, clock)
     for api in (False,True):

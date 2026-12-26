@@ -255,7 +255,7 @@ class BackupView(MethodView):
 
 
 class S3BackupView(MethodView):
-    methods = ['GET', 'POST', 'DELETE']
+    methods = ['GET', 'POST', 'PUT', 'DELETE']
     decorators = [jwt_required(), get_user_params(), page_for_admin(), check_group()]
 
     def __init__(self, is_api=True):
@@ -320,7 +320,10 @@ class S3BackupView(MethodView):
     @validate(body=S3BackupRequest)
     def post(self, body: S3BackupRequest):
         """
-        Create a new S3 backup.
+        Schedule an S3 backup
+        For DNS names include the HTTP or HTTPS scheme. Bare IP addresses use
+        HTTPS. Use a bracketed IPv6 URL for a custom port. Supply the bucket
+        and credentials separately.
         ---
         tags:
           - S3 Backup
@@ -341,7 +344,8 @@ class S3BackupView(MethodView):
               properties:
                 s3_server:
                     type: 'string'
-                    description: 'The S3 server where the backup should be stored'
+                    description: 'S3 origin without a path, query string, fragment or credentials'
+                    example: 'https://[2001:db8::1]:9443'
                 server_id:
                     type: 'integer'
                     description: 'The server ID to be backed up'
@@ -362,8 +366,10 @@ class S3BackupView(MethodView):
                     type: 'string'
                     description: 'Description for the S3 backup configuration'
         responses:
-          201:
-            description: Successful operation
+          202:
+            description: Schedule saved. The response includes the backup id and receipt in tasks_ids. The transfer runs later.
+          409:
+            description: The server already has an S3 backup schedule.
           default:
             description: Unexpected error
         """
@@ -376,7 +382,7 @@ class S3BackupView(MethodView):
     @validate(body=S3BackupRequest)
     def put(self, backup_id: int, body: S3BackupRequest):
         """
-        Update the S3 backup.
+        Update an S3 backup schedule
         ---
         tags:
           - S3 Backup
@@ -402,7 +408,8 @@ class S3BackupView(MethodView):
               properties:
                 s3_server:
                     type: 'string'
-                    description: 'The S3 server where the backup should be stored'
+                    description: 'S3 HTTP(S) origin or bare IP address. Include the scheme for DNS names.'
+                    example: 'https://s3.example.com'
                 server_id:
                     type: 'integer'
                     description: 'The server ID to be backed up'
@@ -423,8 +430,10 @@ class S3BackupView(MethodView):
                     type: 'string'
                     description: 'Description for the S3 backup configuration'
         responses:
-          201:
-            description: Successful operation
+          202:
+            description: Schedule updated. The receipt in tasks_ids records the configuration change.
+          409:
+            description: The schedule cannot be edited or the target server already has an S3 schedule.
           default:
             description: Unexpected error
         """
@@ -454,6 +463,7 @@ class S3BackupView(MethodView):
             description: The details of the S3 backup to be deleted
             schema:
               type: 'object'
+              required: [server_id, bucket]
               properties:
                 bucket:
                     type: 'string'
@@ -462,8 +472,8 @@ class S3BackupView(MethodView):
                     type: 'integer'
                     description: 'The server ID that was backed up'
         responses:
-          200:
-            description: Successful operation
+          202:
+            description: Schedule deleted. Objects in the bucket are retained.
           default:
             description: Unexpected error
         """
@@ -476,7 +486,7 @@ class S3BackupView(MethodView):
 
 
 class GitBackupView(MethodView):
-    methods = ['GET', 'POST', 'DELETE']
+    methods = ['GET', 'POST', 'PUT', 'DELETE']
     decorators = [jwt_required(), get_user_params(), page_for_admin(), check_group()]
 
     def __init__(self, is_api=True):
@@ -514,7 +524,7 @@ class GitBackupView(MethodView):
                 id:
                     type: 'integer'
                     description: 'The ID of the backup'
-                period:
+                time:
                     type: 'string'
                     description: 'The timing for the Git backup task'
                 repo:
@@ -540,7 +550,9 @@ class GitBackupView(MethodView):
     @validate(body=GitBackupRequest)
     def post(self, body: GitBackupRequest):
         """
-        Create a new Git backup.
+        Schedule Git backups on a managed server
+        Set init to true only for a new repository. For an existing checkout,
+        verify the origin remote and local branch before scheduling the job.
         ---
         tags:
           - Git Backup
@@ -555,29 +567,28 @@ class GitBackupView(MethodView):
                 - cred_id
                 - server_id
                 - service_id
-                - init
-                - repo
                 - branch
                 - time
               properties:
                 server_id:
                     type: 'integer'
-                    description: 'The ID of the server to backed up'
+                    description: 'Managed server ID'
                 service_id:
                     type: 'integer'
                     description: 'Service ID: 1: HAProxy, 2: NGINX, 3: Keepalived, 4: Apache'
                     example: 1
                 init:
-                    type: 'integer'
-                    description: 'Indicates whether to initialize the repository'
+                    type: 'boolean'
+                    default: false
+                    description: 'Initialize a new repository and configure origin'
                 repo:
                     type: 'string'
-                    description: 'The repository from where to fetch the data for backup'
+                    description: 'Destination URL required when init is true'
                     example: git@github.com:Example/haproxy_configs
                 branch:
                     type: 'string'
-                    description: 'The branch to pull for backup'
-                    example: 'master'
+                    description: 'Local branch to push to origin'
+                    example: 'main'
                 time:
                     type: 'string'
                     description: 'The timing for the Git backup task'
@@ -589,8 +600,8 @@ class GitBackupView(MethodView):
                     type: 'string'
                     description: 'Description for the Git backup configuration'
         responses:
-          201:
-            description: Successful operation
+          202:
+            description: Returns the Git job id and the setup operation IDs in tasks_ids. Verify the scheduled push separately.
           default:
             description: Unexpected error
         """
@@ -604,11 +615,19 @@ class GitBackupView(MethodView):
     @validate(body=GitBackupRequest)
     def put(self, backup_id: int, body: GitBackupRequest):
         """
-        Update a new Git backup.
+        Reapply a Git backup schedule
+        Read the existing job with GET, omit id from the body and set init
+        to false to reuse the checkout. Preserve the server and service IDs.
+        Updating the schedule does not push pending commits.
         ---
         tags:
           - Git Backup
         parameters:
+          - in: path
+            name: backup_id
+            type: 'integer'
+            required: true
+            description: The ID of the existing Git backup job
           - name: config
             in: body
             required: true
@@ -619,29 +638,28 @@ class GitBackupView(MethodView):
                 - cred_id
                 - server_id
                 - service_id
-                - init
-                - repo
                 - branch
                 - time
               properties:
                 server_id:
                     type: 'integer'
-                    description: 'The ID of the server to backed up'
+                    description: 'Managed server ID'
                 service_id:
                     type: 'integer'
                     description: 'Service ID: 1: HAProxy, 2: NGINX, 3: Keepalived, 4: Apache'
                     example: 1
                 init:
-                    type: 'integer'
-                    description: 'Indicates whether to initialize the repository'
+                    type: 'boolean'
+                    default: false
+                    description: 'Leave false to preserve the existing checkout'
                 repo:
                     type: 'string'
-                    description: 'The repository from where to fetch the data for backup'
+                    description: 'Keep the saved repository URL. With init false the job uses the existing origin.'
                     example: git@github.com:Example/haproxy_configs
                 branch:
                     type: 'string'
-                    description: 'The branch to pull for backup'
-                    example: 'master'
+                    description: 'Local branch to push to origin'
+                    example: 'main'
                 time:
                     type: 'string'
                     description: 'The timing for the Git backup task'
@@ -653,8 +671,8 @@ class GitBackupView(MethodView):
                     type: 'string'
                     description: 'Description for the Git backup configuration'
         responses:
-          201:
-            description: Successful operation
+          202:
+            description: Queued the cron update. Check the operations in tasks_ids before verifying the next push.
           default:
             description: Unexpected error
         """
@@ -685,7 +703,11 @@ class GitBackupView(MethodView):
             description: The configuration for Git backup service delete operation
             schema:
               type: 'object'
+              required: [server_id, service_id, cred_id]
               properties:
+                cred_id:
+                    type: 'integer'
+                    description: 'SSH credential ID configured for this job'
                 server_id:
                     type: 'integer'
                     description: 'ID of the server from where the backup is to be deleted'
@@ -693,8 +715,8 @@ class GitBackupView(MethodView):
                     type: 'integer'
                     description: 'Service ID of the backup to be deleted'
         responses:
-          204:
-            description: Successful operation
+          202:
+            description: Queued removal of the cron entry. Check the operations in tasks_ids.
           default:
             description: Unexpected error
         """

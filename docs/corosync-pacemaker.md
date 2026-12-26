@@ -316,5 +316,5 @@ Mutations use JWT/CSRF, typed host/cluster confirmation and/or a reviewed digest
 shown by their GUI. Queued mutations return an operation identifier; inspect its
 terminal status rather than assuming acceptance means completion.
 
-Podman component and witness workflows, including their pending VM qualification,
+Podman component and witness workflows, including the recorded VM tests,
 are documented in the [managed component guide](managed-containers.md).

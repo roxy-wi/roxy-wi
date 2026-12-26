@@ -8,6 +8,7 @@ adding a Markdown file here does not publish it to roxy-wi.org.
 - [Managed IP/CIDR feeds, approval, versions and rollback](managed-acl-feeds.md)
 - [Verify the certificate actually served after deployment or renewal](certificate-deployment-verification.md)
 - [Published-service map, confirmation and node impact](published-services.md)
+- [HAProxy Stats overview over SSH](../README.md#haproxy-stats-over-ssh)
 - [SSH fingerprint confirmation and existing-server trust](ssh-host-keys.md)
 - [Request-path diagnostics and probe boundaries](proxy-diagnostics.md)
 - [Reviewed HA node maintenance and recovery](ha-maintenance.md)

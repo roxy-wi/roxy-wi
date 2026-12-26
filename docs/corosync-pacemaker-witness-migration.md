@@ -24,7 +24,7 @@ certificates. It does not change Corosync configuration or rotate client trust.
    certificates are generated. The original native database remains in place.
 5. Roxy-WI waits for TLS votes on every attached node. Only after this succeeds is
    the native unit disabled, conversion committed and the recovery timer cancelled.
-   The page reports Docker mode and the same CA fingerprint.
+   The page reports the selected container engine and the same CA fingerprint.
 
 The witness connection briefly drops/reconnects during the switch. All cluster
 members must therefore be healthy beforehand; converting a witness during an
@@ -35,13 +35,13 @@ existing node outage is refused. Fencing remains configured and enabled.
 If switching or node verification fails, the worker restores the original native
 service. If the controller/network fails after switchover, the independent timer
 runs the same recovery on the witness host. The original native enablement state
-is restored, and the unsuccessful Docker data is retained privately rather than
+is restored, and the unsuccessful container data is retained privately rather than
 discarded. A timer that runs late cannot undo a committed conversion.
 
 Select **Review migration** again to read an unfinished journal. The page enables
 **Recover native witness**, which requires the server name and queues the recovery
 through Operations. Recovery rechecks server/actor permissions and verifies the
-restored votes. **Read witness logs** displays bounded native/Docker logs in the
+restored votes. **Read witness logs** displays bounded witness logs in the
 same GUI. No SSH session or copying of a CA private key between hosts is required
 for this supported conversion/recovery workflow.
 
@@ -54,13 +54,13 @@ container while retaining the original native database for backup purposes.
 
 ## Boundaries
 
-The guided conversion currently supports a **standard native qnetd → Docker on the
-same host**, with the distribution's default listener and no custom qnetd flags.
+The guided conversion currently supports a **standard native qnetd → Docker or Podman
+on the same host**, with the distribution's default listener and no custom qnetd flags.
 It refuses unknown connected clusters, custom listener/daemon arguments,
 unreachable/unhealthy members, changed database identities, unmanaged containers,
-orphaned target data and Proxmox hosts. The existing Docker prerequisites and
-qualification limits in the [Docker witness guide](corosync-pacemaker-witness-docker.md)
-apply. It does not silently add external repositories or change host firewall rules.
+orphaned target data and Proxmox hosts. Check the engine requirements in the
+[Docker witness guide](corosync-pacemaker-witness-docker.md) or the
+[Podman guide](managed-containers.md) before the conversion. It does not silently add external repositories or change host firewall rules.
 
 Separate reviewed workflows below implement reverse conversion, image refresh,
 CA rotation and witness-host migration. Recovery applies to an unfinished operation;
@@ -68,25 +68,25 @@ a committed operation is protected from a late automatic rollback. Back up activ
 witness data for later disaster recovery. Root filesystem damage, loss of the host
 itself, revoked SSH/sudo access or missing backups still require host recovery.
 
-## Docker to native, and image refresh
+## Container to native and image refresh
 
 Expand **Container witness: native conversion and image update**, select the operation,
 then **Review operation**. The table includes the current image/version, CA and
 all attached clusters. **Apply reviewed operation** requires the witness name.
 
 Native conversion installs the native qnetd package under a temporary runtime unit
-mask, so package scripts cannot start a second listener. The current Docker NSS
+mask, so package scripts cannot start a second listener. The current container NSS
 copy is checked with native certutil before switchover. The stopped original
 container and private database snapshots are retained. After all votes are proven,
-the native unit is enabled and the old Docker data is archived under the operation
-journal. A later reviewed native-to-Docker conversion remains possible.
+the native unit is enabled and the old container data is archived under the operation
+journal. A later reviewed native-to-container conversion remains possible.
 
 Image refresh rebuilds only the fixed in-repository Debian recipe, with fresh base
 and package downloads. Arbitrary image URLs and shell snippets are not accepted.
 The candidate's exact image ID and qnetd package version are recorded. An isolated
 container validates an NSS copy before replacement. The old container/image and
 pre-update database stay available for recovery. After successful commit, the
-verified image also becomes the managed recipe tag, so later native-to-Docker
+verified image also becomes the managed recipe tag, so later native-to-container
 conversions reuse the refreshed image rather than the older cached recipe image.
 
 Both operations use an independent 180-second rollback timer, preserving the CA.
@@ -144,8 +144,10 @@ under `/var/lib/roxy-wi/qnetd/trust/<id>` and
 or rotation rather than an automatic rollback. Custom qnetd listener arguments,
 unknown clients, drift, inaccessible hosts and invalid certificates are refused.
 
-The new Podman variant uses the same CA-preservation, independent recovery timer
+The Podman variant uses the same CA-preservation, independent recovery timer
 and per-member TLS/vote checks. The selected engine is included in the reviewed
-digest, durable request and host runtime record. Podman VM qualification is still
-pending; see [managed components](managed-containers.md). Existing Docker-specific
-qualification below/above does not qualify Podman.
+digest, durable request and host runtime record.
+The [recorded VM checks](managed-containers.md) cover native → Podman →
+image refresh → native on Debian 13.7 and Rocky Linux 9.8, including CA
+preservation, TLS verification and witness votes. Other host and engine
+combinations need separate qualification.

@@ -134,7 +134,7 @@ enabled. Reload systemd and restart Operations after changing its unit.
 ### Install the Helm chart
 
 The chart is published at `oci://ghcr.io/roxy-wi/roxy-wi-charts`.
-Version `10.2.0` uses the `ghcr.io/roxy-wi/roxy-wi:10.2.0` application image
+The `10.1.0` release uses the `ghcr.io/roxy-wi/roxy-wi:10.1.0` application image
 by default. Prepare `roxy-wi-values.yaml` using the
 [Helm deployment guide](https://roxy-wi.org/description/operations#kubernetes),
 including application secrets, RabbitMQ, persistent storage, database settings
@@ -142,7 +142,7 @@ and HTTPS ingress, then install:
 
 ```sh
 helm upgrade --install roxy-wi oci://ghcr.io/roxy-wi/roxy-wi-charts \
-  --version 10.2.0 --namespace roxy-wi --create-namespace \
+  --version 10.1.0 --namespace roxy-wi --create-namespace \
   --values roxy-wi-values.yaml --wait --wait-for-jobs --timeout 10m
 ```
 
@@ -166,7 +166,7 @@ adding an existing cluster or preparing a standalone witness.
   and define ordering and colocation constraints through web forms.
 - Review CIB drafts, validate and simulate changes, apply digest-checked patches,
   and keep encrypted configuration history. Control nodes and resources from the UI.
-- Configure an independent TLS quorum witness, installed natively or in Docker,
+- Configure an independent TLS quorum witness, installed natively, in Docker or in Podman,
   and use reviewed membership, witness migration and recovery workflows.
 - Install the HA Cluster Exporter, inspect metrics and diagnostics, and manage
   daemon Auto Start policies with safeguards for Pacemaker-owned proxy services.
@@ -175,8 +175,8 @@ Corosync provides cluster membership and quorum; Pacemaker coordinates resources
 and recovery. Configure and test fencing to isolate an unreachable member before
 recovering exclusive resources. Application data replication is configured separately.
 
-Corosync/Pacemaker support was merged in [#440](https://github.com/roxy-wi/roxy-wi/pull/440).
-Until it is included in a published release, use a source checkout containing that merge.
+See the [Corosync/Pacemaker guide](https://roxy-wi.org/description/corosync-pacemaker)
+and the [HA support matrix](docs/ha-support.md) for deployment requirements.
 
 See the
 [Corosync and Pacemaker guide](docs/corosync-pacemaker.md) for permissions,

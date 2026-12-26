@@ -55,6 +55,16 @@ possible and are detected at the next synchronization.
 
 The normal scheduler queues due sources and the Operations worker downloads and
 deploys them. Run these services as described in [CONTRIBUTING](../CONTRIBUTING.md).
+Saving an enabled source makes it due on the next Scheduler pass. The configured
+interval applies after the operation finishes.
+
+In the 10.2 preview, Scheduler checks the saved source revision and due time
+again before queuing an automatic synchronization. If you disable the source
+or a newer operation moves the next check forward, Scheduler skips the stale
+entry. A failed enqueue cannot postpone a newer schedule. Wait for any queued
+or running operation to finish before editing the source. Disabling automatic
+synchronization still lets you run **Check provider** and **Synchronize** manually.
+
 Saving a configuration alone does not prove that a deployment worked. Source
 status distinguishes a provider check from synchronization; per-target deployment
 and rollback results are available in the primary server's certificate history.
@@ -122,9 +132,9 @@ stages the PEM through the same private transaction journal, validates its key a
 certificate, then runs the complete startup configuration through HAProxy's offline
 `-c` check. It never starts, reloads or relocates the cluster resource.
 Certificate history labels these outcomes separately: **Active: Runtime verified**
-and **Passive: file staged and startup configuration validated**. The latter is
-not evidence of a client TLS handshake; use the [served TLS monitor](served-tls.md)
-and a separately planned failover test for that evidence.
+and **Passive: file staged and startup configuration validated**. To check what clients receive,
+plan a separate failover test and run [certificate deployment verification](certificate-deployment-verification.md)
+against the live endpoint after failover. This is a point-in-time check.
 
 Supported passive bindings are native `systemd:haproxy` units, static native
 `ocf:…:haproxy` resources using `conffile`, rootful `ocf:heartbeat:docker` or

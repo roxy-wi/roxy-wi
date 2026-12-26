@@ -68,28 +68,32 @@ callers must still avoid serializing the credentials dictionary into logs.
 
 Use `bind_use(profile_id, group_id, consumer=..., consumer_id=...)` in the same
 transaction that persists a consumer reference. This serializes against profile
-deletion, checks visibility/enabled state and returns the selected revision.
+deletion, checks visibility and returns a resolved connection with the selected
+revision and a separate assignment ID.
 Use the consuming group even for a shared profile. The combination of group,
 consumer and consumer ID identifies one reference. Rebinding only moves that
 reference. Release references before retiring their group.
-Call `unbind_use(profile_id, group_id, consumer=..., consumer_id=...)` inside
-the transaction removing the consumer. It returns true when the expected
-reference was removed and false on a retry or after a rebind. It also works
-on disabled profiles. A rollback restores the reference.
+Keep the `assignment_id` returned by `bind_use()`. For a queued or retryable
+release, call `unbind_use(profile_id, group_id, consumer=..., consumer_id=..., assignment_id=assignment_id)`.
+A stale release must not remove a later binding to the same profile.
+Omit the assignment ID only for immediate cleanup inside the transaction
+removing the consumer. A rollback restores the reference. Disabled profiles
+can still release references.
 Do not grant callers a public endpoint that simply exposes `resolve()`.
 
 An integration must choose explicitly how queued work uses revisions. Updating
 the profile must not silently redirect already queued events to another receiver.
 This API preserves revisions; the consuming integration owns retry/requeue policy.
 
-## Integration roadmap
+## External audit integration
 
-The first planned consumer is the managed HTTPS IP/CIDR feed. A feed will
-pin the approved profile revision and retain its existing DNS, network and
-content checks. Changes to the destination or credentials will require a new
-approval. Existing feeds will keep their own settings until explicitly switched.
-Separate follow-ups will cover Change Center webhooks and CertWarden. The
-proposed audit exporter can adopt profiles once both features have landed.
+[External audit receivers](external-audit.md) can select a profile instead of
+manually entered connection settings. Review the destination and revision.
+A global receiver requires a shared profile. Ordinary edits keep the approved
+revision until an administrator explicitly selects a new one. Queued deliveries
+keep their original receiver revision unless the administrator requeues them.
+
+Managed feeds, Change Center webhooks and CertWarden retain their own settings.
 
 ## HTTP management API
 
@@ -158,7 +162,3 @@ conflicting edit returns HTTP 409 with `stale_revision`. Checks return
 `check_failed`. HTTPS responses also include the numeric `http_status`.
 Legacy `status`, `error` and `detail` fields remain available. The UI looks up
 the code in the active locale and uses a translated fallback for unknown codes.
-For a retryable release, retain the opaque `assignment_id` returned by
-`bind_use()` and pass it to `unbind_use()`. The assignment identity is
-distinct from the profile's revision and changes when the target is reassigned.
-Omitting it is for immediate cleanup inside the owning write transaction only.

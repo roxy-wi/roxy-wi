@@ -98,6 +98,61 @@ def test_credentials_in_use_cannot_be_deleted(product_client, product, reference
     assert 'synthetic' not in response.get_data(as_text=True).lower()
 
 
+def test_backup_swagger_describes_schedule_updates(product_client):
+    """Keep the documented update methods, request fields and receipts in sync."""
+    response = product_client.get('/api/spec')
+    assert response.status_code == 200
+    paths = response.get_json()['paths']
+    for kind in ('git', 's3'):
+        base = f'/api/server/backup/{kind}'
+        item = paths[base + '/{backup_id}']
+        for operation in (paths[base]['post'], item['put'], item['delete']):
+            assert '202' in operation['responses']
+        assert any(p['in'] == 'path' and p['name'] == 'backup_id' and p['required']
+                   for p in item['put']['parameters'])
+        schema = next(p['schema'] for p in item['put']['parameters'] if p['in'] == 'body')
+        if kind == 'git':
+            fields = item['get']['responses']['200']['schema']['properties']
+            assert 'time' in fields and 'period' not in fields
+            assert schema['properties']['init']['type'] == 'boolean'
+            assert schema['properties']['init']['default'] is False
+            assert 'tasks_ids' in item['put']['responses']['202']['description']
+        else:
+            assert schema['properties']['s3_server']['example'].startswith('https://')
+            assert '409' in paths[base]['post']['responses']
+
+
+def test_git_schedule_can_be_reapplied_without_initializing(product_client, product, monkeypatch):
+    """Exercise the GET and PUT workflow documented for an existing Git checkout."""
+    from app.modules.service import backup
+
+    job = GitSetting.create(server_id=product.server, service_id=1, time='daily', branch='main',
+                            cred_id=11, repo='git@example.test:team/config.git', description='Backup')
+    path = f'/api/server/backup/git/{job.id}'
+    response = product_client.get(path)
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body.pop('id') == job.id
+    body['init'] = False
+
+    queued = []
+
+    def enqueue(inventory, hosts, role, name):
+        queued.append((role, inventory['server']['hosts'][product.server.ip]))
+        return 37
+
+    monkeypatch.setattr(backup.installation_mod, 'run_ansible_thread', enqueue)
+    update = product_client.put(path, json=body)
+    assert update.status_code == 202
+    assert update.get_json()['tasks_ids'] == [37]
+    assert len(queued) == 1
+    role, target = queued[0]
+    assert role == 'git_backup'
+    assert not target['INIT'] and not target['DELJOB']
+    assert target['BRANCH'] == job.branch and target['PERIOD'] == job.time
+    assert GitSetting.select().count() == 1
+
+
 def test_duplicate_backup_and_schedule_edit_keep_one_configuration(product_client, product, monkeypatch):
     # A Wednesday keeps the hourly and weekly dates distinct even when CI runs
     # just before a real weekly boundary.

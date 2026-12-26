@@ -33,8 +33,9 @@ registering new credentials; plan a recovery path before changing it.
 
 ## Enroll and sign in
 
-Open **Account security**, then **Manage passkeys**. Enter a descriptive name and
-choose **Add passkey**. Verify the local password for the first credential, or an
+Open **User settings → Security → Manage passkeys**. Select **Add passkey**,
+enter a descriptive name and submit the dialog. Verify the local password for
+the first credential, or an
 existing complete authentication factor for subsequent changes. The browser then
 asks the authenticator to register a resident credential with required user
 verification. Up to ten named passkeys can be registered. Existing credentials
