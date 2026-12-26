@@ -241,3 +241,29 @@ def test_acl_refresh_errors_use_toasts_and_keep_last_successful_rows(logged_in, 
     page.unroute(endpoint)
     page.get_by_role('button', name='Refresh feeds', exact=True).click()
     expect(page.locator('#acl-message')).to_contain_text('1 managed feed')
+
+
+def test_feed_can_select_an_https_profile(logged_in, product_url, acl_host):
+    from app.modules.integrations import connection_profiles
+    profile = connection_profiles.save(dict(name='Feed HTTPS', group_id=1, transport='https',
+                                             url='https://feeds.example.test/feed'), group_id=1, role=1, actor_id=1)
+    page = logged_in
+    page.goto(product_url + '/insights/acl-feeds')
+    page.locator('#acl-new').click()
+    page.locator('#acl-name').fill('Managed feed')
+    page.locator('#acl-profile-button').click()
+    page.get_by_role('option', name='Feed HTTPS · v1').click()
+    expect(page.locator('#acl-url')).to_have_value('https://feeds.example.test/feed')
+    expect(page.locator('#acl-url')).not_to_be_editable()
+    expect(page.locator('#acl-ca')).to_be_disabled()
+    if os.environ.get('PROFILE_SCREENSHOT'):
+        expect(page.locator('#nprogress')).to_have_count(0)
+        page.screenshot(path=os.environ['PROFILE_SCREENSHOT'])
+    page.locator('#acl-server-button').click()
+    page.get_by_role('option', name='Product HAProxy (192.0.2.11)').click()
+    page.get_by_role('button', name='Discover IP lists').click()
+    page.locator('#acl-path-button').click()
+    page.get_by_role('option', name='/etc/haproxy/black/list.lst · 1 entries').click()
+    page.get_by_role('button', name='Add target').click()
+    page.locator('#acl-save').click()
+    expect(page.locator('#acl-rows')).to_contain_text(f"HTTPS #{profile['id']} · v1")

@@ -93,6 +93,7 @@ def acl_collection():
         (ManagedAclVersion.change_id==change_id)) if change_id else None
     if selected and selected.feed_id not in {row['id'] for row in rows}:selected=None
     return jsonify(data=rows,selected_feed_id=selected.feed_id if selected else None,selected_version_id=selected.id if selected else None,
+        profiles=managed_acl.profile_https.choices(g.user_params['group_id']) if int(g.user_params['role']) <= 3 else [],
         providers=[dict(id=key,name=value.label) for key,value in managed_acl.ip_feeds.PROVIDERS.items()])
 
 
@@ -119,7 +120,10 @@ def acl_save(feed_id=None):
 def acl_delete(feed_id):
     row=acl_owned(feed_id);managed_acl.authorize(row,g.user_params['user_id'],write=True)
     with managed_acl.transaction():
-        row=managed_acl.locked(type(row),(type(row).id==row.id)&(type(row).group_id==row.group_id));managed_acl.editable(row);row.delete_instance()
+        row=managed_acl.locked(type(row),(type(row).id==row.id)&(type(row).group_id==row.group_id))
+        managed_acl.editable(row)
+        managed_acl.release_profile(row)
+        row.delete_instance()
     return jsonify(status='deleted')
 
 

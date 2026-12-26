@@ -49,6 +49,8 @@
             <div class="rw-form-field"><label for="acl-name">Name</label><input id="acl-name" class="form-control" required maxlength="128" autofocus></div>
             <div class="rw-form-field"><label for="acl-provider">Source connector</label><select id="acl-provider" required></select></div>
         </div>
+        {% set profile_select_id = 'acl-profile' %}
+        {% include 'include/https_profile.html' %}
         <div class="rw-form-field"><label for="acl-url">HTTPS source URL</label><input id="acl-url" class="form-control" type="url" required maxlength="2048" placeholder="https://feeds.example.com/approved-ips.txt"></div>
         <div class="change-advanced-grid">
             <div class="rw-form-field"><label for="acl-interval">Download interval (minutes)</label><input id="acl-interval" class="form-control" type="number" min="5" max="10080" value="360" required></div>
