@@ -259,3 +259,21 @@ The combined lab entitlement adapter was external to the repository and used
 exclusively to test PRs #443–#452. Login, role/group checks, SSH, cluster placement
 and actual certificate operations remained real. Real subscription activation
 was not qualified; the adapter is not included in any commit.
+
+## Optional CertWarden HTTPS profile
+
+Create an [HTTPS profile](connection-profiles.md) with the full bundle URL,
+for example `https://cert.example.test/certwarden/api/v1/download/privatecertchains/example.test`.
+For a wildcard such as `*.example.test`, end the URL with `/%2A.example.test`.
+Select API key authentication and set the header to `X-API-Key`. Its encrypted
+value is the certificate API key followed by a period and the private key
+API key. Keep credentials out of the URL.
+
+Select the profile in the source editor. The certificate name must match the
+download path. The source stores the URL, certificate name and profile revision.
+The worker resolves the pinned credentials at download time and still validates
+the PEM and domains before deployment. Select a newer revision explicitly to
+rotate credentials. Disabling a profile blocks future downloads. Previewing a
+profile without saving retains the local URL, certificate name and CA for that
+edit session. Changing a saved profile-backed source to local settings requires
+both local keys and releases the reference.
