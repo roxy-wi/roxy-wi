@@ -10,7 +10,7 @@ from app.modules.integrations.connection_errors import ProfileValidationError
 
 
 SECRET_FIELDS = frozenset({'password', 'token', 'ca_pem', 'client_cert_pem', 'client_key_pem'})
-IDENTITY_FIELDS = ('transport', 'host', 'port', 'url', 'auth', 'username', 'header_name')
+IDENTITY_FIELDS = ('purpose', 'transport', 'host', 'port', 'url', 'auth', 'username', 'header_name')
 AUTHENTICATION_FIELDS = frozenset({'password', 'token', 'client_cert_pem', 'client_key_pem'})
 
 
@@ -28,6 +28,7 @@ class ProfileInput(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     group_id: int = Field(ge=0)
     enabled: bool = True
+    purpose: str = Field(default='', max_length=48)
     revision: int | None = Field(default=None, ge=1)
     transport: Literal['tcp_tls', 'tcp', 'udp', 'https'] = 'tcp_tls'
     host: str = Field(default='', max_length=253)
@@ -88,7 +89,7 @@ def parse_input(data):
 
 def require_credentials_for_identity_change(body, previous_settings, previous_credentials):
     """Hidden credentials may only be reused for the same destination identity."""
-    changed = any(previous_settings.get(key) != getattr(body, key) for key in IDENTITY_FIELDS)
+    changed = any(previous_settings.get(key, '' if key == 'purpose' else None) != getattr(body, key) for key in IDENTITY_FIELDS)
     retained = any(previous_credentials.get(key) and key not in body.secrets and key not in body.clear_secrets
                    for key in AUTHENTICATION_FIELDS)
     if changed and retained:
@@ -110,7 +111,10 @@ def merge_credentials(body, previous):
         raise ProfileValidationError('password_required', 'A password is required')
     if body.auth in {'bearer', 'api_key'} and not values.get('token'):
         raise ProfileValidationError('token_required', 'A token is required')
-    if body.auth == 'none' and (values.get('password') or values.get('token')):
+    if body.purpose:
+        from app.modules.integrations.provider_profiles import validate
+        validate(body, values)
+    elif body.auth == 'none' and (values.get('password') or values.get('token')):
         raise ProfileValidationError('clear_credentials', 'Explicitly clear credentials before disabling authentication')
     if body.auth == 'basic' and values.get('token') or body.auth in {'bearer', 'api_key'} and values.get('password'):
         raise ProfileValidationError('clear_credentials', 'Explicitly clear credentials for the previous authentication method')
