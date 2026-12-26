@@ -18,8 +18,7 @@ def add_server(**kwargs):
 @guarded_server
 def delete_server(server_id):
 	try:
-		server_for_delete = Server.delete().where(Server.server_id == server_id)
-		deleted = server_for_delete.execute()
+		deleted = Server.delete().where(Server.server_id == server_id).execute()
 	except Exception as e:
 		out_error(e)
 	else:
@@ -137,8 +136,14 @@ def is_serv_protected(serv):
 		return True if query_res.protected else False
 
 
+def _server_list_fields():
+	# Legacy templates and service handlers consume positional tuples. Keep the
+	# internal profile identity off that interface on both fresh and upgraded DBs.
+	return [field for field in Server._meta.sorted_fields if field.name != 'profile_identity']
+
+
 def select_servers(**kwargs):
-	query = Server.select()
+	query = Server.select(*_server_list_fields())
 	if kwargs.get('server') is not None:
 		query = query.where(Server.ip == kwargs.get('server'))
 	else:
@@ -150,7 +155,7 @@ def select_servers(**kwargs):
 
 
 def get_dick_permit(group_id, **kwargs):
-	query = Server.select().where(Server.group_id == int(group_id))
+	query = Server.select(*_server_list_fields()).where(Server.group_id == int(group_id))
 	if kwargs.get('disable') != 0:
 		query = query.where(Server.enabled == 1)
 	if not kwargs.get('virt'):
