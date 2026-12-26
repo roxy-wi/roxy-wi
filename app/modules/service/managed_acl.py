@@ -11,6 +11,7 @@ from app.modules.common.execution_context import group_settings
 from app.modules.common.file_lock import file_lock
 from app.modules.common.time import utc_now, utc_iso
 from app.modules.connectors import ip_feeds, containers
+from app.modules.integrations import profile_https
 from app.modules.db import user as user_sql, sql
 from app.modules.db.db_model import ManagedAclFeed,ManagedAclVersion,InstallationTasks,ConfigChange,User,Server,PacemakerCluster
 from app.modules.operations.queue import serialize_operation_payload as seal,deserialize_operation_payload as unseal
@@ -39,6 +40,7 @@ class FeedRequest(BaseModel):
     name: str=Field(min_length=1,max_length=128)
     provider: str=Field(default='https-ip-list',max_length=64)
     settings: dict
+    profile: profile_https.ProfileRef | None = None
     targets: list[Target]=Field(min_length=1,max_length=32)
     interval_minutes: int=Field(default=360,ge=5,le=10080)
     stale_hours: int=Field(default=24,ge=1,le=8760)
@@ -95,6 +97,8 @@ def editable(row):
 
 def save(body,group_id,user_id,ident=None):
     data=body.model_dump();revision=data.pop('revision');data['settings']=ip_feeds.provider(data['provider']).settings_model.model_validate(data['settings']).model_dump()
+    if data['profile'] and data['settings'].get('ca_pem'):
+        raise ValueError('Configure TLS trust in the selected HTTPS profile')
     temporary=ManagedAclFeed(group_id=group_id,configuration=seal(data));_data,servers=authorize(temporary,user_id,write=True)
     # Every target must be discovered; a submitted path cannot choose arbitrary files.
     for target,server in zip(data['targets'],servers):
@@ -113,11 +117,20 @@ def save(body,group_id,user_id,ident=None):
             if row and other.id==row.id:continue
             occupied={(t['server_id'],t['path']) for t in unseal(other.configuration)['targets']}
             if occupied&{(t['server_id'],t['path']) for t in data['targets']}:raise RoxywiConflictError('Another feed owns this ACL target')
+        previous = unseal(row.configuration).get('profile') if row else None
         if row:row.revision+=1
         else:row=ManagedAclFeed(group_id=group_id,revision=1)
         row.name=data['name'];row.user_id=user_id;row.provider=data['provider'];row.configuration=seal(data);row.enabled=data['enabled']
         row.approved_revision=None;row.approved_by=None;row.approved_at=None;row.next_check=None;row.active_task_id=None;row.save()
+        if data['profile']:
+            profile_https.bind(data['profile'], data['settings']['url'], group_id, 'acl-feed', row.id)
+        else:
+            profile_https.release(previous, group_id, 'acl-feed', row.id)
     return row
+
+
+def release_profile(row):
+    profile_https.release(unseal(row.configuration).get('profile'), row.group_id, 'acl-feed', row.id)
 
 
 def approve(row,user_id,revision):
@@ -328,7 +341,14 @@ def execute(task):
             def heartbeat():InstallationTasks.update(updated_at=utc_now()).where(InstallationTasks.id==task.id).execute()
             action=payload['action'];selected=version(payload['version_id'],row) if payload.get('version_id') else None
             if action=='fetch':
-                content=ip_feeds.normalize(ip_feeds.provider(row.provider).fetch(data['settings']),data['settings']);heartbeat()
+                settings = data['settings']
+                if data.get('profile'):
+                    connection = profile_https.resolve(data['profile'], settings['url'], row.group_id)
+                    downloaded = ip_feeds.fetch_profile(settings, connection)
+                else:
+                    downloaded = ip_feeds.provider(row.provider).fetch(settings)
+                content = ip_feeds.normalize(downloaded, settings)
+                heartbeat()
                 # Recheck approval and permission after an untrusted download.
                 fresh=get(row.id,row.group_id);source_approved(fresh);authorize(fresh,task.user_id_id,write=True)
                 if fresh.revision!=row.revision:raise RoxywiConflictError('Source changed during download')
