@@ -263,7 +263,15 @@
             controls[key] = input;
             return input;
         };
-        if (action !== 'delete') {
+        if (action === 'weight') {
+            const weight = field('weight', labels.weight, 'number', context.value);
+            weight.min = '0'; weight.max = '256';
+            const persist = field('persist', labels.save_weight_configuration, 'checkbox', !context.unavailable);
+            persist.disabled = !!context.unavailable;
+            if (context.unavailable) form.append(make('p', 'hs-action-note',
+                labels[context.unavailable] || labels.server_config_target));
+            form.append(fields);
+        } else if (action !== 'delete') {
             if (action === 'add') {
                 const name = field('name', labels.name, 'text', '');
                 name.maxLength = 255;
@@ -285,25 +293,39 @@
             }
             form.append(fields);
         } else form.append(make('p', '', labels.server_delete_hint));
-        form.append(make('p', 'hs-action-note', labels[action === 'delete' ? 'server_reload_hint' : 'server_runtime_hint']));
+        const note = make('p', 'hs-action-note', labels[action === 'delete' ? 'server_reload_hint' : 'server_runtime_hint']);
+        form.append(note);
         const list = make('ul', 'hs-action-targets');
-        context.targets.forEach(node => list.append(make('li', '', node.hostname + ' — ' + node.ip)));
+        const showTargets = () => {
+            list.replaceChildren();
+            const persistent = action !== 'weight' || controls.persist.checked;
+            const nodes = persistent ? context.targets : context.targets.slice(0, 1);
+            nodes.forEach(node => list.append(make('li', '', node.hostname + ' — ' + node.ip +
+                (action === 'weight' && node.weight ? ' · ' + labels.runtime_weight + ': ' + (node.weight.runtime ?? '—') +
+                (node.weight.initial == null ? '' : ' (' + labels.initial_weight + ': ' + node.weight.initial + ')') +
+                '; ' + labels.config_weight + ': ' + (context.unavailable ? '—' : node.weight.config ?? labels.inherited_weight) : ''))));
+            if (action === 'weight') {
+                text(note, persistent ? labels.server_runtime_hint : labels.runtime_only);
+                const button = $(dialog).dialog('widget').find('.ui-dialog-buttonpane button').first();
+                if (button.length) button.text(persistent ? labels.server_save_runtime : labels.apply);
+            }
+        };
         form.append(list);
         dialog.append(form);
         document.body.append(dialog);
         let result = null;
         const submit = () => {
             if (!form.reportValidity()) return;
-            const value = action === 'delete' ? null : {address: controls.address.value.trim(), port: Number(controls.port.value)};
+            const value = action === 'delete' ? null : action === 'weight' ? Number(controls.weight.value) : {address: controls.address.value.trim(), port: Number(controls.port.value)};
             if (action === 'add') Object.assign(value, {name: controls.name.value.trim(),
                 check: controls.check.checked, check_port: Number(controls.check_port.value)});
-            result = {value};
+            result = action === 'weight' ? {value, persist: controls.persist.checked} : {value};
             $(dialog).dialog('close');
         };
         form.addEventListener('submit', event => { event.preventDefault(); submit(); });
         actionDialog = dialog;
         $(dialog).dialog({
-            modal: true, width: Math.min(540, window.innerWidth - 32), title: labels['server_' + action],
+            modal: true, width: Math.min(540, window.innerWidth - 32), title: action === 'weight' ? labels.change_weight : labels['server_' + action],
             classes: {'ui-dialog': 'rw-dialog-responsive hs-stats-dialog'},
             buttons: [{text: labels[action === 'delete' ? 'server_save_reload' : 'server_save_runtime'], click: submit},
                 {text: labels.cancel, click: () => $(dialog).dialog('close')}],
@@ -313,6 +335,8 @@
                 resolve(result);
             }
         });
+        if (action === 'weight') controls.persist.addEventListener('change', showTargets);
+        showTargets();
     });
 
     async function manageServer(entry, action) {
@@ -352,7 +376,16 @@
             get('action-result').append(list);
         };
         try {
-            const context = await request(url + '?' + new URLSearchParams(body));
+            let context;
+            try {
+                context = await request(url + '?' + new URLSearchParams(body));
+            } catch (error) {
+                if (action !== 'weight' || !active()) throw error;
+                // Preview failure makes persistence unavailable, not an automatic fallback.
+                const current = target.row.metrics.uweight ?? target.row.metrics.weight;
+                context = {unavailable: error.message, value: current ?? '',
+                    targets: [{ip: target.server, hostname: '', weight: {runtime: current}}]};
+            }
             if (!active()) return;
             const answer = await confirmServerEdit(target, action, context);
             if (!answer || !active()) return;
@@ -361,10 +394,13 @@
             result.dataset.error = 'false';
             text(result, labels.applying);
             sent = true;
-            const data = await request(url, {method: 'POST', body: JSON.stringify({...body, ...answer,
-                revision: context.revision, targets: context.targets.map(node => node.ip)})});
+            const persistent = action !== 'weight' || answer.persist;
+            const data = persistent ? await request(url, {method: 'POST', body: JSON.stringify({...body, value: answer.value,
+                revision: context.revision, targets: context.targets.map(node => node.ip)})}) :
+                await request('/stats/server/haproxy/' + encodeURIComponent(target.server),
+                    {method: 'POST', body: JSON.stringify({...body, value: answer.value})});
             if (!active()) return;
-            text(result, labels.server_saved);
+            text(result, persistent ? labels.server_saved : labels.action_applied);
             showNodes(data.nodes);
         } catch (error) {
             if (!active()) return;
@@ -423,10 +459,10 @@
         if (entry.data.kind === 'server') actions.push(['edit', 'pen'], ['delete', 'trash']);
         const container = actionMenu(isGlobal ? labels.global_maxconn : entry.data.proxy + '/' + entry.data.name,
             actions.map(([action, icon]) => {
-                const isEdit = ['add', 'edit', 'delete'].includes(action);
+                const isEdit = ['add', 'edit', 'delete', 'weight'].includes(action);
                 return {action, icon,
-                    label: isEdit ? labels['server_' + action] : action === 'maxconn' ? labels.change_maxconn :
-                        action === 'weight' ? labels.change_weight : action[0].toUpperCase() + action.slice(1),
+                    label: action === 'weight' ? labels.change_weight : isEdit ? labels['server_' + action] : action === 'maxconn' ? labels.change_maxconn :
+                        action[0].toUpperCase() + action.slice(1),
                     run: () => {
                         if (isEdit) manageServer(entry, action);
                         else changeServer(isGlobal ? {data: {key: null, kind: 'global', metrics: {slim: snapshot?.info.Maxconn}}} : entry, action);

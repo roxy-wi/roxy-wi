@@ -5,6 +5,7 @@ import re
 
 from app.modules.config import haproxy_files, runtime
 from app.modules.db import add as add_sql, sql
+from app.modules.roxywi import common
 from app.modules.service.managed_runtime import execute_runtime_command
 from app.modules.service.stats.haproxy_stats import StatsError, collect_stats
 from app.modules.service.stats import haproxy_stats_config as stats_config
@@ -51,6 +52,8 @@ def _prepare(node, paths, previous, *, body):
     entry['snapshot'] = snapshot
     entry['row'] = row
     entry['port'] = port
+    if body['scope'] == 'server':
+        entry['binding'] = stats_config.node_binding(node, port)
     return entry
 
 
@@ -64,6 +67,9 @@ def _prepare_change(entry, body):
     entry['section_type'] = lines[start].strip().split()[0]
     entry['section_name'] = section_name or 'global'
     if scope == 'server':
+        _index, line = runtime.server_line(lines, (start, _end), row['name'])
+        entry['record'] = stats_config.section_record(entry['node'], entry['section_type'], entry['section_name'], entry['remote_path'])
+        entry['settings'] = stats_config.managed_server_option(entry['record'], row['name'], line[4], row['address'], 'maxconn', value)
         runtime.set_server_maxconn(candidate, row['proxy'], row['name'], value)
     else:
         runtime.set_section_maxconn(candidate, section_types, section_name, value)
@@ -74,11 +80,27 @@ def _prepare_change(entry, body):
     entry['success_message'] = f"{entry['message']}; configuration saved"
 
 
-def _apply_runtime(entry) -> str:
+def _recheck_server(entry, *, body):
+    current = common.require_server_access(entry['node'].ip)
+    with stats_config.prepared_configs([current], lambda node, paths, _previous:
+            _prepare(node, paths, entry, body=body)) as (fresh_entries, _paths):
+        fresh = fresh_entries[0]
+        fresh['record'] = stats_config.section_record(current, entry['section_type'],
+                                                     entry['section_name'], entry['remote_path'])
+        stats_config.recheck_server_entry(entry, fresh)
+
+
+def _apply_runtime(entry, before_write) -> str:
+    before_write()
     return execute_runtime_command(entry['node'].ip, entry['port'], entry['command'])
 
 
 def _save_settings(entry, *, body) -> None:
+    if body['scope'] == 'server':
+        add_sql.update_haproxy_server_settings(entry['record'], entry['settings'],
+            server_id=entry['node'].server_id, section_type=entry['section_type'],
+            section_name=entry['section_name'], config_path=entry['remote_path'])
+        return
     add_sql.update_haproxy_section_maxconn(
         entry['node'].server_id, entry['section_type'], entry['section_name'], body['value'],
         server_name=entry['row']['name'] if body['scope'] == 'server' else None,
@@ -98,5 +120,9 @@ def change(server, body) -> list[dict[str, str]]:
             stats_config.validate_candidates(server, body['targets'], entries,
                 refresh=lambda entry: _snapshot(entry['node'], body, identity, selected=entry['node'].ip == server.ip)[0],
                 invalid_code='maxconn_config_invalid')
-            return stats_config.apply_changes(entries, paths, apply_runtime=_apply_runtime,
+            if body['scope'] == 'server':
+                for entry in entries:
+                    _recheck_server(entry, body=body)
+            return stats_config.apply_changes(entries, paths, server=server, expected_targets=body['targets'], apply_runtime=_apply_runtime,
+                recheck=partial(_recheck_server, body=body) if body['scope'] == 'server' else None,
                 save_settings=partial(_save_settings, body=body), error_type=MaxconnError)

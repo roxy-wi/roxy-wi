@@ -1169,6 +1169,18 @@ class UDPBalancer(BaseModel):
         constraints = [SQL('UNIQUE (vip, port)')]
 
 
+class StatsConfigConfirmation(BaseModel):
+    token_hash = CharField(max_length=64, primary_key=True)
+    user_id = ForeignKeyField(User, column_name='user_id', on_delete='CASCADE', lazy_load=False)
+    binding = CharField(max_length=64)
+    revision = CharField(max_length=64)
+    processes = JSONField()
+    expires_at = BigIntegerField(index=True)
+
+    class Meta:
+        table_name = 'stats_config_confirmations'
+
+
 class HaproxySection(BaseModel):
     id = AutoField
     server_id = ForeignKeyField(Server, on_delete='Cascade')
@@ -1721,7 +1733,7 @@ def create_tables():
              NginxMetrics, SystemInfo, Services, UserName, GitSetting, CheckerSetting, ApacheMetrics, WafNginx, ServiceStatus,
              KeepaliveRestart, PD, S3Backup,
              HaCluster, HaClusterSlave, HaClusterVip, HaClusterVirt, HaClusterService,
-             HaClusterRouter, MM, UDPBalancer, HaproxySection, LetsEncrypt, LetsEncryptState, LetsEncryptDnsProfile, NginxSection, InstallationTasks,
+             HaClusterRouter, MM, UDPBalancer, HaproxySection, StatsConfigConfirmation, LetsEncrypt, LetsEncryptState, LetsEncryptDnsProfile, NginxSection, InstallationTasks,
              PacemakerCluster, PacemakerChange, PacemakerEvent, CertificateSource,
              OperationalAssessment, HaReadinessProfile, HaMaintenancePlan, PublishedServiceConfirmation,
              ManagedAclFeed, ManagedAclVersion,

@@ -42,7 +42,7 @@ def multiple_files_enabled(server_id: int) -> bool:
         return False
 
 
-def discover_sources(server_ip: str, server_id: int = None, *, dockerized: bool = None, runtime=None, container_name=None) -> dict:
+def discover_sources(server_ip: str, server_id: int = None, *, dockerized: bool = None, runtime=None, container_name=None, refresh=False) -> dict:
     from app.modules.db import server as server_sql, service as service_sql
     from app.modules.server import server as server_mod
     from app.modules.service.common import get_correct_service_name
@@ -57,7 +57,7 @@ def discover_sources(server_ip: str, server_id: int = None, *, dockerized: bool 
     name = (containers.name(container_name) if container_name else container_settings.name(server_id, 'haproxy')) if dockerized else get_correct_service_name('haproxy', server_id)
     key = (server_ip, mode, runtime['owner'], name)
     cache = g.setdefault('haproxy_config_sources', {}) if has_request_context() else {}
-    if key in cache:
+    if key in cache and not refresh:
         return cache[key]
     script = containers.embedded() + Path(__file__).with_name('haproxy_discovery.py').read_text(encoding='utf-8')
     command = shlex.join(['sudo', '-n', 'python3', '-c', script, mode, name,

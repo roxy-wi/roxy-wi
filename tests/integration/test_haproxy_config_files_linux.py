@@ -6,6 +6,9 @@ import sys
 import shlex
 import json
 import time
+import re
+import socket
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
@@ -13,6 +16,7 @@ from uuid import uuid4
 import pytest
 
 from app.modules.config import candidate as transaction
+from app.modules.config import runtime
 
 
 pytestmark = pytest.mark.skipif(sys.platform != 'linux' or not shutil.which('haproxy'), reason='Linux and HAProxy required')
@@ -255,3 +259,78 @@ def test_systemd_discovery_reads_effective_transient_unit(tree):
         assert 'not-exported' not in json.dumps(result)
     finally:
         subprocess.run([*prefix, 'systemctl', 'stop', name], check=True, capture_output=True)
+
+
+def test_runtime_weight_and_config_survive_real_reload_and_cold_start(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime.config_common, 'get_config_dir', lambda _: str(tmp_path))
+    config = tmp_path / 'haproxy.cfg'
+    control = tmp_path / 'stats.sock'
+    listener = tmp_path / 'listener.sock'
+    config.write_text(f'''global
+ stats socket {control} level admin
+defaults
+ mode tcp
+ timeout connect 1s
+ timeout client 1s
+ timeout server 1s
+frontend test
+ bind {listener}
+ default_backend pool
+backend pool
+ balance roundrobin
+ server one 192.0.2.1:8080 weight 12 # unchanged comment
+''')
+
+    def cli(command):
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.settimeout(1)
+            sock.connect(str(control))
+            sock.sendall((command + '\n').encode())
+            sock.shutdown(socket.SHUT_WR)
+            response = bytearray()
+            while chunk := sock.recv(4096):
+                response.extend(chunk)
+            return response.decode().strip()
+
+    @contextmanager
+    def start(old=None):
+        args = ['haproxy', '-db', '-f', str(config)]
+        if old is not None:
+            args += ['-sf', str(old.pid)]
+        process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 10
+            while True:
+                try:
+                    if re.search(rf'^Pid: {process.pid}$', cli('show info'), re.MULTILINE):
+                        break
+                except OSError:
+                    pass
+                if process.poll() is not None:
+                    _, stderr = process.communicate()
+                    pytest.fail(f'Disposable HAProxy exited before startup: {stderr.decode(errors="replace")}')
+                if time.monotonic() > deadline:
+                    pytest.fail('Disposable HAProxy did not start within 10 seconds')
+                time.sleep(.05)
+            yield process
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            try:
+                process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate(timeout=5)
+
+    with start() as first:
+        assert cli('get weight pool/one') == '12 (initial 12)'
+        assert cli('set server pool/one weight 42') == ''
+        assert cli('get weight pool/one') == '42 (initial 12)'
+        runtime.set_server_weight(str(config), 'pool', 'one', 42)
+        assert 'weight 42 # unchanged comment' in config.read_text()
+        subprocess.run(['haproxy', '-c', '-f', str(config)], check=True, capture_output=True)
+        assert cli('get weight pool/one') == '42 (initial 12)'
+        with start(first):
+            assert cli('get weight pool/one') == '42 (initial 42)'
+    with start():
+        assert cli('get weight pool/one') == '42 (initial 42)'

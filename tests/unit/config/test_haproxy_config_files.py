@@ -221,3 +221,28 @@ def test_legacy_sections_migrate_and_remain_isolated_by_file(settings, partially
         Server.delete().where(Server.server_id == 11).execute()
         assert HaproxySection.select().count() == 0
     database.close()
+
+
+@pytest.mark.parametrize('stop_at', ['before_upload', 'before_apply'])
+def test_stats_target_guard_runs_after_diff_and_staging_before_live_config_write(settings, monkeypatch, tmp_path, stop_at):
+    events = []
+    monkeypatch.setattr(config.deployment_policy, 'require_direct_deployment_for_server', lambda *a, **kw: None)
+    monkeypatch.setattr(config.service_sql, 'select_service_setting', lambda *a: '0')
+    monkeypatch.setattr(config, '_prepare_config_version_diff', lambda *a: events.append('diff') or '')
+    monkeypatch.setattr(config.user_sql, 'get_user_id', lambda user_id: SimpleNamespace(user_id=user_id))
+    monkeypatch.setattr(config, 'upload', lambda *a: events.append('upload'))
+    monkeypatch.setattr(config.server_mod, 'ssh_command', lambda *a, **kw: pytest.fail('Live configuration transaction ran'))
+    monkeypatch.setattr(config, '_create_config_version', lambda *a, **kw: pytest.fail('Unexpected config version'))
+    monkeypatch.setattr(config.roxywi_common, 'logging', lambda *a, **kw: None)
+
+    def guard():
+        events.append('guard')
+        if stop_at == 'before_upload' or 'upload' in events:
+            raise RuntimeError('Target changed')
+
+    cfg = tmp_path / 'candidate.cfg'
+    cfg.write_text('backend web\n')
+    with pytest.raises(Exception, match='Target changed'):
+        config.upload_and_restart('192.0.2.11', str(cfg), 'save', 'haproxy', user_id=1,
+                                  normalize_config=False, before_config_write=guard)
+    assert events == (['diff', 'guard'] if stop_at == 'before_upload' else ['diff', 'guard', 'upload', 'guard'])

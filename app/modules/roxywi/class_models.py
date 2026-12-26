@@ -523,7 +523,7 @@ class HaproxyStatsMaxconnRequest(RootModel[Annotated[
 class HaproxyStatsServerQuery(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
-    action: Literal['add', 'edit', 'delete']
+    action: Literal['add', 'edit', 'delete', 'weight']
     row_key: str = Field(min_length=1, max_length=2048)
     pid: int = Field(gt=0)
     uptime: int = Field(ge=0)
@@ -572,8 +572,13 @@ class HaproxyStatsServerDelete(HaproxyStatsServerChange):
     value: None
 
 
+class HaproxyStatsServerWeight(HaproxyStatsServerChange):
+    action: Literal['weight']
+    value: int = Field(ge=0, le=256)
+
+
 class HaproxyStatsServerRequest(RootModel[Annotated[
-    Union[HaproxyStatsServerAdd, HaproxyStatsServerEdit, HaproxyStatsServerDelete], Field(discriminator='action')
+    Union[HaproxyStatsServerAdd, HaproxyStatsServerEdit, HaproxyStatsServerDelete, HaproxyStatsServerWeight], Field(discriminator='action')
 ]]):
     pass
 
@@ -604,6 +609,7 @@ class HaproxyBackendServer(BaseModel):
     port: Annotated[int, Gt(0), Le(65535)]
     port_check: Annotated[int, Gt(0), Le(65535)]
     maxconn: Optional[int] = 2000
+    weight: Optional[Annotated[int, Field(ge=0, le=256)]] = None
     send_proxy: Optional[bool] = 0
     backup: Optional[bool] = 0
 
