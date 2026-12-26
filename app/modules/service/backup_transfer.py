@@ -81,9 +81,12 @@ def endpoint_url(value):
 
 
 def s3_client(config):
+    from app.modules.integrations.providers.s3 import credentials
+    url = endpoint_url(config.s3_server)
+    key, secret = credentials(config, url)
     return boto3.client(
-        's3', endpoint_url=endpoint_url(config.s3_server),
-        aws_access_key_id=config.access_key, aws_secret_access_key=config.secret_key,
+        's3', endpoint_url=url,
+        aws_access_key_id=key, aws_secret_access_key=secret,
         region_name=os.environ.get('ROXYWI_BACKUP_S3_REGION', 'us-east-1'),
         config=Config(connect_timeout=10, read_timeout=60,
                       retries={'mode': 'standard', 'total_max_attempts': 3},
