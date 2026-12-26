@@ -84,6 +84,7 @@ class KeepalivedProbeConsumer:
         settings = self.settings
         parameters = pika.ConnectionParameters(
             host=settings.host, port=settings.port, virtual_host=settings.vhost,
+            ssl_options=getattr(settings, 'tls', None),
             credentials=pika.PlainCredentials(settings.username, settings.password),
             heartbeat=30, blocked_connection_timeout=5, socket_timeout=5, stack_timeout=10,
         )
