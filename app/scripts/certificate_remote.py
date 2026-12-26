@@ -1123,6 +1123,13 @@ def issue(data):
         args.extend(['-d', domain])
     if data.get('test'):
         args.append('--dry-run')
+    elif data.get('directory'):
+        from urllib.parse import urlsplit
+        directory = urlsplit(data['directory'])
+        if (directory.scheme != 'https' or not directory.hostname or directory.username is not None
+                or directory.query or directory.fragment or not directory.path.endswith('/directory')):
+            raise ValueError('Invalid ACME directory')
+        args.extend(['--server', data['directory']])
     try:
         command(args, 'Standalone ACME challenge (public port 80 must reach port 8888)', timeout=1200, env=environment)
     finally:
