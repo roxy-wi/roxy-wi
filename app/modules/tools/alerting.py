@@ -77,7 +77,7 @@ def alert_routing(
 			('Mattermost', mm_send_mess, setting.mm_id, (server_ip, service_id, alert_type)),
 		):
 			_attempt_delivery(errors, name, sender, mes, level, *args,
-							  channel_id=channel_id, raise_on_error=raise_on_error)
+							  channel_id=channel_id, expected_group=group_id, raise_on_error=raise_on_error)
 		if setting.email:
 			_attempt_delivery(errors, 'Email', send_email_to_server_group,
 							  subject, mes, level, group_id, raise_on_error=raise_on_error)
@@ -91,7 +91,7 @@ def portscanner_alert_routing(
 	errors = []
 	_attempt_delivery(errors, 'Socket', publish_socket_notification, group_id, f'{level}: {mes}')
 	for sender, name in ((telegram_send_mess, 'Telegram'), (slack_send_mess, 'Slack')):
-		_attempt_delivery(errors, name, sender, mes, level, ip=server_ip, raise_on_error=raise_on_error)
+		_attempt_delivery(errors, name, sender, mes, level, ip=server_ip, expected_group=group_id, raise_on_error=raise_on_error)
 	_finish_delivery(errors, raise_on_error)
 
 
@@ -154,9 +154,17 @@ def telegram_send_mess(mess, level, **kwargs):
 		if not telegrams:
 			return
 
+	from app.modules.integrations.providers._channels import deliver
+	from app.modules.integrations.providers.telegram import send
+	selected = None
 	for telegram in telegrams:
 		token_bot = telegram.token
 		channel_name = telegram.chanel_name
+		selected = telegram
+	if deliver(selected, 'telegram', lambda conn, dest: send(
+			conn, dest, mess, level, proxy),
+			expected_group=kwargs.get('expected_group')):
+		return
 
 	if token_bot == '' or channel_name == '':
 		mess = "Can't send message. Add Telegram channel before use alerting at this servers group"
@@ -357,10 +365,8 @@ def add_receiver(receiver: str, token: str, channel: str, group: str, is_api=Fal
 
 
 def delete_receiver_channel(channel_id: int, receiver_name: str) -> None:
-	try:
-		channel_sql.delete_receiver(receiver_name, channel_id)
-	except Exception as e:
-		raise e
+	from app.modules.service import profile_lifecycle
+	profile_lifecycle.delete_channel(receiver_name, channel_id)
 
 
 def update_receiver_channel(receiver_name: str, token: str, channel: str, group: id, channel_id: int) -> None:
