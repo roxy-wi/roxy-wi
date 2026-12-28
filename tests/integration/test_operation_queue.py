@@ -2,6 +2,8 @@ import json
 from datetime import timedelta
 from uuid import uuid4
 
+import pytest
+
 from app.modules.common.time import utc_now
 from app.modules.db.db_model import InstallationTasks
 from app.modules.operations import queue as operation_queue
@@ -95,6 +97,161 @@ def test_operation_outbox_publishes_persistent_task(monkeypatch):
         assert json.loads(published[0]['body'])['task_id'] == task_id
     finally:
         InstallationTasks.delete_by_id(task_id)
+
+
+@pytest.mark.parametrize('advanced_status', ['published', 'running', 'completed', 'failed'])
+def test_late_publish_error_does_not_overwrite_newer_task_state(monkeypatch, advanced_status):
+    task = InstallationTasks.create(
+        service_name='Publish confirmation lost',
+        server_ids=[],
+        operation_id=str(uuid4()),
+        operation_type='ansible',
+        operation_payload='{}',
+        status='created',
+    )
+    newer_error = 'Worker failure' if advanced_status == 'failed' else None
+    newer_time = utc_now() - timedelta(seconds=10)
+
+    class LateConfirmationChannel(RecordingChannel):
+        def basic_publish(self, **kwargs):
+            # The broker can deliver before its confirmation reaches the
+            # publisher, or another publisher may finish in the meantime.
+            if advanced_status != 'published':
+                assert claim_operation(task.operation_id, task.id) == (True, 'running')
+            InstallationTasks.update(
+                status=advanced_status, error=newer_error, updated_at=newer_time,
+            ).where(InstallationTasks.id == task.id).execute()
+            raise RuntimeError('Publish confirmation lost')
+
+    connection = RecordingConnection(LateConfirmationChannel())
+    monkeypatch.setattr(operation_queue.pika, 'BlockingConnection', lambda _params: connection)
+    try:
+        assert operation_queue.publish_pending_operations(settings=_settings()) == 0
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.status == advanced_status
+        assert current.error == newer_error
+        assert current.updated_at == newer_time
+        assert current.attempts == (0 if advanced_status == 'published' else 1)
+    finally:
+        InstallationTasks.delete_by_id(task.id)
+
+
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_late_publish_result_preserves_recovered_operation(monkeypatch, confirmed):
+    monkeypatch.setenv('ROXYWI_OPERATIONS_LEASE_SECONDS', '60')
+    task = InstallationTasks.create(
+        service_name='Recovered operation',
+        server_ids=[],
+        operation_id=str(uuid4()),
+        operation_type='ansible',
+        operation_payload='{}',
+        status='created',
+    )
+    recovered = []
+
+    class LateConfirmationChannel(RecordingChannel):
+        def basic_publish(self, **kwargs):
+            assert claim_operation(task.operation_id, task.id) == (True, 'running')
+            InstallationTasks.update(
+                updated_at=utc_now() - timedelta(minutes=10),
+            ).where(InstallationTasks.id == task.id).execute()
+            assert operation_queue.recover_stale_operations() == 1
+            recovered.append(InstallationTasks.get_by_id(task.id))
+            if confirmed:
+                return True
+            raise RuntimeError('Publish confirmation lost')
+
+    connection = RecordingConnection(LateConfirmationChannel())
+    monkeypatch.setattr(operation_queue.pika, 'BlockingConnection', lambda _params: connection)
+    try:
+        assert operation_queue.publish_pending_operations(settings=_settings()) == int(confirmed)
+        assert len(recovered) == 1
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.status == 'created'
+        assert 'lease expired' in current.error
+        assert current.error == recovered[0].error
+        assert current.updated_at == recovered[0].updated_at
+        assert current.attempts == recovered[0].attempts == 1
+        assert current.published_at is None
+        connection = RecordingConnection(RecordingChannel())
+        assert operation_queue.publish_pending_operations(settings=_settings()) == 1
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.status == 'published'
+        assert current.error is None
+        assert current.published_at is not None
+        assert current.attempts == 1
+    finally:
+        InstallationTasks.delete_by_id(task.id)
+
+
+@pytest.mark.parametrize('confirmed', [False, True])
+def test_late_publish_result_cannot_update_replacement_task(monkeypatch, confirmed):
+    task = InstallationTasks.create(
+        service_name='Original operation',
+        server_ids=[],
+        operation_id=str(uuid4()),
+        operation_type='ansible',
+        operation_payload='{}',
+        status='created',
+    )
+    replacement_id = str(uuid4())
+
+    class LateConfirmationChannel(RecordingChannel):
+        def basic_publish(self, **kwargs):
+            InstallationTasks.delete_by_id(task.id)
+            InstallationTasks.create(
+                id=task.id, service_name='Replacement operation', server_ids=[],
+                operation_id=replacement_id, operation_type='ansible',
+                operation_payload='{}', status='created',
+            )
+            if confirmed:
+                return True
+            raise RuntimeError('Publish confirmation lost')
+
+    connection = RecordingConnection(LateConfirmationChannel())
+    monkeypatch.setattr(operation_queue.pika, 'BlockingConnection', lambda _params: connection)
+    try:
+        assert operation_queue.publish_pending_operations(settings=_settings()) == int(confirmed)
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.operation_id == replacement_id
+        assert current.status == 'created'
+        assert current.error is None
+        assert current.attempts == 0
+        assert current.published_at is None
+    finally:
+        InstallationTasks.delete_by_id(task.id)
+
+
+def test_current_publish_failure_remains_retryable(monkeypatch):
+    task = InstallationTasks.create(
+        service_name='Publish failed',
+        server_ids=[],
+        operation_id=str(uuid4()),
+        operation_type='ansible',
+        operation_payload='{}',
+        status='created',
+    )
+
+    class FailingChannel(RecordingChannel):
+        def basic_publish(self, **kwargs):
+            raise RuntimeError('Broker unavailable')
+
+    connection = RecordingConnection(FailingChannel())
+    monkeypatch.setattr(operation_queue.pika, 'BlockingConnection', lambda _params: connection)
+    try:
+        assert operation_queue.publish_pending_operations(settings=_settings()) == 0
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.status == 'created'
+        assert current.error == 'Broker unavailable'
+        assert current.attempts == 1
+        connection = RecordingConnection(RecordingChannel())
+        assert operation_queue.publish_pending_operations(settings=_settings()) == 1
+        current = InstallationTasks.get_by_id(task.id)
+        assert current.status == 'published'
+        assert current.error is None
+        assert current.attempts == 1
+    finally:
+        InstallationTasks.delete_by_id(task.id)
 
 
 def test_operation_payload_is_encrypted_at_rest():
