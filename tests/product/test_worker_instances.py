@@ -209,3 +209,54 @@ def test_history_migration_is_idempotent_and_preserves_current_workers(product, 
     migration.up()
     assert WorkerState.get_by_id('existing').instance_id == 'one'
     assert WorkerRun.select().count() == 0
+
+
+@pytest.mark.parametrize('expires_in,expected', [(60, 'draining'), (0, 'stale'), (-60, 'stale')])
+def test_draining_status_expires_with_worker_heartbeat(product_client, product, expires_in, expected):
+    now = utc_now()
+    payload = heartbeat('draining', service='roxy-wi-operations', status='draining',
+                        at=now - timedelta(minutes=2))
+    payload['expires_at'] = now + timedelta(seconds=expires_in)
+    record_worker_heartbeat(payload)
+
+    summary = worker_summary(now=now)['roxy-wi-operations']
+    assert summary[expected] == 1
+    assert summary['draining' if expected == 'stale' else 'stale'] == 0
+    assert summary['active'] == 0
+
+    worker, = service_diagnostics('roxy-wi-operations')['workers']
+    assert worker['status'] == expected
+    assert worker['reported_status'] == 'draining'
+    response = product_client.get('/admin/tools/roxy-wi-operations/diagnostics')
+    assert response.status_code == 200
+    assert f'data-worker-status="{expected}"' in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize('expired,expected', [(False, 'degraded'), (True, 'active')])
+def test_expired_draining_replica_does_not_degrade_healthy_internal_service(product, monkeypatch, expired, expected):
+    from app.modules.tools import common as tools_common
+
+    now = utc_now()
+    old = heartbeat('old', service='roxy-wi-scheduler', instance='old-pod', status='draining',
+                    start=now - timedelta(hours=1), at=now - timedelta(seconds=60 if expired else 1))
+    new = heartbeat('new', service='roxy-wi-scheduler', instance='new-pod')
+    record_worker_heartbeat(old)
+    record_worker_heartbeat(new)
+    monkeypatch.setattr(tools_common.roxy_sql, 'get_all_tools', lambda: {'roxy-wi-scheduler': {}})
+    monkeypatch.setattr(tools_common.roxywi_mod, 'deployment_mode', lambda: 'kubernetes')
+    monkeypatch.setattr(tools_common, 'is_tool_active', lambda _: pytest.fail('Heartbeat evidence already available'))
+
+    service, = tools_common.get_services_status(worker_states=worker_summary(now=now))
+    assert service[1] == expected
+    assert service[3]['active'] == 1
+    assert service[3]['stale'] == int(expired)
+    assert service[3]['draining'] == int(not expired)
+
+
+def test_explicit_stop_remains_distinct_from_expiry(product):
+    now = utc_now()
+    record_worker_heartbeat(heartbeat('stopped', service='roxy-wi-web', status='stopped',
+                                     at=now - timedelta(minutes=2)))
+    summary = worker_summary(now=now)['roxy-wi-web']
+    assert summary['stopped'] == 1
+    assert summary['stale'] == 0
