@@ -53,7 +53,9 @@ def unix_socket_command(run, address, command, *, timeout=10, sudo=True, idle_ti
 
 
 def execute_runtime_command(server, port, command, *, binding_settings=None, **options):
+    from app.modules.integrations.providers.runtime import settings as profile_settings
     node = managed_server(server)
+    port, options = profile_settings(node, port, options)
     settings = (container_settings.settings_snapshot(node.server_id, 'haproxy')
                 if binding_settings is None else binding_settings)
     if settings.get('dockerized') != '1':
@@ -75,7 +77,9 @@ def http_stats(server, service, port, path, user, password):
 
 
 def statistics_response(address, service, port, path, user, password):
+    from app.modules.integrations.providers._servers import statistics
     server = managed_server(address)
+    port, user, password = statistics(server, service, port, user, password)
     if service_sql.select_service_setting(server.server_id, service, 'dockerized') != '1':
         address = '[' + server.ip + ']' if ':' in server.ip else server.ip
         return requests.get('http://' + str(address) + ':' + str(int(port)) + '/' + path.lstrip('/'),
