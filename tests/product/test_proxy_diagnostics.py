@@ -196,3 +196,41 @@ def test_empty_backends_only_skip_complete_inventory(
     assert stage['state'] == expected
     assert stage['details']['targets'] == []
     assert not any(data.get('port') == 8080 for _operation, data in diagnostic_host.calls)
+
+
+@pytest.mark.parametrize('addresses, outcomes, expected_state, omitted', [
+    (['192.0.2.88', '192.0.2.89'], ['connected', 'refused'], 'warning', 0),
+    (['192.0.2.88', '192.0.2.89'], ['refused', 'error'], 'warning', 0),
+    (['192.0.2.88', '192.0.2.89'], ['error', 'connected'], 'warning', 0),
+    ([f'192.0.2.{i}' for i in range(88, 94)], ['connected'] * 4, 'warning', 2),
+    (['192.0.2.88', '192.0.2.89'], ['connected', 'connected'], 'observed', 0),
+])
+def test_backend_address_evidence_is_preserved_and_bounded(
+    product_client, diagnostic_host, monkeypatch, addresses, outcomes, expected_state, omitted,
+):
+    original = diagnostic.rpc
+
+    def rpc(server, operation, data, binding=None):
+        if operation == 'resolve' and data['host'] == '192.0.2.88':
+            return addresses
+        if operation == 'probe' and data['port'] == 8080:
+            outcome = outcomes[addresses.index(data['ip'])]
+            diagnostic_host.calls.append((operation, dict(data)))
+            if outcome == 'error':
+                raise RuntimeError('Synthetic interrupted probe')
+            return dict(ip=data['ip'], port=data['port'], tcp=outcome)
+        return original(server, operation, data, binding)
+
+    monkeypatch.setattr(diagnostic, 'rpc', rpc)
+    report = finish(queue(product_client))
+    stage = next(stage for stage in report['stages'] if stage['key'] == 'backends')
+    assert stage['state'] == expected_state
+    assert stage['details']['not_probed'] == omitted
+    assert stage['details']['omitted_addresses'] == omitted
+    probes = stage['details']['targets'][0]['probes']
+    assert [probe['ip'] for probe in probes] == addresses[:4]
+    assert [probe['tcp'] for probe in probes] == ['unknown' if value == 'error' else value for value in outcomes]
+    assert len([data for operation, data in diagnostic_host.calls
+                if operation == 'probe' and data['port'] == 8080]) == len(outcomes)
+    if 'refused' in outcomes:
+        assert 'backend refuses' in report['summary']

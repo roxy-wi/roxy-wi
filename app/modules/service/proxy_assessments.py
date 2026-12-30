@@ -275,36 +275,45 @@ def diagnostics(server,body,heartbeat=lambda:None):
     backend_probes = []
     resolved_backends = {}
     inspected_backends = {}
+    omitted_addresses = 0
     for backend in front['backends'][:16]:
         probes = []
         try:
             if backend['host'] not in resolved_backends:
-                resolved_backends[backend['host']] = rpc(server, 'resolve', dict(host=backend['host']))
+                resolved_backends[backend['host']] = list(dict.fromkeys(rpc(server, 'resolve', dict(host=backend['host']))))
             addresses = resolved_backends[backend['host']]
+        except Exception:
+            probes = [dict(tcp='unknown', error='Configured backend could not be resolved from the host context')]
+        else:
+            omitted_addresses += max(0, len(addresses) - 4)
             for ip in addresses[:4]:
                 target = (ip, backend['port'])
                 if target not in inspected_backends:
-                    inspected_backends[target] = rpc(
-                        server, 'probe', dict(ip=ip, port=backend['port'], http=False, tls=False),
-                        binding=found['binding'],
-                    )
+                    try:
+                        inspected_backends[target] = rpc(
+                            server, 'probe', dict(ip=ip, port=backend['port'], http=False, tls=False),
+                            binding=found['binding'],
+                        )
+                    except Exception:
+                        # Keep completed observations and continue through the
+                        # remaining bounded addresses after an individual error.
+                        inspected_backends[target] = dict(ip=ip, port=backend['port'], tcp='unknown',
+                            error='Configured backend could not be probed from the host/runtime context')
                 probes.append(inspected_backends[target])
                 heartbeat()
-        except Exception:
-            probes = [dict(tcp='unknown', error='Configured backend could not be resolved/probed from the host/runtime context')]
         backend_probes.append(dict(id=backend['id'], host=backend['host'], port=backend['port'], probes=probes))
         heartbeat()
     unresolved_routes=front.get('unresolved_routes',0)
-    not_probed=max(0,len(front['backends'])-16)+front['unsupported_backends']+front.get('not_inventoried',0)+unresolved_routes
+    not_probed=max(0,len(front['backends'])-16)+front['unsupported_backends']+front.get('not_inventoried',0)+unresolved_routes+omitted_addresses
     backend_state = 'warning'
     backend_message = 'TCP checks of discovered candidate backends; they do not prove application health or conditional route selection.'
     if not backend_probes and not not_probed and not found['partial']:
         backend_state = 'not-applicable'
         backend_message = 'No candidate backend targets were found in the discovered configuration for this frontend.'
-    elif not not_probed and backend_probes and all(any(p['tcp'] == 'connected' for p in b['probes']) for b in backend_probes):
+    elif not not_probed and backend_probes and all(b['probes'] and all(p.get('tcp') == 'connected' for p in b['probes']) for b in backend_probes):
         backend_state = 'observed'
     stages.append(stage('backends', backend_state, backend_message,
-        dict(targets=backend_probes,not_probed=not_probed,unresolved_routes=unresolved_routes,
+        dict(targets=backend_probes,not_probed=not_probed,omitted_addresses=omitted_addresses,unresolved_routes=unresolved_routes,
              unresolved_route_evidence=front.get('unresolved_route_evidence',[]))))
     refused=any(p.get('tcp')=='refused' for b in backend_probes for p in b['probes'])
     if tls_bad:result['summary']='At least one inspected endpoint failed TLS trust/name validation.'

@@ -172,3 +172,34 @@ def test_late_response_cannot_leak_between_servers(logged_in, product_url, produ
         for route in requests:
             route.abort()
         page.unroute('**/insights/api/diagnostics')
+
+
+def test_backend_warning_shows_partial_address_evidence(logged_in, product_url, product, diagnostic_host, monkeypatch):
+    original = proxy_assessments.rpc
+    addresses = [f'192.0.2.{i}' for i in range(88, 94)]
+
+    def rpc(server, operation, data, binding=None):
+        if operation == 'resolve' and data['host'] == '192.0.2.88':
+            return addresses
+        if operation == 'probe' and data['port'] == 8080:
+            if data['ip'] == addresses[1]:
+                raise RuntimeError('Synthetic interrupted probe')
+            return dict(ip=data['ip'], port=data['port'],
+                        tcp='refused' if data['ip'] == addresses[0] else 'connected')
+        return original(server, operation, data, binding)
+
+    monkeypatch.setattr(proxy_assessments, 'rpc', rpc)
+    page = logged_in
+    open_diagnostics(page, product_url)
+    page.locator('#diagnostics-url').fill('https://example.test/')
+    task = run_diagnostics(page)
+    assert proxy_assessments.execute(task) == 'completed'
+    row = page.locator('#diagnostics-stages tr').filter(has_text='Candidate backends')
+    expect(row.locator('.rw-status-badge')).to_have_text('warning', timeout=10000)
+    row.get_by_text('Observed details', exact=True).click()
+    details = row.locator('pre')
+    expect(details).to_contain_text('"omitted_addresses": 2')
+    expect(details).to_contain_text('"tcp": "refused"')
+    expect(details).to_contain_text('"tcp": "unknown"')
+    expect(details).to_contain_text('"tcp": "connected"')
+    expect(page.locator('#diagnostics-summary')).to_contain_text('backend refuses')
