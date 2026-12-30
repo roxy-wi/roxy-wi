@@ -187,9 +187,9 @@ def _identity(info):
     return f'{info.st_dev}:{info.st_ino}'
 
 
-def _anchor(stream, offset):
+def _anchor_bytes(stream, offset):
     stream.seek(max(0, offset - 64))
-    return hashlib.sha256(stream.read(min(offset, 64))).hexdigest()
+    return stream.read(min(offset, 64))
 
 
 def read_logs(source, query, cursor=None, scope=None, group_id=None):
@@ -218,7 +218,8 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
             fd = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0))
         except FileNotFoundError:
             continue
-        with os.fdopen(fd, 'rb') as stream:
+        # Anchor checks must read the current file, not stale buffered bytes.
+        with os.fdopen(fd, 'rb', buffering=0) as stream:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode) or _identity(info) != _identity(listed):
                 continue
@@ -228,8 +229,9 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
             if position:
                 offset = position['offset']
                 dropping = position.get('dropping', False)
-                if offset > info.st_size or _anchor(stream, offset) != position['anchor']:
-                    offset, reset = 0, True
+                prefix = _anchor_bytes(stream, offset) if offset <= info.st_size else None
+                if prefix is None or hashlib.sha256(prefix).hexdigest() != position['anchor']:
+                    offset, reset, prefix = 0, True, b''
                     dropping = False
             elif previous:
                 offset = 0
@@ -237,8 +239,14 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
                 offset = max(0, info.st_size - min(CHUNK_BYTES, budget))
                 if offset:
                     limited = True
-                    stream.seek(offset - 1)
-                    dropping = stream.read(1) != b'\n'
+            if position is None:
+                prefix = _anchor_bytes(stream, offset)
+                # The initial boundary must describe the same prefix bytes
+                # that we verify before issuing the cursor.
+                if not previous:
+                    dropping = bool(offset) and not prefix.endswith(b'\n')
+            if len(prefix) != min(offset, 64):
+                raise OSError('Log changed during the read; retry')
             stream.seek(offset)
             read_limit = min(budget, CHUNK_BYTES)
             full = budget <= 0 or previous and len(entries) >= query.limit
@@ -268,7 +276,18 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
                 unparsed += int(unknown)
                 if entry is not None:
                     entries.append(entry)
-            positions[identity] = {'offset': offset, 'anchor': _anchor(stream, offset), 'size': info.st_size, 'dropping': dropping}
+            # Do not sign an offset from old data with an anchor from a
+            # concurrent replacement. The caller can retry its unchanged cursor.
+            consumed = offset - base
+            # The consumed bytes are bounded by CHUNK_BYTES and the request
+            # budget. Recheck all of them, including rewrites whose last 64
+            # bytes match, without rereading an unconsumed tail.
+            stream.seek(base - len(prefix))
+            expected = prefix + data[:consumed]
+            if stream.read(len(expected)) != expected:
+                raise OSError('Log changed during the read; retry')
+            end_anchor = hashlib.sha256(expected[-64:]).hexdigest()
+            positions[identity] = {'offset': offset, 'anchor': end_anchor, 'size': info.st_size, 'dropping': dropping}
             if offset < info.st_size and (len(data) == read_limit or previous and len(entries) >= query.limit):
                 more = True
     for identity, position in old.items():
