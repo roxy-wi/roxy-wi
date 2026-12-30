@@ -332,7 +332,13 @@ def test_selected_email_delivery_targets_one_current_group_member(monkeypatch):
     )
     UserGroups.create(user_id=user.user_id, user_group_id=GROUP_ID, user_role_id=3)
     sent = []
-    monkeypatch.setattr(automation.alerting, 'send_email', lambda *args: sent.append(args))
+    from app.modules.common.execution_context import group_id
+
+    def send(*args):
+        assert group_id.get() == GROUP_ID
+        sent.append(args)
+
+    monkeypatch.setattr(automation.alerting, 'send_email', send)
     delivery = SimpleNamespace(destination_type='email', destination_id=user.user_id)
     payload = {
         'subject': 'Change deployed', 'message': 'Completed', 'level': 'info',
