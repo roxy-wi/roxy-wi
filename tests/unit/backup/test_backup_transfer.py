@@ -69,7 +69,11 @@ def test_cutover_only_removes_ansible_backup_entries():
         remove_legacy_entries('#Ansible: Roxy-WI Backup configs for server x hap_config\n# user job\n')
 
 
-def test_real_boto_upload_retry_and_unchanged_object_skip(tmp_path, monkeypatch):
+@pytest.mark.parametrize('remote_change', [
+    'unchanged', 'shorter_same_metadata', 'larger_same_metadata',
+    'missing_size', 'same_size_new_metadata',
+])
+def test_real_boto_upload_retry_and_unchanged_object_skip(tmp_path, monkeypatch, remote_change):
     """Exercise SDK signing and transfer code against an isolated S3 HTTP fixture."""
     objects, uploads = {}, []
     bucket_exists = [False]
@@ -83,7 +87,8 @@ def test_real_boto_upload_retry_and_unchanged_object_skip(tmp_path, monkeypatch)
             elif self.path in objects:
                 data, digest = objects[self.path]
                 self.send_response(200)
-                self.send_header('Content-Length', str(len(data)))
+                if remote_change != 'missing_size':
+                    self.send_header('Content-Length', str(len(data)))
                 self.send_header('x-amz-meta-sha256', digest)
             else:
                 self.send_response(404)
@@ -112,16 +117,25 @@ def test_real_boto_upload_retry_and_unchanged_object_skip(tmp_path, monkeypatch)
     source = SimpleNamespace(hostname='display-name')
     path = tmp_path / '192.0.2.1-2026.cfg'
     path.write_bytes(b'global\n  maxconn 1000\n')
+    key = '/configs/display-name/hap_config/' + path.name
     try:
         transfer.upload_s3(config, source, {'hap_config': [path]})
+        data, digest = objects[key]
+        if remote_change == 'shorter_same_metadata':
+            objects[key] = (data[:-1], digest)
+        elif remote_change == 'larger_same_metadata':
+            objects[key] = (data + b'x', digest)
+        elif remote_change == 'same_size_new_metadata':
+            changed = b'x' * len(data)
+            objects[key] = (changed, hashlib.sha256(changed).hexdigest())
         transfer.upload_s3(config, source, {'hap_config': [path]})
     finally:
         server.shutdown()
         server.server_close()
         thread.join(5)
     assert failures[0] == 0
-    assert uploads == ['/configs/display-name/hap_config/' + path.name]
-    assert objects[uploads[0]] == (path.read_bytes(), hashlib.sha256(path.read_bytes()).hexdigest())
+    assert uploads == ([key] if remote_change == 'unchanged' else [key, key])
+    assert objects[key] == (path.read_bytes(), hashlib.sha256(path.read_bytes()).hexdigest())
 
 
 class SftpFixture:
