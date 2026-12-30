@@ -3,6 +3,9 @@ from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
+from app.modules.integrations.profile_https import ProfileRef
+
+
 ShortText = Annotated[
     str,
     StringConstraints(strip_whitespace=True, min_length=1, max_length=255, pattern=r'^[^\r\n<>]+$'),
@@ -208,6 +211,7 @@ def _validate_webhook_url(value: str) -> str:
 
 
 class ConfigChangeWebhookCreate(BaseModel):
+    profile: ProfileRef | None = None
     name: ShortText
     url: str = Field(min_length=8, max_length=2048)
     secret: str | None = Field(default=None, max_length=4096)
@@ -230,6 +234,7 @@ class ConfigChangeWebhookCreate(BaseModel):
 
 
 class ConfigChangeWebhookUpdate(BaseModel):
+    profile: ProfileRef | None = None
     name: ShortText | None = None
     url: str | None = Field(default=None, min_length=8, max_length=2048)
     secret: str | None = Field(default=None, max_length=4096)
