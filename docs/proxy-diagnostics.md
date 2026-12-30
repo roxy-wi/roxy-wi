@@ -76,9 +76,12 @@ treated as a remote VIP. Redirects, proxy environment variables, response bodies
 cookies and authorization headers are not used.
 
 Repeated backend names and IP/port targets share DNS and TCP observations within
-one assessment. Each backend keeps its evidence in the report. A later assessment
-always performs fresh probes. Failed jobs are logged with their ID and exception
-type, without logging the URL, configuration or report contents.
+one assessment. Each backend keeps its evidence in the report, including
+completed observations when another address cannot be probed. Mixed reachable,
+refused, or unknown addresses remain a warning rather than a fully observed
+backend stage. A later assessment always performs fresh probes. Failed jobs are
+logged with their ID and exception type, without logging the URL, configuration
+or report contents.
 
 A rejected TLS certificate is observed through a separate read-only handshake,
 labelled untrusted; no HTTP request crosses that unverified connection. It is
@@ -86,8 +89,11 @@ never converted into a verified success.
 
 Reads are bounded: 2 MiB configuration, 128 source files/frontends, 16 candidate
 backends per assessment and four resolved addresses per backend. Omitted targets
-are counted. Checks use short socket/DNS deadlines. This is an on-demand
-diagnostic, not an unrestricted scanner or an application load test.
+are counted, including resolved addresses beyond the per-backend limit (reported
+separately as `omitted_addresses` within `not_probed`). This counts omissions
+per candidate backend reference, not unique physical destinations. Checks use
+short socket/DNS deadlines. This is an on-demand diagnostic, not an unrestricted
+scanner or an application load test.
 
 The active group, enabled server, service permission and operator role apply
 before queuing and again in the worker. SSH/runtime identity changes invalidate a
