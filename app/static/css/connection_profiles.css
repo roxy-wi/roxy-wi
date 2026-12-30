@@ -191,3 +191,10 @@ form.profile-form .profile-clear-unused {
 		padding-inline: 8px;
 	}
 }
+
+#profile-integrations { margin-top: 24px; overflow-x: auto; }
+#profile-integrations table { width: 100%; border-collapse: collapse; }
+#profile-integrations td, #profile-integrations th { padding: 8px 12px; text-align: left; }
+#profile-integrations tr + tr { border-top: 1px solid rgba(128, 128, 128, .25); }
+#profile-integrations select { width: 100%; min-width: 13em; }
+#profile-integrations td:last-child, #profile-integrations th:last-child { width: 1%; text-align: right; }
