@@ -113,18 +113,22 @@ def save(data, *, group_id, role, actor_id, destination_id=None):
                 disabling_with_existing_pin = same_pin and old.enabled and not active
                 if not disabling_with_existing_pin:
                     resolved = stack.enter_context(adapter.pin_for_receiver(profile_id, scope))
+                if not same_pin and resolved.settings.get('purpose'):
+                    raise RoxywiValidationError('Select a generic audit transport')
                 if same_pin:
                     # An ordinary edit keeps the exact settings and encrypted credential snapshot.
                     settings, encrypted = previous.settings, previous.credentials_encrypted
                 else:
                     _require_reviewed_profile_revision(profile_revision, resolved.revision)
                     settings = json.dumps(resolved.settings)
-                    encrypted = serialize_operation_payload(resolved.credentials)
+                    # A linked receiver stores configured flags, not another copy of profile secrets.
+                    encrypted = serialize_operation_payload({key: bool(value)
+                                                             for key, value in resolved.credentials.items()})
             else:
                 if 'profile_revision' in data:
                     raise RoxywiValidationError('An inline receiver cannot specify a profile revision')
                 inline = data.get('connection')
-                if not isinstance(inline, dict):
+                if not isinstance(inline, dict) or inline.get('purpose'):
                     raise RoxywiValidationError('Receiver connection settings are required')
                 body = parse_input({**inline, 'name': name, 'group_id': scope})
                 settings = body.model_dump(exclude={
@@ -154,8 +158,10 @@ def save(data, *, group_id, role, actor_id, destination_id=None):
             if disabling_with_existing_pin:
                 adapter.retain_audit_receiver_pin(previous, destination)
             elif profile_id is not None and scope:
-                adapter.bind_use(profile_id, scope, consumer='audit',
+                bound = adapter.bind_use(profile_id, scope, consumer='audit',
                                  consumer_id=f'{destination.id}:{destination.revision}')
+                if not same_pin and bound.revision != profile_revision:
+                    raise RoxywiConflictError('Profile changed before the receiver was saved')
             AuditDestinationRevision.create(
                 destination_id=destination.id, revision=destination.revision,
                 settings=settings, credentials_encrypted=encrypted,
@@ -177,7 +183,12 @@ def resolve_revision(row):
             raise RoxywiConflictError('Shared connection profile adapter is unavailable')
         destination = AuditDestination.get_by_id(row.destination_id)
         # Recheck enabled state/visibility even for already pinned work.
-        adapter.resolve(row.profile_id, destination.group_id, revision=row.profile_revision)
+        if not row.profile_revision:
+            raise RoxywiConflictError('Missing pinned audit revision')
+        connection = adapter.resolve(row.profile_id, destination.group_id, revision=row.profile_revision)
+        if connection.settings.get('purpose') or connection.settings != json.loads(row.settings):
+            raise RoxywiConflictError('The audit transport no longer matches the approved revision')
+        return connection
     return ResolvedConnection(row.destination_id, row.revision, json.loads(row.settings),
                               deserialize_operation_payload(row.credentials_encrypted))
 

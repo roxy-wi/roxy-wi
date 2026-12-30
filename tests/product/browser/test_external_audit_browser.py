@@ -277,3 +277,32 @@ def test_audit_edit_and_filter_fit_small_phone(logged_in, product_url, product, 
     form.locator('#audit-receiver-cancel').tap()
     expect(form).to_be_hidden()
     expect(page.locator('#audit-receiver-status')).to_be_empty()
+
+
+def test_choose_pinned_syslog_profile(logged_in, product_url):
+    page = logged_in
+    page.goto(product_url + '/admin/connections')
+    page.locator('#connection-profile-new').click()
+    editor = page.locator('#connection-profile-form')
+    editor.locator('[name=name]').fill('Syslog')
+    editor.locator('[name=host]').fill('syslog.example.test')
+    with page.expect_response(lambda r: r.url.endswith('/connection-profiles') and r.request.method == 'POST') as saved:
+        editor.locator('[type=submit]').click()
+    assert saved.value.status == 201
+    ref = str(saved.value.json()['id']) + ':1'
+    page.goto(product_url + '/admin/audit')
+    page.locator('#audit-receiver-new').click()
+    form = page.locator('#audit-receiver-form')
+    form.locator('[name=name]').fill('Shared syslog')
+    form.get_by_role('radio', name='Connection profile').check()
+    expect(form.locator(f'option[value="{ref}"]')).to_have_count(1)
+    choose(page, 'profile_id', ref)
+    expect(form.locator('[name=host]')).to_be_hidden()
+    expect(form.locator('#audit-manual-connection')).to_be_hidden()
+    expect(form.locator('#audit-profile-endpoint')).to_have_text('TCP + TLS · syslog.example.test:6514')
+    if os.environ.get('ROXYWI_CAPTURE_NATIVE'):
+        form.screenshot(path=str(Path(os.environ['ROXYWI_CAPTURE_NATIVE']) / 'pinned-audit.png'))
+    with page.expect_response(lambda r: r.url.endswith('/audit-receivers') and r.request.method == 'POST') as sent:
+        form.locator('[type=submit]').click()
+    assert sent.value.status == 201
+    assert sent.value.json()['profile_revision'] == 1
