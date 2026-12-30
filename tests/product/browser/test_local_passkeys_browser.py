@@ -714,3 +714,51 @@ def test_registered_passkey_is_readable(passkey_browser, locale, width):
     cells = table.locator('tbody td')
     assert cells.evaluate_all('cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)')
     assert table.evaluate('el => el.getBoundingClientRect().right <= innerWidth + 1')
+
+def test_passkey_actions_wait_for_initialization(passkey_browser, app, monkeypatch):
+    from threading import Event
+
+    page, url, _, _ = passkey_browser
+    add_passkey(page, url)
+    page.goto(url + '/login?next=/security/passkeys')
+    page.locator('#login').fill('admin')
+    page.locator('#pass').fill('TestBootstrapPassword!')
+    page.locator('#enter').click()
+    expect(page.locator('#local-auth-step')).to_be_visible()
+
+    requested, release = Event(), Event()
+    original = app.wsgi_app
+
+    def delay_deferred_script(environ, start_response):
+        if environ['PATH_INFO'] == '/static/js/ion.sound.min.js':
+            requested.set()
+            release.wait(25)
+        return original(environ, start_response)
+
+    monkeypatch.setattr(app, 'wsgi_app', delay_deferred_script)
+    page.get_by_role('button', name='Use passkey', exact=True).click()
+    expect(page).to_have_url(url + '/security/passkeys')
+    remove = page.get_by_role('button', name='Remove', exact=True)
+    add = page.locator('#passkey-add')
+    try:
+        assert requested.wait(5), 'deferred script was not requested'
+        expect(remove).to_be_visible()
+        expect(add).to_be_visible()
+        # The controls are visible before DOMContentLoaded, but must not accept
+        # input until their listeners have been attached.
+        expect(remove).to_be_disabled(timeout=1000)
+        expect(add).to_be_disabled(timeout=1000)
+    finally:
+        release.set()
+
+    page.wait_for_load_state('domcontentloaded')
+    expect(remove).to_be_enabled()
+    expect(add).to_be_enabled()
+    add.click()
+    expect(page.get_by_role('dialog', name='Add passkey')).to_be_visible()
+    page.get_by_role('button', name='Cancel', exact=True).click()
+    with page.expect_response(url + '/security/passkeys/management/check') as response:
+        remove.click()
+    assert response.value.status == 200
+    page.get_by_role('button', name='Use passkey', exact=True).click()
+    expect(page).to_have_url(url + '/login')
