@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from uuid import uuid4
 
@@ -84,7 +84,8 @@ class OperationQueueSettings:
     port: int
     vhost: str
     username: str
-    password: str
+    password: str = field(repr=False)
+    tls: object | None = field(default=None, repr=False, kw_only=True)
     exchange: str = 'roxy.operations'
     queue: str = 'roxy-wi.operations'
     dead_letter_exchange: str = 'roxy.operations.dlx'
@@ -101,6 +102,7 @@ class OperationQueueSettings:
             vhost=connection.vhost,
             username=connection.username,
             password=connection.password,
+            tls=getattr(connection, 'tls', None),
             exchange=os.environ.get('ROXYWI_OPERATIONS_EXCHANGE', 'roxy.operations'),
             queue=os.environ.get('ROXYWI_OPERATIONS_QUEUE', 'roxy-wi.operations'),
             dead_letter_exchange=os.environ.get('ROXYWI_OPERATIONS_DLX', 'roxy.operations.dlx'),
@@ -113,7 +115,7 @@ class OperationQueueSettings:
         return pika.ConnectionParameters(
             host=self.host,
             port=self.port,
-            virtual_host=self.vhost,
+            virtual_host=self.vhost, ssl_options=self.tls,
             credentials=pika.PlainCredentials(self.username, self.password),
             heartbeat=30,
             blocked_connection_timeout=30,
