@@ -75,6 +75,10 @@ def test_ha_hostnames_remain_text_in_both_lists(app):
         assert member is not None, selector
         assert member.select_one('.check-name').get_text(strip=True) == LABEL
         assert member['data-name'] == LABEL
+    # Keep the literal hostname in accessible control labels as well.
+    accessible_labels = [element['aria-label'] for element in page.select('input[aria-label], button[aria-label]')]
+    assert len(accessible_labels) == 3
+    assert all(label.endswith(LABEL) for label in accessible_labels)
     Elements(rendered).assert_no_payload_elements()
 
 
