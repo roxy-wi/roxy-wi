@@ -407,7 +407,12 @@ def ask_gpt():
     data = request.get_json()
     prompt = data.get("prompt", "")
     try:
+        from app.modules.integrations.provider_profiles import active
+        from app.modules.integrations.providers.gpt import ask
+        profile = active('gpt', 1)
         proxies = common.return_proxy_dict()
+        if profile:
+            return jsonify({'response': ask(profile, prompt, proxies)})
         headers = {
             "Content-Type": "application/json",
         }
