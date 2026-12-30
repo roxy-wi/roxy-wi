@@ -131,8 +131,11 @@ transport use the saved engine/owner/name. Rootless Runtime API and HTTP-statist
 requests enter a pinned, verified container network namespace over SSH; they do
 not assume its private bridge address is reachable from the controller. The target
 needs `nsenter` from util-linux and the existing noninteractive sudo permission.
-The process identity is checked again before probing. Unverifiable namespaces
-(including deployments hiding their container identity from cgroups) are refused.
+The process identity is checked again before probing. HTTP-statistics snapshots
+preserve the endpoint status (including denied access and missing pages), do not
+follow redirects, and reject malformed or oversized response bodies. Unverifiable
+namespaces (including deployments hiding their container identity from cgroups)
+are refused.
 
 For HAProxy, the Tools API (`PUT /api/service/haproxy/<server_id>/install`)
 stores an explicit `container_engine` with the mode and runtime binding in one
