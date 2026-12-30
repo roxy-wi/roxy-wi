@@ -7,6 +7,7 @@ import subprocess
 import sys
 
 from app.modules.db import sql
+from app.modules.common.common import outbound_proxy
 from app.modules.roxy_wi_tools import GetConfigVar
 from app.modules.service.certificates import (
     CertificateError, private_write, inspect_bundle, remote, deployment_settings, deploy,
@@ -66,7 +67,7 @@ def obtain(data, state, server, test=False):
         if bundle.get('imported'):
             inspect_bundle(bundle, data['domains'], allow_expired=True)
             from app.modules.service.le.le_legacy_renewal import due
-            proxy = sql.get_setting('proxy', group_id=server.group_id)
+            proxy = outbound_proxy(group_id=server.group_id)
             proxies = {'http': proxy, 'https': proxy} if proxy and proxy != 'None' else None
             if not due(bundle, root, proxies):
                 return bundle
@@ -75,10 +76,10 @@ def obtain(data, state, server, test=False):
     if data['type'] == 'standalone':
         bundle = remote(server, dict(operation='issue', domains=data['domains'], email=data['email'],
                                      le_id=state.le_id, revision=state.revision, test=test, group_id=int(server.group_id),
-                                     proxy=sql.get_setting('proxy', group_id=server.group_id)))
+                                     proxy=outbound_proxy(group_id=server.group_id)))
     else:
         args, environment = dns_command(data, root, state.le_id, test)
-        proxy = sql.get_setting('proxy', group_id=server.group_id)
+        proxy = outbound_proxy(group_id=server.group_id)
         if proxy and proxy != 'None':
             environment.update(http_proxy=proxy, https_proxy=proxy, HTTP_PROXY=proxy, HTTPS_PROXY=proxy)
         accounts = storage_root() / 'accounts' / str(int(server.group_id))
