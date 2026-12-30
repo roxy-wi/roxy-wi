@@ -17,6 +17,8 @@
                 <div class="rw-form-field"><label for="source-name">Name</label><input id="source-name" class="form-control" maxlength="128" required></div>
                 <div class="rw-form-field"><label for="source-provider">Provider</label><select id="source-provider" required></select></div>
             </div>
+            {% set profile_select_id = 'source-profile' %}
+            {% include 'include/https_profile.html' %}
             <div id="source-settings" class="change-advanced-grid"></div>
             <div class="change-advanced-grid">
                 <div class="rw-form-field"><label for="source-server">Primary HAProxy server</label><select id="source-server" required></select></div>
@@ -34,9 +36,9 @@
     </section>
     <aside class="alert alert-info rw-page-help">
         <p>Retrieve renewed certificates from an external provider and deploy them through the existing HAProxy certificate workflow. A source owns its selected PEM on every target. Existing Let's Encrypt schedules remain separate.</p>
-        <p>Use the provider's HTTPS server URL, without /certwarden. Optional CA PEM adds your private CA; TLS verification remains enabled. Leave existing API keys empty to keep them when editing.</p>
+        <p>For local settings, use the HTTPS server URL without /certwarden. Leave existing API keys empty to keep them. For a profile, use the full bundle URL and the combined X-API-Key. TLS verification stays enabled.</p>
         <p>Cluster targets include every current member, including standby nodes. The primary server must belong to the selected cluster. Every target requires HAProxy certificate permissions; cluster changes are locked during deployment.</p>
     </aside>
 </main>
-<script src="{{ url_for('static', filename='js/certificate-sources.js',v='10.0-2') }}" defer></script>
+<script src="{{ url_for('static', filename='js/certificate-sources.js',v='10.2-1') }}" defer></script>
 {% endblock %}

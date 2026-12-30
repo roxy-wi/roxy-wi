@@ -22,6 +22,7 @@ $(function () {
         node.value = String(value);
         if ($(node).selectmenu('instance')) $(node).selectmenu('refresh'); else $(node).selectmenu();
     }
+    let selectedProfile;
     function settings(values = {}) {
         const definition = choices.providers.find(item => item.id === el('provider').value);
         el('settings').replaceChildren();
@@ -38,6 +39,30 @@ $(function () {
             if (field.maxLength) input.maxLength = field.maxLength;
             wrapper.append(label, input); el('settings').append(wrapper);
         }
+        const url = el('setting-url'), certificate = el('setting-certificate');
+        const ca = el('setting-ca_pem');
+        let wasProfile = !!current?.profile;
+        let local = wasProfile ? {certificate: '', ca: ''} : {certificate: certificate.value, ca: ca.value};
+        selectedProfile = window.RoxywiHttpsProfile(el('profile'), url, choices.profiles, current?.profile, active => {
+            if (active && !wasProfile) local = {certificate: certificate.value, ca: ca.value};
+            if (!active && wasProfile) {
+                certificate.value = local.certificate;
+                ca.value = local.ca;
+            }
+            wasProfile = active;
+            certificate.readOnly = active;
+            if (active && url.value) {
+                try { certificate.value = decodeURIComponent(new URL(url.value).pathname.split('/').pop()); }
+                catch { certificate.value = ''; }
+            }
+            for (const name of [...definition.secret_fields, 'ca_pem']) {
+                const input = el('setting-' + name);
+                input.disabled = active;
+                input.parentElement.hidden = active;
+                if (active) input.value = '';
+                input.required = !active && definition.schema.required.includes(name) && (!current || !!current.profile);
+            }
+        });
     }
     function edit(row = null) {
         current = row; el('form').reset();
@@ -134,11 +159,12 @@ $(function () {
     el('form').addEventListener('submit',guard(async () => {
         const providerSettings = {};
         el('settings').querySelectorAll('[data-setting]').forEach(input => {
+            if (input.disabled) return;
             const definition = choices.providers.find(item => item.id === el('provider').value);
             if (input.value || !definition.secret_fields.includes(input.dataset.setting)) providerSettings[input.dataset.setting] = input.value;
         });
         const destination = el('destination').value;
-        const body = {name:el('name').value,provider:el('provider').value,settings:providerSettings,
+        const body = {profile:selectedProfile(),name:el('name').value,provider:el('provider').value,settings:providerSettings,
             server_id:Number(el('server').value),cluster_id:el('cluster').value ? Number(el('cluster').value) : null,
             pem_name:el('pem').value,domains:el('domains').value.split(',').map(v=>v.trim()).filter(Boolean),
             interval_minutes:Number(el('interval').value),enabled:el('enabled').checked,
