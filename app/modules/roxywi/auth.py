@@ -113,7 +113,9 @@ def check_in_ldap(user, password):
 
     ldap_proto = 'ldap' if ldap_type == "0" else 'ldaps'
 
-    ldap_bind = ldap.initialize('{}://{}:{}/'.format(ldap_proto, server, port))
+    from app.modules.integrations.providers.ldap import connect
+    ldap_bind, root_user, root_password = connect(
+        ldap, f'{ldap_proto}://{server}:{port}/', root_user, root_password)
     try:
         ldap_bind.protocol_version = ldap.VERSION3
         ldap_bind.set_option(ldap.OPT_REFERRALS, 0)
