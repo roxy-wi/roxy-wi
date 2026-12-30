@@ -12,6 +12,7 @@ from app.modules.db import sql,service as service_sql
 from app.modules.pacemaker.remote import Remote
 from app.modules.service import haproxy,nginx,container_settings
 from app.modules.config import haproxy_files
+from app.modules.config.viewer import HAPROXY_SECTIONS
 from app.modules.connectors import containers
 
 
@@ -103,7 +104,7 @@ def parse(service,text):
         for raw in text.splitlines():
             tokens=haproxy.haproxy_line_tokens(raw)
             if not tokens:continue
-            if tokens[0] in ('defaults','global','frontend','listen','backend'):
+            if tokens[0] in HAPROXY_SECTIONS:
                 section=tokens[0];current=indexed.get(section+':'+tokens[1]) if len(tokens)>1 else None
                 if current:current.update(server_names=[],tls=False,mode=default_mode)
             elif tokens[0]=='mode' and len(tokens)>1:
