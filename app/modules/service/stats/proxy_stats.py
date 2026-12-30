@@ -115,6 +115,8 @@ def collect_stats(server: Server, service: str) -> dict:
         response = managed_runtime.statistics_response(
             str(server.ip), service, settings['port'], path, settings['user'], settings['password'],
         )
+    except managed_runtime.InvalidStatsResponse as exc:
+        raise StatsError('invalid_response') from exc
     except requests.Timeout as exc:
         raise StatsError('timeout', 504) from exc
     except requests.RequestException as exc:

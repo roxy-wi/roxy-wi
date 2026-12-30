@@ -1,4 +1,5 @@
 """Use the selected HAProxy/proxy namespace for managed-container operations."""
+import base64
 import json
 from pathlib import Path
 import requests
@@ -12,17 +13,32 @@ from app.modules.pacemaker.remote import Remote
 from app.modules.service import container_settings, haproxy_runtime
 
 
+HTTP_STATS_LIMIT = 1024 * 1024
+
+
+class InvalidStatsResponse(ValueError):
+    """The bounded container HTTP response cannot be interpreted."""
+
+
 HTTP_PROBE = '''import base64,json,sys
+from urllib.error import HTTPError
 from urllib.request import build_opener,HTTPRedirectHandler,ProxyHandler,Request
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):return None
 data=json.load(sys.stdin)
 request=Request('http://127.0.0.1:'+str(int(data['port']))+'/'+data['path'].lstrip('/'),
     headers={'Authorization':'Basic '+base64.b64encode((data['user']+':'+data['password']).encode()).decode()})
-with build_opener(ProxyHandler({}),NoRedirect()).open(request,timeout=5) as response:
-    value=response.read(1024*1024+1)
-    if len(value)>1024*1024:raise ValueError('Statistics response exceeded its limit')
-    print(value.decode(),end='')
+try:
+    with build_opener(ProxyHandler({}),NoRedirect()).open(request,timeout=5) as response:
+        status=response.status
+        value=response.read(1024*1024+1) if status==200 else b''
+except HTTPError as error:
+    # urllib raises for HTTP errors and refused redirects; they still have
+    # an HTTP status. Never return the error page or follow its Location.
+    with error:
+        status=error.code
+        value=b''
+print(json.dumps({'status':status,'body':base64.b64encode(value).decode('ascii')}),end='')
 '''
 
 
@@ -80,8 +96,19 @@ def statistics_response(address, service, port, path, user, password):
         address = '[' + server.ip + ']' if ':' in server.ip else server.ip
         return requests.get('http://' + str(address) + ':' + str(int(port)) + '/' + path.lstrip('/'),
                             auth=(user, password), timeout=5, allow_redirects=False)
-    text = http_stats(server, service, port, path, user, password)
+    raw = http_stats(server, service, port, path, user, password)
+    try:
+        data = json.loads(raw)
+        status, encoded = data['status'], data['body']
+        if (type(status) is not int or not 100 <= status <= 599
+                or not isinstance(encoded, str) or len(encoded) > 4 * ((HTTP_STATS_LIMIT + 3) // 3)):
+            raise ValueError('Invalid response envelope')
+        content = base64.b64decode(encoded, validate=True)
+        if len(content) > HTTP_STATS_LIMIT or (status != 200 and content):
+            raise ValueError('Invalid response body')
+    except (ValueError, KeyError, TypeError) as exc:
+        raise InvalidStatsResponse('Invalid container statistics response') from exc
     response = requests.Response()
-    response.status_code, response.encoding = 200, 'utf-8'
-    response._content = text.encode()
+    response.status_code, response.encoding = status, 'utf-8'
+    response._content = content
     return response

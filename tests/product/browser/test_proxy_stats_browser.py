@@ -170,3 +170,27 @@ def test_reader_can_refresh_without_config_action(logged_in, product_url, produc
     refresh(page)
     expect(page.locator('#ps-config')).to_have_count(0)
     expect(page.locator('#ps-error')).to_be_hidden()
+
+
+def test_container_stats_status_is_actionable_in_the_browser(logged_in, product_url, product, monkeypatch):
+    import base64
+    import json
+
+    from app.modules.db.db_model import ServiceSetting
+    from app.modules.service import managed_runtime
+    from tests.fixtures.proxy_stats import NGINX
+
+    ServiceSetting.create(server_id=11, service='nginx', setting='dockerized', value='1')
+    state = {'status': 200, 'body': base64.b64encode(NGINX).decode('ascii')}
+    monkeypatch.setattr(managed_runtime, 'http_stats', lambda *_: json.dumps(state))
+    page = logged_in
+    open_stats(page, product_url, 'nginx')
+    expect(page.locator('[data-metric=active] strong')).to_have_text('3')
+    state.update(status=403, body='')
+    refresh(page)
+    expect(page.locator('#ps-error')).to_contain_text('access denied')
+    expect(page.locator('#ps-status')).to_contain_text('stale')
+    state.update(status=404, body='')
+    refresh(page)
+    expect(page.locator('#ps-error')).to_contain_text('endpoint not found')
+    expect(page.locator('[data-metric=active] strong')).to_have_text('3')
