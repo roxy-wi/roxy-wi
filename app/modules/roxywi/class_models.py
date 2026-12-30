@@ -341,7 +341,7 @@ class GitBackupRequest(BaseModel):
     init: Optional[bool] = 0
     repo: Optional[EscapedString] = None
     branch: Optional[EscapedString] = 'main'
-    time: Optional[EscapedString] = 'weekly'
+    time: Literal['reboot', 'yearly', 'annually', 'monthly', 'weekly', 'daily', 'hourly'] = 'weekly'
     cred_id: Optional[int] = None
     description: Optional[EscapedString] = None
 
