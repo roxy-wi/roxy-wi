@@ -171,3 +171,5 @@ The worker resolves the pinned revision for the consuming group and enforces
 the destination policy on every address before sending a request. Disabling
 the profile stops future resolutions. The selector requires a deliberate
 choice if its saved revision is no longer offered. Local settings stay available.
+
+See [native integration settings](provider-profiles.md) for provider-specific credentials and revision selection.
