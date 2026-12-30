@@ -70,14 +70,12 @@ def test_provider_group_requires_a_scope_except_for_system_operations(monkeypatc
 
 
 def test_stale_assignment_cannot_bind_replacement_slack_channel(product_client, monkeypatch):
-    from app.modules.db import channel
     from app.modules.db.db_model import Slack
+    from app.modules.integrations.providers import _channels
+    from app.modules.service import profile_lifecycle
 
-    def owners(group):
-        return {str(row.id): native.Owner(row.chanel_name, identity=row.profile_identity)
-                for row in channel.get_user_receiver_by_group('slack', group)}
-
-    monkeypatch.setitem(native.registry(), 'slack', native.Provider('Slack', 'https', 'token', owners))
+    monkeypatch.setitem(native.registry(), 'slack', native.Provider(
+        'Slack', 'https', 'token', _channels.owners('slack')))
     first = Slack.create(group_id=1, chanel_name='alerts', token='local')
     saved = product_client.post(URL, json=dict(name='Slack', group_id=1, purpose='slack', transport='https',
                                                url='https://example.test/', secrets={'token': 'synthetic'}))
@@ -93,7 +91,7 @@ def test_stale_assignment_cannot_bind_replacement_slack_channel(product_client, 
     stale = form()
     assert stale['current'] is None
     assert stale['owner_identity'] == first.profile_identity
-    channel.delete_receiver('slack', first.id)
+    profile_lifecycle.delete_channel('slack', first.id)
     replacement = Slack.create(group_id=1, chanel_name='different', token='other')
     assert replacement.id == first.id
     assert replacement.profile_identity != stale['owner_identity']
