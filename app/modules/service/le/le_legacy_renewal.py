@@ -45,10 +45,13 @@ def due(bundle, root, proxies=None, now=None):
                 serial = b'\x00' + serial  # DER INTEGER must remain positive (RFC 9773 §4.1).
             encode = lambda value: base64.urlsafe_b64encode(value).decode().rstrip('=')
             identity = encode(key_id) + '.' + encode(serial)
-            with requests.get('https://acme-v02.api.letsencrypt.org/directory', proxies=proxies, timeout=(5, 15)) as response:
+            from app.modules.integrations.providers.ari import options, validate, SPEC
+            params = options()
+            with requests.get(SPEC.url, proxies=proxies, **params) as response:
                 response.raise_for_status()
                 endpoint = response.json()['renewalInfo']
-            with requests.get(endpoint.rstrip('/') + '/' + identity, proxies=proxies, timeout=(5, 15)) as response:
+            validate(endpoint, params)
+            with requests.get(endpoint.rstrip('/') + '/' + identity, proxies=proxies, **params) as response:
                 response.raise_for_status()
                 window = response.json()['suggestedWindow']
                 start = datetime.fromisoformat(window['start'].replace('Z', '+00:00'))
