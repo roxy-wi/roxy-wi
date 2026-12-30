@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from time import sleep
 from threading import RLock
 
-from peewee import JOIN, OperationalError
+from peewee import JOIN, OperationalError, SqliteDatabase
 
 from app.modules.common.time import utc_now as _utc_now
 from app.modules.db.common import out_error
@@ -55,7 +56,7 @@ _TARGET_CREATE_DEFAULTS = {
 }
 
 _WEBHOOK_UPDATABLE_FIELDS = {
-    'enabled', 'events', 'name', 'secret_encrypted', 'updated_at', 'url', 'verify_tls',
+    'enabled', 'events', 'name', 'profile_binding', 'secret_encrypted', 'updated_at', 'url', 'verify_tls',
 }
 
 _DELIVERY_UPDATABLE_FIELDS = {
@@ -411,6 +412,14 @@ def list_latest_deployed_changes(limit: int = 100) -> list[ConfigChange]:
     return latest
 
 
+@contextmanager
+def webhook_transaction():
+    database = ConfigChangeWebhook._meta.database
+    args = ('IMMEDIATE',) if isinstance(database, SqliteDatabase) else ()
+    with _WRITE_LOCK, database.atomic(*args):
+        yield
+
+
 def create_webhook(**values) -> ConfigChangeWebhook:
     values.setdefault('created_at', datetime.now())
     values.setdefault('updated_at', datetime.now())
@@ -432,10 +441,12 @@ def list_webhooks(group_id: int, *, enabled_only: bool = False) -> list[ConfigCh
         return out_error(exc)
 
 
-def get_webhook(webhook_id: int, group_id: int | None = None) -> ConfigChangeWebhook:
+def get_webhook(webhook_id: int, group_id: int | None = None, *, lock=False) -> ConfigChangeWebhook:
     query = ConfigChangeWebhook.select().where(ConfigChangeWebhook.id == webhook_id)
     if group_id is not None:
         query = query.where(ConfigChangeWebhook.group_id == group_id)
+    if lock and not isinstance(ConfigChangeWebhook._meta.database, SqliteDatabase):
+        query = query.for_update()
     webhook = query.get_or_none()
     if not webhook:
         raise RoxywiResourceNotFound('Change Center webhook was not found')
