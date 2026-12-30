@@ -1,0 +1,6 @@
+<div class="rw-form-field">
+    <label for="{{ profile_select_id }}">{{ lang.connection_profiles.title }} (HTTPS)</label>
+    <select id="{{ profile_select_id }}" data-local="{{ lang.connection_profiles.local_settings }}"
+            data-missing="{{ lang.connection_profiles.missing_revision }}"></select>
+</div>
+<script src="{{ url_for('static', filename='js/https-profile.js') }}"></script>
