@@ -227,8 +227,16 @@ def pd_send_mess(mess, level, server_ip=None, service_id=None, alert_type=None, 
 		except Exception:
 			raise NotificationDeliveryError('Cannot load PagerDuty channel') from None
 
+	from app.modules.integrations.providers._channels import deliver
+	from app.modules.integrations.providers.pd import send
+	selected = None
 	for pd in pds:
 		token = pd.token
+		selected = pd
+	if deliver(selected, 'pd', lambda conn, dest: send(
+			conn, dest, mess, level, sql.get_setting('proxy'), server_ip, service_id, alert_type),
+			expected_group=kwargs.get('expected_group')):
+		return
 
 	try:
 		proxy = sql.get_setting('proxy')
