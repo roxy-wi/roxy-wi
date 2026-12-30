@@ -49,6 +49,36 @@ def connect(ip,port):
     except BaseException:connection.close();raise
 
 
+def _http_status(stream):
+    """Return the final HEAD response status, skipping bounded interim headers."""
+    remaining = 64 * 1024
+    deadline = time.monotonic() + 3
+    for interim_count in range(9):
+        if time.monotonic() >= deadline:
+            return 'invalid-status-line'
+        line = stream.readline(4097)
+        match = re.fullmatch(rb'HTTP/1\.[01] ([1-5][0-9][0-9])[^\r\n]*\r?\n', line)
+        if not match or len(line) > 4096:
+            return 'invalid-status-line'
+        code = int(match[1])
+        if code >= 200:
+            return code
+        # No upgrade was requested. Do not treat 101 or excessive interim
+        # responses as an observed final application result.
+        if code == 101 or interim_count == 8:
+            break
+        remaining -= len(line)
+        while remaining > 0 and time.monotonic() < deadline:
+            line = stream.readline(min(4097, remaining + 1))
+            if not line or len(line) > min(4096, remaining) or not line.endswith(b'\n'):
+                return 'invalid-status-line'
+            remaining -= len(line)
+            if line in (b'\r\n', b'\n'):
+                break
+        else:
+            break
+    return 'invalid-status-line'
+
 def probe(data):
     ip=address(data['ip'],loopback=bool(data.get('allow_loopback',True)))
     port=data['port']
@@ -93,9 +123,8 @@ def probe(data):
             host=domain+(':'+str(port) if port not in (80,443) else '')
             wire=f'HEAD {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nUser-Agent: Roxy-WI-diagnostics\r\n\r\n'
             connection.sendall(wire.encode('ascii'))
-            with connection.makefile('rb') as stream:line=stream.readline(4097)
-            match=re.fullmatch(rb'HTTP/1\.[01] ([1-5][0-9][0-9])[^\r\n]*\r?\n',line)
-            result['http']=int(match[1]) if match else 'invalid-status-line'
+            with connection.makefile('rb') as stream:
+                result['http']=_http_status(stream)
         return result
     except (ConnectionRefusedError,TimeoutError,socket.timeout,OSError,ssl.SSLError) as error:
         if result['tcp']=='unknown':result['tcp']='refused' if isinstance(error,ConnectionRefusedError) else 'timeout' if isinstance(error,(TimeoutError,socket.timeout)) else 'unreachable'
