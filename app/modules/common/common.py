@@ -127,6 +127,15 @@ def is_ip_or_dns(server_from_request: str) -> str:
 			return server_from_request
 		if re.match(ip_regex, server_from_request):
 			return server_from_request
+		# Recognize unscoped IPv6 literals without rewriting the spelling used
+		# as the managed server's database key. Zones are not accepted here.
+		if ':' in server_from_request and '%' not in server_from_request:
+			try:
+				ipaddress.IPv6Address(server_from_request)
+			except ValueError:
+				pass
+			else:
+				return server_from_request
 		if re.match(dns_regex, server_from_request):
 			return server_from_request
 		return ''

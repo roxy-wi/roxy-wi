@@ -242,3 +242,34 @@ def test_s3_bare_ipv6_endpoint_is_a_valid_https_origin():
         assert transfer.endpoint_url(config.s3_server) == 'https://[2001:db8::1]'
     finally:
         client.close()
+
+
+@pytest.mark.parametrize('ipv4_registered', [True, False])
+def test_ipv6_sync_preserves_ipv4_prefix(tmp_path, monkeypatch, ipv4_registered):
+    remote = tmp_path / 'remote'
+    target = remote / 'backups/roxy-wi-configs-backup/configs/hap_config'
+    target.mkdir(parents=True)
+    ipv4_name = '192.0.2.40-old.cfg'
+    ipv6_old = 'ipv6___192.0.2.40-old.cfg'
+    (target / ipv4_name).write_bytes(b'ipv4')
+    (target / ipv6_old).write_bytes(b'ipv6')
+    source = tmp_path / 'ipv6___192.0.2.40-new.cfg'
+    source.write_bytes(b'new')
+    sftp = SftpFixture(remote)
+    class Connection:
+        def __init__(self, *_args, **_kwargs):
+            self.ssh = SimpleNamespace(open_sftp=lambda: sftp)
+        def __enter__(self):
+            return self
+        def __exit__(self, *_args):
+            return None
+    monkeypatch.setattr(transfer, 'SshConnection', Connection)
+    monkeypatch.setattr(transfer, 'return_ssh_keys_path', lambda *_args: {})
+    config = SimpleNamespace(rpath='/backups', rserver='backup.test', cred_id=1, type='synchronization')
+    ipv6 = '::192.0.2.40'
+    addresses = [ipv6, '192.0.2.40'] if ipv4_registered else [ipv6]
+    transfer.upload_filesystem(config, SimpleNamespace(ip=ipv6), {'hap_config': [source]}, addresses, 'run-id')
+    assert (target / ipv4_name).read_bytes() == b'ipv4'
+    assert not (target / ipv6_old).exists()
+    assert (target / source.name).read_bytes() == b'new'
+    assert transfer.owns_file(ipv4_name, '192.0.2.40', addresses)

@@ -28,7 +28,6 @@
             $("form input[type='checkbox']").attr("checked",false).change();
         }
     });
-    $.getScript('/static/js/script.js');
     function show_diff(id) {
         if ($('#show_diff_'+id).css('display') == 'none') {
             $('#show_diff_'+id).show();
@@ -80,7 +79,7 @@
                 {% endfor %}
             </td>
             <td class="padding10 first-collumn" title="{{c.local_path}}">
-                {% set show = '...'+c.local_path.split('/')[-1] %}
+                {% set show = '...'+local_filenames[c.local_path] %}
                 {{ copy_to_clipboard(id=c.local_path, value=c.local_path, show=show) }}
             </td>
             <td>{{ copy_to_clipboard(id=c.remote_path, value=c.remote_path) }}</td>
@@ -98,7 +97,7 @@
             </td>
             <td>{{c.date|strftime}}</td>
             <td style="padding-top: 10px;">
-                <a href="/config/versions/{{service}}/{{server_ip}}/{{c.local_path.split('/')[-1]}}"
+                <a href="{{ url_for('config.show_config_version', service=service, server_ip=server_ip, configver=local_filenames[c.local_path]) }}"
                    class="ui-button ui-widget ui-corner-all" title="{{lang1.phrases.view_and_upload}}" style="margin-top: -6px;">
                     {{lang1.words.view|title()}}/{{lang1.words.upload|title()}}
                 </a>

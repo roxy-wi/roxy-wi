@@ -9,6 +9,7 @@ import posixpath
 from uuid import uuid4
 from werkzeug.utils import secure_filename
 from app.modules.config.path_tokens import decode_file_path
+from app.modules.config.file_names import server_config_prefix
 from app.modules.roxywi.exception import RoxywiInputError
 
 get_config_var = roxy_wi_tools.GetConfigVar()
@@ -85,7 +86,7 @@ def resolve_config_baseline(service: str, server_ip: str, version: str) -> str:
 		if absolute.startswith(os.path.join(str(root), '')):
 			version = absolute
 	candidate = Path(resolve_config_version_path(service, version))
-	prefix = re.escape(secure_filename(str(server_ip)))
+	prefix = re.escape(server_config_prefix(server_ip))
 	extension = re.escape(get_file_format(service))
 	# Match the complete generated name: a hostname prefix alone is ambiguous
 	# with another server such as 192.0.2.10-prod.example.com.
@@ -122,10 +123,12 @@ def generate_config_path(service: str, server_ip: str) -> str:
 	*. The file format is determined by calling the `get_file_format` method and the configuration directory is obtained using the `get_config_dir` method.
 	"""
 	server_ip = common.is_ip_or_dns(server_ip)
+	if not server_ip:
+		raise RoxywiInputError('Invalid server address for configuration filename')
 	file_format = get_file_format(service)
 	config_dir = get_config_dir(service)
 	config_filename = secure_filename(
-		f"{server_ip}-{get_date.return_date('config')}-{uuid4().hex}.{file_format}"
+		f"{server_config_prefix(server_ip)}-{get_date.return_date('config')}-{uuid4().hex}.{file_format}"
 	)
 	if not config_filename:
 		raise RoxywiInputError('Cannot generate a safe configuration filename')

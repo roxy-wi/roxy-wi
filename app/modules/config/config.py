@@ -1,4 +1,5 @@
 import subprocess
+from ntpath import basename
 from contextlib import ExitStack
 from difflib import unified_diff
 from pathlib import Path
@@ -736,6 +737,9 @@ def list_of_versions(server_ip: str, service: str, configver: str, for_delver: i
 	"""
 	users = user_sql.select_users()
 	configs = list(config_sql.select_config_version(server_ip, service))
+	# History rows can contain either separator format; keep the stored path
+	# for ownership and filesystem operations, using only the name in links.
+	local_filenames = {version.local_path: basename(version.local_path) for version in configs}
 	lang = roxywi_common.get_user_lang_for_flask()
 	action = f'/app/config/versions/{service}/{server_ip}'
 	config_dir = Path(config_common.get_config_dir(service)).resolve()
@@ -746,7 +750,7 @@ def list_of_versions(server_ip: str, service: str, configver: str, for_delver: i
 
 	return render_template(
 		'ajax/show_list_version.html', server_ip=server_ip, service=service, action=action, return_files=files,
-		configver=configver, for_delver=for_delver, configs=configs, users=users, lang=lang
+		configver=configver, for_delver=for_delver, configs=configs, local_filenames=local_filenames, users=users, lang=lang
 	)
 
 

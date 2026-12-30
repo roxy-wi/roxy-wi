@@ -334,3 +334,85 @@ def test_nginx_form_editor_keeps_92_in_section_name(logged_in, product_url, prod
         page.locator('#edit_link').click()
     assert response.value.status == 200
     expect(page.locator('#add-upstream input[name="name"]')).to_have_value('app92')
+
+
+@pytest.mark.parametrize('address,windows_history', [
+    ('2001:0db8:0:1::2', False),
+    ('2001:db8::11', False),
+    ('2001:db8::11', True),
+])
+def test_ipv6_history_click_opens_owned_saved_version(logged_in, product_url, product, monkeypatch,
+                                                address, windows_history):
+    from flask import request
+    from types import SimpleNamespace
+    from app.modules.db.db_model import Server
+    import ntpath
+
+    Server.update(ip=address).where(Server.server_id == product.server.server_id).execute()
+    saved = Path(config_common.generate_config_path('haproxy', address)).resolve()
+    saved.parent.mkdir(parents=True, exist_ok=True)
+    saved.write_text(TEXT, encoding='utf-8', newline='')
+    version = ConfigVersion.create(server_id=product.server.server_id, user_id=product.admin.user_id,
+                                   service='haproxy', local_path=str(saved), remote_path='/etc/haproxy/old.cfg',
+                                   diff='', date='2026-10-03 16:42:00')
+    history_path = str(saved)
+    if windows_history:
+        history_path = ntpath.join(r'C:\saved', saved.name)
+        # Emulate a Windows history row on the Linux test runner. The detail
+        # page still resolves the real, owned local fixture through the DB.
+        select_versions = config_mod.config_sql.select_config_version
+        def select_history(server_ip, service):
+            rows = list(select_versions(server_ip, service))
+            if request.form.get('for_delver') == '1':
+                return [SimpleNamespace(id=row.id, user_id=row.user_id, diff=row.diff,
+                                       date=row.date, remote_path=row.remote_path,
+                                       local_path=history_path) for row in rows]
+            return rows
+        monkeypatch.setattr(config_mod.config_sql, 'select_config_version', select_history)
+    page = logged_in
+    page.goto(f'{product_url}/config/versions/haproxy/{address}')
+    expect(page.locator('#serv')).to_have_value(address)
+    row = page.locator('#table_version tbody tr').filter(has=page.locator(f'input[id="{version.id}"]'))
+    expect(row.locator('td.first-collumn .copyToClipboard')).to_have_text('...' + saved.name)
+    expect(row.locator('input[name="versions"]')).to_have_value(history_path)
+    link = row.locator('a[href*="/config/versions/"]')
+    assert link.get_attribute('href').endswith('/' + saved.name)
+    link.click()
+    expect(page.locator('#serv')).to_have_value(address)
+    expect(page.locator('#configver')).to_have_value(saved.name)
+    expect(page.locator('#config-viewer .cv-version-note')).to_contain_text(saved.name)
+    expect(page.locator('#save_version')).to_be_visible()
+    expect(page.locator('#config-viewer .cv-path')).to_have_text('/etc/haproxy/old.cfg')
+
+
+def test_ipv6_section_editor_uses_registered_address(logged_in, product_url, product, monkeypatch):
+    from app.modules.db.db_model import Server
+    address = '2001:0db8:0:1::2'
+    Server.update(ip=address).where(Server.server_id == product.server.server_id).execute()
+    remote = '/etc/haproxy/haproxy.cfg'
+    downloads, uploads = [], []
+    def download(target, path, **kwargs):
+        downloads.append((target, kwargs.get('config_file_name')))
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(TEXT, encoding='utf-8', newline='')
+    def upload(target, path, action, service, **kwargs):
+        uploads.append((target, Path(path).read_text(encoding='utf-8'), action, kwargs.get('config_file_name')))
+        return 'Configuration file is valid'
+    monkeypatch.setattr(config_mod, 'get_config', download)
+    monkeypatch.setattr(config_mod, 'master_slave_upload_and_restart', upload)
+    page = logged_in
+    response = page.goto(f'{product_url}/config/section/haproxy/{address}?file_path={remote}')
+    assert response.status == 200
+    expect(page.locator('#serv')).to_have_value(address)
+    page.evaluate("$('#section').val('backend web').selectmenu('refresh')")
+    page.locator('#open-text-section').click()
+    expect(page.locator('#saveconfig input[name="serv"]')).to_have_value(address)
+    expect(page.locator('#saveconfig input[name="file_path"]')).to_have_value(remote)
+    assert page.evaluate('myCodeMirror.getValue()') == TEXT[TEXT.rindex('backend web\n'):]
+    replacement = 'backend web\n    server two 192.0.2.13:80 check\n'
+    page.evaluate('(replacement) => myCodeMirror.setValue(replacement)', replacement)
+    with page.expect_response(lambda response: '/section/haproxy/' in response.url and response.request.method == 'POST') as saved:
+        page.locator('#saveconfig button[value="save"]').click()
+    assert saved.value.status == 201
+    assert downloads == [(address, remote), (address, remote)]
+    assert uploads == [(address, TEXT[:TEXT.rindex('backend web\n')] + replacement, 'save', remote)]

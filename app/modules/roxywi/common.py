@@ -15,6 +15,7 @@ import app.modules.db.server as server_sql
 import app.modules.db.history as history_sql
 import app.modules.roxy_wi_tools as roxy_wi_tools
 from app.modules.roxywi.exception import RoxywiGroupMismatch
+from app.modules.config.file_names import server_config_prefix
 from app.modules.roxywi.error_handler import handle_exception, log_error
 from app.modules.roxywi import logger
 
@@ -97,13 +98,14 @@ def get_files(folder, file_format, server_ip=None) -> list:
 			except Exception as e:
 				print(e)
 		else:
-			file.add(files.split('/')[-1])
+			file.add(os.path.basename(files))
 		i += 1
 	files = file
 	if file_format == 'cfg' or file_format == 'conf':
 		for file in files:
 			ip = file.split("-")
-			if server_ip == ip[0]:
+			if server_ip == ip[0] or (server_ip and ':' in str(server_ip)
+					and file.startswith(server_config_prefix(server_ip) + '-')):
 				return_files.add(file)
 		return sorted(return_files, reverse=True)
 	else:
