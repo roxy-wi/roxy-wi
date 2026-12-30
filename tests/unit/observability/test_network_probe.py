@@ -20,7 +20,7 @@ from app.modules.service import network_probe as probe,published_endpoints as en
 
 
 @contextmanager
-def endpoint(tmp_path,*,tls=False,bind='127.0.0.1',feed=None,feed_status=200):
+def endpoint(tmp_path,*,tls=False,bind='127.0.0.1',feed=None,feed_status=200,informational=(),head_status=302):
     requests=[]
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -31,7 +31,9 @@ def endpoint(tmp_path,*,tls=False,bind='127.0.0.1',feed=None,feed_status=200):
             if feed:self.wfile.write(feed)
         def do_HEAD(self):
             requests.append(dict(path=self.path,headers=dict(self.headers)))
-            self.send_response(302);self.send_header('Location','https://must-not-follow.invalid/')
+            for status in informational:
+                self.send_response_only(status);self.send_header('Link','</style.css>; rel=preload');self.end_headers()
+            self.send_response(head_status);self.send_header('Location','https://must-not-follow.invalid/')
             self.send_header('Set-Cookie','secret-session=NeverCollectThis');self.end_headers()
         def log_message(self,*args):pass
     server=ThreadingHTTPServer((bind,0),Handler)
@@ -68,6 +70,41 @@ def test_real_head_request_never_follows_redirect_or_sends_authentication(tmp_pa
     assert 'Authorization' not in requests[0]['headers'] and 'Cookie' not in requests[0]['headers']
     assert 'NeverCollectThis' not in json.dumps(result) and 'must-not-follow' not in json.dumps(result)
 
+
+
+@pytest.mark.parametrize('informational,final', [((103,),503), ((100,103),200)])
+def test_real_head_records_final_response_after_informational_status(tmp_path,informational,final):
+    with endpoint(tmp_path,informational=informational,head_status=final) as (port,requests,_ca):
+        result=probe.probe(dict(ip='127.0.0.1',port=port,domain='example.test',path='/health',http=True,tls=False))
+    assert result['http']==final and len(requests)==1
+    assert 'Link' not in json.dumps(result) and 'NeverCollectThis' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('wire,expected', [
+    (b'HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n', 'invalid-status-line'),
+    (b'HTTP/1.1 101 Switching Protocols\r\n\r\n', 'invalid-status-line'),
+    (b'HTTP/1.1 103 Early Hints\r\nX-Large: '+b'x'*4097+b'\r\n\r\nHTTP/1.1 200 OK\r\n', 'invalid-status-line'),
+    (b'HTTP/1.1 103 Early Hints\r\n\r\n'*9+b'HTTP/1.1 200 OK\r\n', 'invalid-status-line'),
+    (b'HTTP/1.1 103 Early Hints\r\n'+(b'X-Hint: '+b'x'*1000+b'\r\n')*66+b'\r\nHTTP/1.1 200 OK\r\n', 'invalid-status-line'),
+    (b'HTTP/1.1 103 Early Hints\r\n\r\n'*8+b'HTTP/1.1 404 Not Found\r\n',404),
+    (b'HTTP/1.0 204 No Content\r\n',204),
+], ids=['truncated', 'unexpected-switch', 'long-header', 'too-many-responses',
+        'header-budget', 'eight-interim-responses', 'ordinary-final'])
+def test_informational_response_is_bounded_and_not_a_final_status(monkeypatch,wire,expected):
+    class Connection:
+        def sendall(self,_wire):pass
+        def makefile(self,_mode):return io.BytesIO(wire)
+        def close(self):pass
+    monkeypatch.setattr(probe,'connect',lambda *_:Connection())
+    result=probe.probe(dict(ip='192.0.2.1',port=80,domain='example.test',http=True))
+    assert result['http']==expected
+
+
+def test_interim_headers_do_not_extend_the_read_budget(monkeypatch):
+    times=iter([10,10,14])
+    monkeypatch.setattr(probe.time,'monotonic',lambda:next(times))
+    stream=io.BytesIO(b'HTTP/1.1 103 Early Hints\r\n\r\nHTTP/1.1 200 OK\r\n')
+    assert probe._http_status(stream)=='invalid-status-line'
 
 def test_real_tls_validates_private_ca_and_hostname(tmp_path):
     with endpoint(tmp_path,tls=True) as (port,requests,ca):
