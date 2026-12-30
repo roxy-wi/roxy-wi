@@ -147,7 +147,7 @@ function openSection(section, context = {}) {
 						for (let bind of data.config.backend_servers) {
 							$(section_id + ' input[name="servers"]').get(i).value = bind.server;
 							$(section_id + ' input[name="servers"]').eq(i).data('stats-server-options', {
-								name: bind.name ?? null, check_enabled: bind.check_enabled ?? null
+								name: bind.name ?? null, check_enabled: bind.check_enabled ?? null, weight: bind.weight ?? null
 							});
 							$(section_id + ' input[name="server_port"]').get(i).value = bind.port;
 							$(section_id + ' input[name="port_check"]').get(i).value = bind.port_check;

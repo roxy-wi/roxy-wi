@@ -176,6 +176,12 @@ def test_partial_and_uncertain_results_are_explicit_without_retries(product_clie
     else:
         maxconn_host.validation_hook = lambda ip: maxconn_host.configs.update({ip: maxconn_host.configs[ip] + '# concurrent edit\n'}) if ip.endswith('.33') else None
     response = post(product_client, product, body())
+    if failure == 'concurrent_config':
+        assert response.status_code == 409
+        assert response.json['code'] == 'target_changed'
+        assert not maxconn_host.writes and not maxconn_host.saves
+        assert '# concurrent edit' in maxconn_host.configs['192.0.2.33']
+        return
     assert response.status_code == 502
     assert response.json['code'] == 'maxconn_incomplete'
     assert response.json['nodes'][0] == dict(server=product.server.ip, runtime='applied', config='saved')
@@ -184,8 +190,6 @@ def test_partial_and_uncertain_results_are_explicit_without_retries(product_clie
     assert node['config'] == ('pending' if failure in ('runtime', 'denied') else 'unknown')
     assert len(maxconn_host.writes) == 2 and len(maxconn_host.saves) == 1
     assert 'private-' not in response.text
-    if failure == 'concurrent_config':
-        assert '# concurrent edit' in maxconn_host.configs['192.0.2.33']
 
 
 def test_permissions_csrf_policy_and_related_node_access(product_client, product, maxconn_host):
@@ -227,8 +231,8 @@ def saved_section(server_id, kind='global', name='global', path='/etc/haproxy/ha
     return HaproxySection.create(server_id=server_id, type=kind, name=name, config_path=path,
         file_id=hashlib.sha256(path.encode()).hexdigest(), config={
             'maxconn': 5000, 'option': 'log global', 'custom_field': {'keep': True},
-            'backend_servers': [{'server': 'one', 'port': 8080, 'maxconn': 100},
-                                {'server': 'two', 'port': 8080, 'maxconn': 200}]})
+            'backend_servers': [{'name': 'one', 'server': '192.0.2.30', 'port': 8080, 'maxconn': 100},
+                                {'name': 'two', 'server': '192.0.2.31', 'port': 8080, 'maxconn': 200}]})
 
 
 @pytest.mark.parametrize('scope,kind,name', [('global', 'global', 'global'), ('frontend', 'frontend', 'public'),
@@ -320,11 +324,10 @@ def test_maxconn_preserves_replica_configuration_and_records_its_own_version(pro
         assert kwargs.get('record_version', True)
 
 
-def test_missing_server_in_saved_form_is_reported_as_sync_failure(product_client, product, maxconn_host):
+def test_missing_server_in_saved_form_is_rejected_before_writes(product_client, product, maxconn_host):
     record = saved_section(product.server.server_id, 'backend', 'web')
     HaproxySection.update(config={**record.config, 'backend_servers': []}).where(HaproxySection.id == record.id).execute()
     response = post(product_client, product, body('server', 150))
-    assert response.status_code == 502
-    assert response.json['code'] == 'maxconn_section_sync_failed'
-    assert response.json['nodes'][0]['config'] == 'saved'
-    assert response.json['nodes'][1]['runtime'] == 'pending'
+    assert response.status_code == 409
+    assert response.json['code'] == 'server_section_mismatch'
+    assert not maxconn_host.writes and not maxconn_host.saves
