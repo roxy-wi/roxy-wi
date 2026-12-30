@@ -19,11 +19,14 @@ def matches(name, pattern):
 
 
 def report(endpoints, expected):
-    fingerprints = {item['fingerprint'] for item in endpoints if item.get('fingerprint')}
+    # Keep raw observations in the receipt, but only confirmed handshakes
+    # on a stable target can establish identity or peer disagreement.
+    observed = [item for item in endpoints if item.get('fingerprint')
+                and item.get('state') in ('verified', 'mismatch')]
+    fingerprints = {item['fingerprint'] for item in observed}
     mismatch = bool(fingerprints - {expected})
-    complete = bool(endpoints) and all(item.get('state') == 'verified' for item in endpoints)
-    observed_all = bool(endpoints) and all(item.get('fingerprint') and item.get('state') in ('verified', 'mismatch')
-                                         for item in endpoints)
+    observed_all = bool(endpoints) and len(observed) == len(endpoints)
+    complete = observed_all and all(item.get('state') == 'verified' for item in observed)
     return dict(state='mismatch' if mismatch else 'verified' if complete else 'incomplete',
                 expected_fingerprint=expected,
                 peer_consistent=False if len(fingerprints) > 1 else len(fingerprints) == 1 if observed_all else None,
@@ -84,6 +87,7 @@ def _verify(targets, metadata, group_id, user_id, *, heartbeat):
             endpoints.append(dict(state='target-limit'))
             break
         base = dict(server_id=int(key), address=target['address'])
+        start = len(endpoints)
         try:
             heartbeat()
             server = assessments.authorize(int(key), 'haproxy', group_id, user_id, probe=True)
@@ -108,7 +112,6 @@ def _verify(targets, metadata, group_id, user_id, *, heartbeat):
             if not listeners:
                 endpoints.append(dict(base, state='no-discovered-listener'))
                 continue
-            start = len(endpoints)
             for domain, host, port in listeners:
                 if probes >= MAX_PROBES:
                     endpoints.append(dict(base, state='probe-limit'))
@@ -139,8 +142,15 @@ def _verify(targets, metadata, group_id, user_id, *, heartbeat):
                     assessments.identity(server, 'haproxy') != before):
                 for item in endpoints[start:]:
                     item['state'] = 'configuration-changed'
-            if not found.get('running_sources_verified'):
+            elif not found.get('running_sources_verified') or not after.get('running_sources_verified'):
+                for item in endpoints[start:]:
+                    if item['state'] in ('verified', 'mismatch'):
+                        item['state'] = 'running-configuration-unverified'
                 endpoints.append(dict(base, state='running-configuration-unverified'))
         except Exception:
+            # Failure to recheck the target invalidates its provisional results.
+            for item in endpoints[start:]:
+                if item['state'] in ('verified', 'mismatch'):
+                    item['state'] = 'target-unavailable'
             endpoints.append(dict(base, state='target-unavailable'))
     return report(endpoints, expected)
