@@ -19,14 +19,15 @@ class ProfileRef(BaseModel):
     revision: int = Field(gt=0)
 
 
-def choices(group_id):
+def choices(group_id, *, compatible=None):
     """Expose only the selection metadata, without decrypting credentials."""
     items = []
     for row in store.list_visible(group_id):
         if not row.enabled:
             continue
         settings = json.loads(row.settings)
-        if settings['transport'] == 'https' and not settings.get('purpose'):
+        if (settings['transport'] == 'https' and not settings.get('purpose')
+                and (compatible is None or compatible(settings))):
             items.append(dict(profile_id=row.id, revision=row.revision, name=row.name, url=settings['url']))
     return items
 

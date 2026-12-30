@@ -151,3 +151,83 @@ def test_orphaned_source_can_be_rebound_from_the_form(logged_in, product_url, pr
     row = CertificateSource.get()
     assert sources.configuration(row)['server_id'] == replacement.server_id
     expect(page.locator('#source-rows')).not_to_contain_text('Target registration is unavailable')
+
+
+@pytest.mark.parametrize('name', ['example.test', '*.example.test'])
+def test_certwarden_profile_form(logged_in, product_url, product, certificate_host, name):
+    from tests.product.test_certificate_source_workflows import cert_profile
+    from urllib.parse import quote
+
+    path = 'https://cert.example.test/certwarden/api/v1/download/privatecertchains/'
+    pin, data, _ = cert_profile(url=path + quote(name, safe=''))
+    page = logged_in
+    page.goto(product_url + '/service/certificate-sources')
+    page.locator('#source-new').click()
+    page.locator('#source-name').fill('Managed TLS')
+    page.locator('#source-profile-button').click()
+    page.get_by_role('option', name='Bundle · v1').click()
+    expect(page.locator('#source-setting-url')).to_have_value(data['url'])
+    expect(page.locator('#source-setting-certificate')).to_have_value(name)
+    expect(page.locator('#source-setting-private_key_api_key')).to_be_hidden()
+    page.locator('#source-server-button').click()
+    page.get_by_role('option', name='Product HAProxy', exact=True).click()
+    page.locator('#source-pem').fill('site.pem')
+    page.locator('#source-domains').fill('example.test')
+    if os.environ.get('PROFILE_SCREENSHOT'):
+        expect(page.locator('#nprogress')).to_have_count(0)
+        page.screenshot(path=os.environ['PROFILE_SCREENSHOT'])
+    page.get_by_role('button', name='Save source').click()
+    expect(page.locator('#source-rows')).to_contain_text('Managed TLS')
+    saved = sources.configuration(CertificateSource.get())
+    assert saved['profile'] == pin
+    assert saved['settings'] == {'url': data['url'], 'certificate': name}
+
+
+def test_certificate_source_profile_preview_preserves_local_draft_and_saved_settings(
+        logged_in, product_url, product_client, certificate_host):
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    from tests.product.test_certificate_source_workflows import cert_profile
+
+    cert_profile()
+    body = source_body()
+    ca = x509.load_pem_x509_certificate(certificate_host.new.encode()).public_bytes(Encoding.PEM).decode().strip()
+    body['settings'].update(url='https://local-cert.example.test/internal', certificate='local-production', ca_pem=ca)
+    created = product_client.post('/service/certificate-sources/api', json=body)
+    assert created.status_code == 201, created.text
+
+    page = logged_in
+    page.goto(product_url + '/service/certificate-sources')
+    page.get_by_role('button', name='Actions', exact=True).click()
+    page.get_by_role('menuitem', name='Edit', exact=True).click()
+    url = page.locator('#source-setting-url')
+    name = page.locator('#source-setting-certificate')
+    custom_ca = page.locator('#source-setting-ca_pem')
+    expect(url).to_have_value(body['settings']['url'])
+    expect(name).to_have_value('local-production')
+    expect(custom_ca).to_have_value(ca)
+    draft_ca = x509.load_pem_x509_certificate(certificate_host.old.encode()).public_bytes(Encoding.PEM).decode().strip()
+    custom_ca.fill(draft_ca)
+    url.fill('https://local-cert.example.test/new-prefix')
+    name.fill('local-before-preview')
+    for _ in range(2):
+        page.locator('#source-profile-button').click()
+        page.get_by_role('option', name='Bundle · v1', exact=True).click()
+        expect(name).to_have_value('example.test')
+        expect(custom_ca).to_be_hidden()
+        page.locator('#source-profile-button').click()
+        page.get_by_role('option', name='Use local settings', exact=True).click()
+        expect(url).to_have_value('https://local-cert.example.test/new-prefix')
+        expect(name).to_have_value('local-before-preview')
+        expect(custom_ca).to_have_value(draft_ca)
+    for field in ('certificate_api_key', 'private_key_api_key'):
+        expect(page.locator('#source-setting-' + field)).to_have_value('')
+    page.locator('#source-name').fill('Renamed local source')
+    page.get_by_role('button', name='Save source', exact=True).click()
+    expect(page.locator('#source-rows')).to_contain_text('Renamed local source')
+    expected = dict(body['settings'], url='https://local-cert.example.test/new-prefix',
+                    certificate='local-before-preview', ca_pem=draft_ca)
+    saved = sources.configuration(CertificateSource.get())
+    assert saved['profile'] is None
+    assert saved['settings'] == expected
