@@ -506,6 +506,175 @@ def test_delivery_batch_uses_two_writes_for_multiple_messages(
     assert {delivery.attempts for delivery in deliveries} == {1}
 
 
+@pytest.mark.parametrize('old_succeeds, newer_finishes', [(False, True), (True, True), (True, False)])
+def test_expired_delivery_attempt_cannot_overwrite_reclaimed_outcome(
+    managed_server, tmp_path, monkeypatch, old_succeeds, newer_finishes
+):
+    change = _change(managed_server, tmp_path, status='deployed')
+    change_sql.create_deliveries([{
+        'change': change.id, 'event': None, 'destination_type': 'webhook',
+        'destination_id': destination_id, 'payload': '{}',
+    } for destination_id in (101, 102)])
+
+    def send(delivery, _payload):
+        if delivery.destination_id == 102:
+            return 204
+        # A second scheduler recovers the first claim while its transport
+        # is still finishing. Keep the second batch row in its original claim.
+        ConfigChangeDelivery.update(
+            updated_at=automation.utc_now() - timedelta(minutes=6),
+        ).where(ConfigChangeDelivery.id == delivery.id).execute()
+        newer, = change_sql.claim_due_deliveries(automation.utc_now())
+        assert newer.id == delivery.id
+        assert newer.attempts == 2
+        if not newer_finishes:
+            return 200
+        if old_succeeds:
+            newer.status = 'failed'
+            newer.error = 'new attempt failed'
+            newer.next_attempt_at = automation.utc_now() + timedelta(minutes=2)
+        else:
+            newer.status = 'delivered'
+            newer.delivered_at = automation.utc_now()
+            newer.response_code = 202
+        change_sql.update_deliveries([newer])
+        if not old_succeeds:
+            raise RuntimeError('old attempt failed')
+        return 200
+
+    monkeypatch.setattr(automation, '_send_webhook', send)
+    automation.process_pending_deliveries()
+    first, second = change_sql.list_change_deliveries(change.id)
+    assert first.attempts == 2
+    if not newer_finishes:
+        assert first.status == 'delivering'
+        assert first.delivered_at is None
+        assert first.error is None
+        assert first.response_code is None
+    elif old_succeeds:
+        assert first.status == 'failed'
+        assert first.error == 'new attempt failed'
+        assert first.delivered_at is None
+        assert first.next_attempt_at > automation.utc_now()
+    else:
+        assert first.status == 'delivered'
+        assert first.response_code == 202
+        assert first.error is None
+        assert first.delivered_at is not None
+    assert second.status == 'delivered'
+    assert second.attempts == 1
+    assert second.response_code == 204
+
+
+
+
+def test_claim_identity_is_unique_and_batched_across_reclaimed_rows(managed_server, tmp_path):
+    change = _change(managed_server, tmp_path, status='deployed')
+    change_sql.create_deliveries([{
+        'change': change.id, 'event': None, 'destination_type': 'webhook',
+        'destination_id': destination_id, 'payload': '{}',
+    } for destination_id in range(105)])
+    first = change_sql.claim_due_deliveries(automation.utc_now(), limit=105)
+    assert len(first) == 105
+    assert len({delivery.claim_token for delivery in first}) == 105
+    assert all(delivery.claim_token for delivery in first)
+    reclaimed_ids = {first[i].id for i in (0, 49, 50, 99, 104)}
+    ConfigChangeDelivery.update(updated_at=automation.utc_now() - timedelta(minutes=6)).where(
+        ConfigChangeDelivery.id.in_(reclaimed_ids)
+    ).execute()
+    second = change_sql.claim_due_deliveries(automation.utc_now())
+    assert {delivery.id for delivery in second} == reclaimed_ids
+    assert len({delivery.claim_token for delivery in [*first, *second]}) == 110
+    for delivery in first:
+        delivery.status = 'delivered'
+        delivery.delivered_at = automation.utc_now()
+        delivery.response_code = 202
+    for delivery in second:
+        delivery.status = 'delivered'
+        delivery.delivered_at = automation.utc_now()
+        delivery.response_code = 204
+    # Mix old and current instances for the same row, including a batch boundary.
+    outcomes = [first[0], second[0], *first[1:], *second[1:]]
+    change_sql.update_deliveries(outcomes)
+    stored = change_sql.list_change_deliveries(change.id)
+    assert len(stored) == 105
+    assert all(row.status == 'delivered' for row in stored)
+    assert all(row.response_code == (204 if row.id in reclaimed_ids else 202) for row in stored)
+
+
+def test_single_claim_refreshes_identity_and_unclaimed_outcomes_are_ignored(managed_server, tmp_path):
+    change = _change(managed_server, tmp_path, status='deployed')
+    change_sql.create_deliveries([{
+        'change': change.id, 'event': None, 'destination_type': 'webhook',
+        'destination_id': 101, 'payload': '{}',
+    }])
+    pending, = change_sql.list_change_deliveries(change.id)
+    assert pending.claim_token is None
+    old = change_sql.claim_delivery(pending.id)
+    assert old.claim_token and old.attempts == 1
+    assert change_sql.claim_delivery(pending.id) is None
+    ConfigChangeDelivery.update(updated_at=automation.utc_now() - timedelta(minutes=6)).where(
+        ConfigChangeDelivery.id == old.id
+    ).execute()
+    new = change_sql.claim_delivery(old.id)
+    assert new.claim_token and new.claim_token != old.claim_token and new.attempts == 2
+    pending.status = 'delivered'
+    old.status = 'delivered'
+    change_sql.update_deliveries([pending, old])
+    assert change_sql.get_delivery(old.id).status == 'delivering'
+    new.status = 'delivered'
+    new.response_code = 204
+    change_sql.update_deliveries([new])
+    assert change_sql.get_delivery(old.id).response_code == 204
+
+
+@pytest.mark.parametrize('old_succeeds', [False, True])
+def test_deleted_delivery_claim_cannot_complete_reused_row(
+    managed_server, monkeypatch, old_succeeds,
+):
+    if ConfigChangeDelivery._meta.database.__class__.__name__ != 'SqliteExtDatabase':
+        pytest.skip('SQLite row ID reuse regression')
+    original = automation.create_webhook(
+        ConfigChangeWebhookCreate(name='Original', url='https://hooks.example.test/original'),
+        user_id=1, group_id=GROUP_ID,
+    )
+    replacement = automation.create_webhook(
+        ConfigChangeWebhookCreate(name='Replacement', url='https://hooks.example.test/replacement'),
+        user_id=1, group_id=GROUP_ID,
+    )
+    automation.queue_webhook_test(original.id, GROUP_ID, user_id=1)
+    claimed = []
+
+    def send(delivery, _payload):
+        change_sql.delete_webhook(original.id, GROUP_ID)
+        automation.queue_webhook_test(replacement.id, GROUP_ID, user_id=1)
+        newer, = change_sql.claim_due_deliveries(automation.utc_now())
+        assert newer.id == delivery.id
+        assert newer.attempts == delivery.attempts == 1
+        assert newer.destination_id != delivery.destination_id
+        claimed.append(newer)
+        if not old_succeeds:
+            raise RuntimeError('old delivery failed')
+        return 202
+
+    monkeypatch.setattr(automation, '_send_webhook', send)
+    automation.process_pending_deliveries()
+    newer, = claimed
+    still_claimed = change_sql.get_delivery(newer.id)
+    assert still_claimed.status == 'delivering'
+    assert still_claimed.response_code is None
+    assert still_claimed.error is None
+    assert still_claimed.delivered_at is None
+    newer.status = 'delivered'
+    newer.delivered_at = automation.utc_now()
+    newer.response_code = 204
+    change_sql.update_deliveries([newer])
+    completed = change_sql.get_delivery(newer.id)
+    assert completed.status == 'delivered'
+    assert completed.response_code == 204
+    assert completed.error is None
+
+
 def test_webhook_test_does_not_require_an_existing_change(managed_server):
     webhook = automation.create_webhook(
         ConfigChangeWebhookCreate(
