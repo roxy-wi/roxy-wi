@@ -597,3 +597,53 @@ def test_maintenance_guard_migration_invalid_active_payload_is_safe_and_complete
         assert HaMaintenancePlan.get_by_id(plan.id).payload==payload
     database.close()
 
+
+
+def fencing_properties_fixture(properties):
+    return fencing_fixture().replace('<configuration>', '<configuration><crm_config>'+properties+'</crm_config>')
+
+
+@pytest.mark.parametrize('properties', [
+    '<cluster_property_set id="first" score="1000"><nvpair name="stonith-enabled" value="false"/></cluster_property_set>'
+    '<cluster_property_set id="second" score="0"><nvpair name="stonith-enabled" value="true"/></cluster_property_set>',
+    '<cluster_property_set id="default"><nvpair name="stonith-enabled" value="false"/></cluster_property_set>'
+    '<cluster_property_set id="conditional" score="1000"><rule id="r"><date_expression id="period" operation="in_range" start="2026-01-01" end="2026-12-31"/></rule>'
+    '<nvpair name="stonith-enabled" value="true"/></cluster_property_set>',
+    '<cluster_property_set id-ref="other-properties"/>',
+    '<cluster_property_set id="p"><nvpair id-ref="other-option"/></cluster_property_set>',
+])
+def test_unresolved_cluster_fencing_property_never_claims_configured(properties):
+    result = audit.fencing(fencing_properties_fixture(properties), {'one', 'two'})
+    assert result['state'] == 'warning'
+    assert result['evidence']['enabled'] is None
+    assert result['evidence']['dynamic_or_conditional']
+
+
+@pytest.mark.parametrize('value,expected', [('false', 'fail'), ('no', 'fail'), ('true', 'configured'), ('yes', 'configured')])
+def test_unambiguous_cluster_fencing_property_preserves_result(value, expected):
+    properties = f'<cluster_property_set id="p"><nvpair name="stonith-enabled" value="{value}"/></cluster_property_set>'
+    result = audit.fencing(fencing_properties_fixture(properties), {'one', 'two'})
+    assert result['state'] == expected
+    assert result['evidence']['enabled'] is (expected == 'configured')
+    assert not result['evidence']['dynamic_or_conditional']
+
+
+def test_readiness_report_does_not_claim_conditional_fencing_configured(product_client, readiness_cluster):
+    properties = ('<cluster_property_set id="default"><nvpair name="stonith-enabled" value="false"/></cluster_property_set>'
+                  '<cluster_property_set id="conditional" score="1000"><rule id="r"><date_expression id="period" operation="in_range" start="2026-01-01" end="2026-12-31"/></rule>'
+                  '<nvpair name="stonith-enabled" value="true"/></cluster_property_set>')
+    for observation in readiness_cluster.observations.values():
+        observation['_xml'] = observation['_xml'].replace('<crm_config/>', '<crm_config>'+properties+'</crm_config>')
+    _row, result = run(product_client, readiness_cluster)
+    fencing = next(check for check in result['checks'] if check['key'] == 'fencing')
+    assert fencing['state'] == 'warning'
+    assert fencing['evidence']['enabled'] is None
+
+
+def test_unrelated_cluster_option_rule_does_not_hide_unambiguous_fencing():
+    properties = ('<cluster_property_set id="p"><nvpair name="stonith-enabled" value="true"/></cluster_property_set>'
+                  '<cluster_property_set id="conditional"><rule id="r"><date_expression id="period" operation="in_range" start="2026-01-01" end="2026-12-31"/></rule>'
+                  '<nvpair name="batch-limit" value="10"/></cluster_property_set>')
+    result = audit.fencing(fencing_properties_fixture(properties), {'one', 'two'})
+    assert result['state'] == 'configured'
+    assert result['evidence']['enabled'] is True

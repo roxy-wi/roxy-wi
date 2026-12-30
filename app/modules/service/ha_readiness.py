@@ -239,12 +239,36 @@ def fencing_metadata(config, resource, parents):
     return effective
 
 
+def fencing_enabled(config):
+    """Return only a statically established cluster-wide fencing setting."""
+    values = set()
+    for block in config.findall('./crm_config/cluster_property_set'):
+        if any(node.get('id-ref') for node in block.iter()):
+            return None
+        for pair in block.findall('nvpair'):
+            if pair.get('name') != 'stonith-enabled':
+                continue
+            if block.find('.//rule') is not None:
+                return None
+            value = (pair.get('value') or '').lower()
+            if value in ('true', '1', 'on', 'yes', 'y'):
+                values.add(True)
+            elif value in ('false', '0', 'off', 'no', 'n'):
+                values.add(False)
+            else:
+                return None
+    # Conflicting blocks require Pacemaker's score/order resolution. XML
+    # document order alone does not establish the effective cluster setting.
+    if len(values) > 1:
+        return None
+    return next(iter(values), True)
+
+
 def fencing(xml, names):
     config=configuration(xml)
     # Rule/template/id-ref dependent coverage cannot be established by this read.
-    properties={v.get('name'):v.get('value') for v in config.findall('./crm_config/cluster_property_set/nvpair')}
-    enabled=properties.get('stonith-enabled','true').lower() not in ('false','0','off')
-    result={name:[] for name in names}; uncertain=False
+    enabled=fencing_enabled(config)
+    result={name:[] for name in names}; uncertain=enabled is None
     parents={child:parent for parent in config.iter() for child in parent}
     for resource in config.findall('./resources//primitive'):
         if resource.get('class')!='stonith':
@@ -269,9 +293,11 @@ def fencing(xml, names):
         if not (params.get('pcmk_host_list') or params.get('pcmk_host_map')): uncertain=True
         for name in names:
             if name in hosts: result[name].append(resource.get('id'))
-    return check('fencing','fail' if not enabled else 'warning' if not all(result.values()) or uncertain else 'configured',
-        'Static fencing coverage is configuration evidence only; successful isolation has not been tested by this audit.',
-        dict(enabled=enabled,coverage=result,dynamic_or_conditional=uncertain))
+    message='Static fencing coverage is configuration evidence only; successful isolation has not been tested by this audit.'
+    if enabled is None:
+        message='The effective cluster fencing setting cannot be established from static configuration; inspect cluster options and rules. '+message
+    return check('fencing','fail' if enabled is False else 'warning' if not all(result.values()) or uncertain else 'configured',
+        message,dict(enabled=enabled,coverage=result,dynamic_or_conditional=uncertain))
 
 
 def pacemaker_node(cluster, name, server):
