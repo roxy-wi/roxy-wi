@@ -162,3 +162,14 @@ conflicting edit returns HTTP 409 with `stale_revision`. Checks return
 `check_failed`. HTTPS responses also include the numeric `http_status`.
 Legacy `status`, `error` and `detail` fields remain available. The UI looks up
 the code in the active locale and uses a translated fallback for unknown codes.
+
+## HTTPS consumers
+
+A consumer stores the pair `profile_id` and `revision` and the exact reviewed
+URL. Its own transaction must wrap the consumer save and `profile_https.bind`.
+The worker resolves the pinned revision for the consuming group and enforces
+the destination policy on every address before sending a request. Disabling
+the profile stops future resolutions. The selector requires a deliberate
+choice if its saved revision is no longer offered. Local settings stay available.
+
+See [native integration settings](provider-profiles.md) for provider-specific credentials and revision selection.
