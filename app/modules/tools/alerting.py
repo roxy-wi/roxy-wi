@@ -142,7 +142,7 @@ def send_email(email_to: str, subject: str, message: str, raise_on_error=False) 
 def telegram_send_mess(mess, level, **kwargs):
 	token_bot = ''
 	channel_name = ''
-	proxy = sql.get_setting('proxy')
+	proxy = common.outbound_proxy()
 
 	if kwargs.get('channel_id') == 0:
 		return
@@ -190,7 +190,7 @@ def slack_send_mess(mess, level, **kwargs):
 		if not slacks:
 			return
 
-	proxy = sql.get_setting('proxy')
+	proxy = common.outbound_proxy()
 
 	for slack in slacks:
 		slack_token = slack.token
@@ -231,7 +231,7 @@ def pd_send_mess(mess, level, server_ip=None, service_id=None, alert_type=None, 
 		token = pd.token
 
 	try:
-		proxy = sql.get_setting('proxy')
+		proxy = common.outbound_proxy()
 		session = pagerduty.EventsApiV2Client(token)
 		if server_ip:
 			dedup_key = f'{server_ip} {service_id} {alert_type}'

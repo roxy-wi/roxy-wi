@@ -44,6 +44,8 @@ def post(connection, payload, *, path=None, bearer=False, proxy=None):
     if bearer:
         headers['Authorization'] = 'Bearer ' + connection.credentials['token']
     body = json.dumps(payload).encode('utf-8')
+    from app.modules.integrations.providers.forward_proxy import url as proxy_url
+    proxy = proxy_url(proxy)
     if proxy and proxy != 'None':
         # The configured forward proxy owns DNS in this mode. Keep TLS verification on.
         with requests.post(url, headers=headers, data=body, timeout=connection.settings['timeout'],
