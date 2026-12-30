@@ -310,3 +310,43 @@ def test_change_center_link_resolves_its_exact_version_beyond_recent_history(pro
     assert linked['selected_feed_id']==row['id'] and linked['selected_version_id']==value['id']
     values=product_client.get(API+'/'+str(row['id'])+'/versions?include_version='+str(value['id'])).json['data']
     assert len(values)==51 and values[-1]['id']==value['id']
+
+
+def test_feed_pins_approved_credentials_and_releases_profile(product_client, acl_host, monkeypatch):
+    from app.modules.integrations import connection_profiles
+    client = product_client
+    actor = dict(group_id=1, role=1, actor_id=1)
+    data = dict(name='Feed HTTPS', group_id=0, transport='https', url=body()['settings']['url'],
+                auth='bearer', secrets={'token': 'synthetic-original'})
+    profile = connection_profiles.save(data, **actor)
+    pin = dict(profile_id=profile['id'], revision=1)
+    assert client.get(API).json['profiles'] == [dict(pin, name=data['name'], url=data['url'])]
+    assert client.post(API, json=body(profile=pin, settings=dict(url=data['url'] + '/other'))).status_code == 400
+    assert client.get(API).json['data'] == []
+    result = client.post(API, json=body(profile=pin))
+    assert result.status_code == 201 and 'synthetic-original' not in result.text
+    row = result.json['data']
+    assert row['profile'] == pin
+    assert client.post(f"{API}/{row['id']}/fetch", json={}).status_code == 409
+    row = approve(client, row)
+    connection_profiles.save(dict(data, revision=1, secrets={'token': 'new'}), profile_id=profile['id'], **actor)
+    received = []
+
+    def request(connection, **kwargs):
+        received.append(connection.credentials['token'])
+        assert kwargs['method'] == 'GET'
+        kwargs['check_address']('8.8.8.8')
+        with pytest.raises(ValueError):
+            kwargs['check_address']('10.0.0.1')
+        return 200, b'192.0.2.0/24'
+
+    monkeypatch.setattr(acl.profile_https, 'request', request)
+    assert step(client, row, 'fetch')[0]['entries'] == 1
+    assert received == ['synthetic-original']
+    with pytest.raises(RoxywiConflictError):
+        connection_profiles.delete(profile['id'], revision=2, **actor)
+    connection_profiles.save(dict(data, revision=2, enabled=False), profile_id=profile['id'], **actor)
+    step(client, row, 'fetch', expected='failed')
+    assert received == ['synthetic-original'] and not acl_host.fetched
+    assert client.delete(f"{API}/{row['id']}").status_code == 200
+    connection_profiles.delete(profile['id'], revision=3, **actor)

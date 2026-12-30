@@ -11,6 +11,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const icons = parent => window.FontAwesome?.dom?.i2svg({node: parent});
     const linkedChange = new URLSearchParams(window.location.search).get('change');
     const reportedErrors = new Map();
+    let profiles = [], selectedProfile;
     let providers = [], servers = [], editing = null, targets = [], selected = null, timer;
     let linkedVersion = null, linkOpened = false, choicesReady = false, saving = false;
     let formGeneration = 0, refreshGeneration = 0, versionsGeneration = 0, evidenceGeneration = 0;
@@ -119,6 +120,8 @@ document.addEventListener('DOMContentLoaded', () => {
         el('v4').value = item?.settings.min_ipv4_prefix ?? 8;
         el('v6').value = item?.settings.min_ipv6_prefix ?? 16;
         el('ca').value = item?.settings.ca_pem || '';
+        selectedProfile = window.RoxywiHttpsProfile(el('profile'), el('url'), profiles, item?.profile,
+            active => { el('ca').disabled = active; }, el('dialog'));
         for (const [id, checked] of [['private', item?.settings.allow_private], ['enabled', item?.enabled]]) {
             el(id).checked = Boolean(checked);
             if (jQuery(el(id)).checkboxradio('instance')) jQuery(el(id)).checkboxradio('refresh');
@@ -210,6 +213,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const result = await api(linkedChange ? '?change=' + encodeURIComponent(linkedChange) : '');
             if (generation !== refreshGeneration) return;
+            profiles = result.profiles || [];
             providers = result.providers;
             disabled(el('new'), !providers.length);
             if (!linkOpened && result.selected_feed_id) {
@@ -221,6 +225,7 @@ document.addEventListener('DOMContentLoaded', () => {
             result.data.forEach(feed => {
                 const row = node('tr'), actions = actionCell(), source = node('td'), status = node('td'), deployment = node('td');
                 source.append(node('strong', feed.name), node('p', feed.settings.url));
+                if (feed.profile) source.append(node('p', 'HTTPS #' + feed.profile.profile_id + ' · v' + feed.profile.revision));
                 const approved = feed.approved_revision === feed.revision;
                 status.append(badge(approved ? 'Source revision approved' : 'Source approval required', approved ? 'running' : 'unavailable'),
                     node('p', feed.stale ? 'STALE / not downloaded' : new Date(feed.last_check).toLocaleString()));
@@ -309,7 +314,8 @@ document.addEventListener('DOMContentLoaded', () => {
             try {
                 await api(editing ? '/' + editing.id : '', {
                     name: el('name').value, provider: el('provider').value,
-                    settings: {url: el('url').value, ca_pem: el('ca').value, allow_private: el('private').checked,
+                    profile: selectedProfile(),
+                    settings: {url: el('url').value, ca_pem: el('ca').disabled ? '' : el('ca').value, allow_private: el('private').checked,
                         max_entries: Number(el('max').value), min_ipv4_prefix: Number(el('v4').value), min_ipv6_prefix: Number(el('v6').value)},
                     targets, interval_minutes: Number(el('interval').value), stale_hours: Number(el('stale').value),
                     enabled: el('enabled').checked, ...(editing ? {revision: editing.revision} : {})
