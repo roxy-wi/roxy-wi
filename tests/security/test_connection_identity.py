@@ -49,7 +49,7 @@ def test_expired_connection_budget_closes_before_credentials_can_be_sent(monkeyp
     from app.modules.integrations import connection_transport
     closed, sent = [], []
     stream = SimpleNamespace(close=lambda: closed.append(True), send=lambda value: sent.append(value))
-    monkeypatch.setattr(connection_transport, 'open_socket', lambda *_: stream)
+    monkeypatch.setattr(connection_transport, 'open_socket', lambda *_, **kw: stream)
     with pytest.raises(TimeoutError):
         with connection_transport.bounded_stream({}, {}, monotonic()-1) as connected:
             connected.send('MustNotBeSent')
