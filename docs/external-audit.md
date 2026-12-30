@@ -41,7 +41,10 @@ are never returned to the browser; empty fields preserve saved values and Clear
 removes them. Take the normal protected database/key backup before key rotation.
 No container engine socket or host-wide privileges are needed.
 
-A receiver can select a connection profile visible in the receiver's scope.
+A receiver can select a generic connection profile visible in the receiver's scope.
+Linked delivery resolves the credentials from the approved profile revision, not the
+latest revision. New linked receiver revisions store configured flags instead of
+a second copy of shared credentials.
 The form shows the receiver's pinned revision and leaves it unchanged on ordinary
 edits. To adopt a newer revision, explicitly select it. Clients must send both
 `profile_id` and `profile_revision` for profile-backed saves. A newly selected

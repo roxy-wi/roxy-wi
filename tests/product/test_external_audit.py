@@ -900,3 +900,84 @@ def test_blocked_group_delete_preserves_oidc_mapping_membership_and_settings(pro
     assert not m.OidcGroupMapping.select().where(m.OidcGroupMapping.group_id == group.group_id).exists()
     assert not m.UserGroups.select().where(m.UserGroups.user_group_id == group.group_id).exists()
     assert not m.Setting.select().where(m.Setting.group_id == group.group_id).exists()
+
+
+
+@pytest.mark.parametrize('scope', [0, 1])
+def test_audit_receiver_keeps_its_profile_in_use(product_client, product, scope):
+    from app.modules.db import connection_profiles as profile_store
+
+    profile = receiver_profile(product, scope=scope)
+    result = product_client.post(URL, json=profile_receiver_body(profile, group_id=scope, enabled=False))
+    assert result.status_code == 201, result.text
+    saved = m.AuditDestination.get_by_id(result.json['id'])
+    version = destinations.revision(saved)
+    assert saved.group_id == scope
+    assert (version.profile_id, version.profile_revision) == (profile['id'], profile['revision'])
+    assert profile_store.in_use(profile['id'])
+    uses = m.ConnectionProfileUse.select().where(m.ConnectionProfileUse.profile_id == profile['id'])
+    assert [use.group_id for use in uses] == ([scope] if scope else [])
+
+
+@pytest.mark.parametrize('scope', [0, 1])
+@pytest.mark.parametrize('transport', ['https', 'tcp_tls', 'tcp', 'udp'])
+def test_profile_delivery_no_secret_copy_and_atomic_detach(product_client, product, scope, transport):
+    from app.modules.integrations import connection_profiles as profiles
+    from app.modules.operations.queue import deserialize_operation_payload
+    actor = dict(group_id=1, role=1, actor_id=product.admin.user_id)
+    settings = body()['connection'] if transport == 'https' else dict(transport=transport, host='collector.test')
+    data = dict(name='Receiver', group_id=scope, **settings)
+    key = profiles.save(data, **actor)['id']
+    payload = body(group_id=scope, enabled=False, profile_id=key, profile_revision=1)
+    del payload['connection']
+    assert product_client.post(URL, json=dict(payload, profile_revision=2)).status_code == 409
+    created = product_client.post(URL, json=payload)
+    assert created.status_code == 201, created.text
+    receiver_id = created.json['id']
+    row = destinations.revision(m.AuditDestination.get_by_id(receiver_id))
+    stored = deserialize_operation_payload(row.credentials_encrypted)
+    assert 'SyntheticPrivateToken' not in repr(stored)
+    assert row.profile_id == key
+    assert row.profile_revision == 1
+    uses = m.ConnectionProfileUse.select().where(m.ConnectionProfileUse.profile_id == key)
+    if scope:
+        assert uses.get().group_id == scope
+    else:
+        # Platform receivers retain the profile through their audit revision.
+        assert not uses.exists()
+    updated = dict(data, revision=1, name='Changed')
+    if transport == 'https':
+        updated['secrets'] = dict(token='rotated')
+    else:
+        updated['host'] = 'another.test'
+    profiles.save(updated, profile_id=key, **actor)
+    resolved = destinations.resolve_revision(row)
+    assert resolved.revision == 1
+    if transport == 'https':
+        assert resolved.credentials['token'] == 'SyntheticPrivateToken!'
+    else:
+        assert resolved.settings['host'] == 'collector.test'
+    profiles.save(dict(updated, revision=2, enabled=False), profile_id=key, **actor)
+    with pytest.raises(RoxywiConflictError):
+        destinations.resolve_revision(row)
+    assert product_client.delete(f'{URL}/{receiver_id}', json={'revision': 1}).status_code == 200
+    assert not m.ConnectionProfileUse.select().exists()
+
+
+def test_audit_receiver_choices_exclude_purpose_specific_profiles(product_client, product, monkeypatch):
+    from app.modules.integrations import provider_profiles as native
+    spec = native.Provider('Demo', 'https', 'token', lambda _: {}, url='https://demo.example.test/send')
+    monkeypatch.setitem(native.registry(), 'demo', spec)
+    actor = dict(group_id=1, role=1, actor_id=product.admin.user_id)
+    purpose = profiles.save(dict(name='Purpose only', group_id=1, purpose='demo', transport='https',
+                                 url=spec.url, secrets={'token': 'synthetic-only'}), **actor)
+    generic = receiver_profile(product)
+    result = product_client.get(URL)
+    assert result.status_code == 200
+    choices = {item['id']: item for item in result.json['profiles']}
+    assert purpose['id'] not in choices
+    assert choices[generic['id']]['endpoint']['transport'] == 'https'
+    before = m.AuditDestination.select().count()
+    result = product_client.post(URL, json=profile_receiver_body(purpose))
+    assert result.status_code == 400
+    assert m.AuditDestination.select().count() == before
