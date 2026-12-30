@@ -255,13 +255,19 @@ def config(service, serv, edit, config_file_name, new):
     return render_template('config.html', **kwargs)
 
 
+def _authorized_config_server():
+    # Pydantic validates the address but may normalize its spelling. Use the
+    # original route argument to resolve the authorized managed server.
+    return roxywi_common.require_server_access(request.view_args['server_ip'])
+
+
 @bp.route('/versions/<service>', defaults={'server_ip': None}, methods=['GET'])
 @bp.route('/versions/<service>/<server_ip>', methods=['GET'])
 @check_services
 @get_user_params(disable=1)
 @validate()
 def versions(service, server_ip: Optional[Union[IPvAnyAddress, DomainName]] = None):
-    server_ip = str(server_ip) if server_ip is not None else ''
+    server_ip = _authorized_config_server().ip if server_ip is not None else ''
     roxywi_auth.page_for_admin(level=3)
 
     kwargs = {
@@ -287,7 +293,7 @@ def list_of_version(service):
 @get_user_params(disable=1)
 @validate()
 def show_config_version(service, server_ip: Union[IPvAnyAddress, DomainName], configver):
-    server_ip = str(server_ip)
+    server_ip = _authorized_config_server().ip
     roxywi_auth.page_for_admin(level=3)
 
     kwargs = {
@@ -304,7 +310,7 @@ def show_config_version(service, server_ip: Union[IPvAnyAddress, DomainName], co
 @get_user_params()
 @validate()
 def save_version(service, server_ip: Union[IPvAnyAddress, DomainName], configver):
-    server_ip = str(server_ip)
+    server_ip = _authorized_config_server().ip
     roxywi_auth.page_for_admin(level=3)
     try:
         configver = config_common.resolve_saved_config_path(service, server_ip, configver)
@@ -340,7 +346,8 @@ def save_version(service, server_ip: Union[IPvAnyAddress, DomainName], configver
 @get_user_params()
 @validate()
 def haproxy_section(server_ip: Union[IPvAnyAddress, DomainName]):
-    server_ip = str(server_ip)
+    server = _authorized_config_server()
+    server_ip = server.ip
     file_path = config_common.resolve_viewer_path('haproxy', request.args.get('file_path'))
     cfg = config_common.generate_config_path('haproxy', server_ip)
     try:
@@ -357,7 +364,7 @@ def haproxy_section(server_ip: Union[IPvAnyAddress, DomainName]):
         'is_serv_protected': server_sql.is_serv_protected(server_ip),
         'error': error,
         'direct_deployment_allowed': deployment_policy.direct_deployment_allowed(
-            server_sql.get_server_by_ip(server_ip).group_id, 'haproxy'
+            server.group_id, 'haproxy'
         ),
         'lang': g.user_params['lang']
     }
@@ -369,8 +376,8 @@ def haproxy_section(server_ip: Union[IPvAnyAddress, DomainName]):
 @get_user_params()
 @validate()
 def haproxy_section_show(server_ip: Union[IPvAnyAddress, DomainName], section):
-    server_ip = str(server_ip)
-    server = server_sql.get_server_by_ip(server_ip)
+    server = _authorized_config_server()
+    server_ip = server.ip
     try:
         file_path = config_common.resolve_viewer_path('haproxy', request.args.get('file_path'))
         section_line = request.args.get('section_line')
@@ -387,7 +394,7 @@ def haproxy_section_show(server_ip: Union[IPvAnyAddress, DomainName], section):
         return jsonify({'status': 'failed', 'error': safe_error_message(exc)}), 409
     finally:
         Path(cfg).unlink(missing_ok=True)
-    server_id = server_sql.get_server_by_ip(server_ip).server_id
+    server_id = server.server_id
 
     try:
         roxywi_common.logging(server_ip, f"A section {section} has been opened")
@@ -419,7 +426,7 @@ def haproxy_section_show(server_ip: Union[IPvAnyAddress, DomainName], section):
 @get_user_params()
 @validate()
 def haproxy_section_save(server_ip: Union[IPvAnyAddress, DomainName]):
-    server_ip = str(server_ip)
+    server_ip = _authorized_config_server().ip
     hap_configs_dir = config_common.get_config_dir('haproxy')
     cfg = config_common.generate_config_path('haproxy', server_ip)
     config_file = request.json.get('config')
