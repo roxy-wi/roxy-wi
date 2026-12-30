@@ -133,7 +133,10 @@ def upload_s3(config, server, files):
                     if not _missing(error):
                         raise
                 else:
-                    if remote.get('Metadata', {}).get('sha256') == digest:
+                    # Custom metadata alone is not proof of object contents: a
+                    # replaced object may retain it. Also require the stored size.
+                    if (remote.get('Metadata', {}).get('sha256') == digest
+                            and remote.get('ContentLength') == path.stat().st_size):
                         continue
                 client.upload_file(str(path), config.bucket, key,
                                    ExtraArgs={'Metadata': {'sha256': digest}}, Config=transfer)
