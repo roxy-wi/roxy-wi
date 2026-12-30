@@ -71,7 +71,7 @@
 
     - name: Git add push
       shell: 'cd {{ CONFIG_DIR }} && GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=no -i /home/{{ ansible_user }}/.ssh/git_{{ SERVICE }}_key" git push -u origin {{ BRANCH }}'
-      when: INIT
+      when: INIT and not (PROFILE_GIT | default(false))
       become: no
 
     - name: Creates git job
@@ -79,7 +79,28 @@
         name: "Git backup {{ SERVICE }} configs"
         special_time: "{{ PERIOD }}"
         job: 'cd {{ CONFIG_DIR }} && git add --all . && git commit -m "Roxy-WI backup job at $(date)" && git push --set-upstream origin {{ BRANCH }}'
-      when: not DELJOB
+      when: not DELJOB and not (PROFILE_GIT | default(false))
+      become: no
+
+    - name: Push to the approved Git remote
+      command:
+        argv: [git, push, -u, "{{ REPO }}", "{{ BRANCH }}"]
+        chdir: "{{ CONFIG_DIR }}"
+      environment:
+        GIT_SSH_COMMAND: "ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -p {{ PROFILE_PORT | int }} -o ConnectTimeout={{ PROFILE_TIMEOUT | int }} -i /home/{{ ansible_user }}/.ssh/git_{{ SERVICE }}_key"
+      when: INIT and (PROFILE_GIT | default(false))
+      become: no
+
+    - name: Schedule pushes to the approved Git remote
+      cron:
+        name: "Git backup {{ SERVICE }} configs"
+        special_time: "{{ PERIOD }}"
+        job: >-
+          cd {{ CONFIG_DIR | quote }} && git add --all . && git commit -m "Roxy-WI backup job at $(date)" &&
+          GIT_SSH_COMMAND="ssh -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -p {{ PROFILE_PORT | int }}
+          -o ConnectTimeout={{ PROFILE_TIMEOUT | int }} -i /home/{{ ansible_user }}/.ssh/git_{{ SERVICE }}_key"
+          git push {{ REPO | quote }} {{ BRANCH | quote }}
+      when: not DELJOB and (PROFILE_GIT | default(false))
       become: no
 
     - name: Removes git backup job
