@@ -58,9 +58,9 @@ def _current_run_order(worker, now):
 
 
 def worker_status(worker, now):
-    if worker.status in {'stopped', 'draining'}:
+    if worker.status == 'stopped':
         return worker.status
-    if worker.status in ACTIVE_WORKER_STATUSES and as_naive_utc(worker.expires_at) > now:
+    if worker.status in ACTIVE_WORKER_STATUSES | {'draining'} and as_naive_utc(worker.expires_at) > now:
         return worker.status
     return 'stale'
 
