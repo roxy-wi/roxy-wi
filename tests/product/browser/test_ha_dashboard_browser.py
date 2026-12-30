@@ -286,3 +286,159 @@ def test_unconfigured_cluster_does_not_fall_back_to_all_servers(product_client, 
     assert response.status_code == 200
     assert 'No available servers' in response.text
     assert f'id="div-server-{product.server.server_id}"' not in response.text
+
+
+def test_removed_members_do_not_keep_previous_health(logged_in, product_url, keepalived_maintenance):
+    from app.modules.db.db_model import HaClusterSlave
+
+    page = logged_in
+    page.goto(product_url + '/ha/cluster')
+    card = page.locator('[data-ha-provider="keepalived"]')
+    badge = card.locator('[data-ha-health]')
+    expect(badge).to_have_text('UP')
+    held = []
+    page.route('**/ha/cluster/*/status', lambda route: held.append(route))
+    try:
+        with page.expect_request('**/ha/cluster/*/status'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        HaClusterSlave.delete().where(HaClusterSlave.cluster_id == keepalived_maintenance.cluster.id).execute()
+        with page.expect_response('**/ha/cluster/cards'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        expect(card.locator('.ha-card-member')).to_have_count(0)
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+        held.pop().fulfill(json={'status': 'ok', 'message': 'Old result', 'vips': []})
+        page.wait_for_load_state('networkidle')
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+    finally:
+        for route in held:
+            route.abort()
+        page.unroute('**/ha/cluster/*/status')
+
+
+def test_changed_vip_does_not_inherit_pending_service_status(logged_in, product_url, keepalived_maintenance):
+    from app.modules.db.db_model import HaClusterVip
+
+    cluster = keepalived_maintenance.cluster
+    HaClusterService.create(cluster_id=cluster.id, service_id='1')
+    page = logged_in
+    page.route('**/api/service/haproxy/192.0.2.100/status', lambda route: route.fulfill(json={'status': 'running'}))
+    page.goto(product_url + '/ha/cluster')
+    card = page.locator('[data-ha-provider="keepalived"]')
+    badge = card.locator('[data-ha-service="haproxy"]')
+    expect(badge).to_have_attribute('data-state', 'up')
+    old, new = [], []
+    page.unroute('**/api/service/haproxy/192.0.2.100/status')
+    page.route('**/api/service/haproxy/192.0.2.100/status', lambda route: old.append(route))
+    page.route('**/api/service/haproxy/192.0.2.101/status', lambda route: new.append(route))
+    try:
+        with page.expect_request('**/api/service/haproxy/192.0.2.100/status'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        HaClusterVip.update(vip='192.0.2.101/24').where(HaClusterVip.cluster_id == cluster.id).execute()
+        with page.expect_response('**/ha/cluster/cards'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        expect(card).to_have_attribute('data-ha-vip', '192.0.2.101')
+        expect(badge).to_have_attribute('data-state', 'unknown')
+        assert len(new) == 1
+        new.pop().fulfill(json={'status': 'failed'})
+        expect(badge).to_have_attribute('data-state', 'down')
+        old.pop().fulfill(json={'status': 'running'})
+        page.wait_for_load_state('networkidle')
+        expect(badge).to_have_attribute('data-state', 'down')
+    finally:
+        for route in old + new:
+            route.abort()
+        page.unroute('**/api/service/haproxy/*/status')
+
+
+def test_reused_cluster_id_rejects_previous_registration_health(logged_in, product_url, keepalived_maintenance):
+    cluster = keepalived_maintenance.cluster
+    page = logged_in
+    page.goto(product_url + '/ha/cluster')
+    card = page.locator('[data-ha-provider="keepalived"]')
+    badge = card.locator('[data-ha-health]')
+    expect(badge).to_have_text('UP')
+    held = []
+    page.route('**/ha/cluster/*/status', lambda route: held.append(route))
+    try:
+        with page.expect_request('**/ha/cluster/*/status'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        HaCluster.update(readiness_key='f' * 32).where(HaCluster.id == cluster.id).execute()
+        with page.expect_request('**/ha/cluster/*/status'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+        assert len(held) == 2
+        held.pop().fulfill(json={'status': 'error', 'message': 'New result', 'vips': []})
+        expect(badge).to_have_text('DOWN')
+        held.pop().fulfill(json={'status': 'ok', 'message': 'Old result', 'vips': []})
+        page.wait_for_load_state('networkidle')
+        expect(badge).to_have_text('DOWN')
+    finally:
+        for route in held:
+            route.abort()
+        page.unroute('**/ha/cluster/*/status')
+
+
+@pytest.mark.parametrize('provider,change', [
+    ('pacemaker', 'ip'), ('pacemaker', 'port'),
+    ('keepalived', 'port'), ('keepalived', 'disabled'),
+    ('keepalived', 'secondary-membership'),
+])
+def test_live_target_change_invalidates_held_cluster_health(
+    logged_in, product_url, keepalived_maintenance, provider, change,
+):
+    from app.modules.db.db_model import HaClusterRouter, HaClusterSlave
+
+    cluster = keepalived_maintenance.cluster
+    if change == 'secondary-membership':
+        router = HaClusterRouter.create(cluster_id=cluster.id, default=0)
+        for server_id in (11, 33):
+            HaClusterSlave.create(cluster_id=cluster.id, router_id=router.id, server_id=server_id)
+    page = logged_in
+    page.goto(product_url + '/ha/cluster')
+    card = page.locator(f'[data-ha-provider="{provider}"]')
+    badge = card.locator('[data-ha-health]')
+    expect(badge).to_have_text('UP')
+    revision = card.get_attribute('data-ha-status-revision')
+    pattern = '**/pacemaker/api/*/status' if provider == 'pacemaker' else '**/ha/cluster/*/status'
+    held = []
+
+    def hold(route):
+        held.append(route)
+
+    def wait_for_held(count):
+        # The request event may be delivered before the route callback.
+        for _ in range(150):
+            if len(held) >= count:
+                break
+            page.wait_for_timeout(20)
+        assert len(held) == count
+
+    page.route(pattern, hold)
+    try:
+        with page.expect_request(pattern):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        wait_for_held(1)
+        # Complete the old request server-side before changing its targets.
+        previous = held[0].fetch()
+        assert previous.ok
+        if change == 'secondary-membership':
+            HaClusterSlave.delete().where((HaClusterSlave.router_id == router.id) &
+                                           (HaClusterSlave.server_id == 33)).execute()
+        else:
+            value = {'ip': {'ip': '192.0.2.77'}, 'port': {'port': 2222}, 'disabled': {'enabled': 0}}[change]
+            Server.update(**value).where(Server.server_id == 33).execute()
+        with page.expect_response('**/ha/cluster/cards'):
+            page.evaluate('RoxywiHAClusters.refresh()')
+        expect(card).not_to_have_attribute('data-ha-status-revision', revision, timeout=3000)
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+        wait_for_held(2)
+        held.pop().fulfill(status=503, json={'message': 'New target unavailable'})
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+        held.pop().fulfill(response=previous)
+        page.wait_for_load_state('networkidle')
+        expect(badge).to_have_attribute('data-ha-health', 'unknown')
+        assert not badge.text_content() == 'UP'
+    finally:
+        for route in held:
+            route.abort()
+        page.unroute(pattern)

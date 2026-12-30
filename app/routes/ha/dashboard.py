@@ -1,9 +1,12 @@
 """One inventory for registered Keepalived and Corosync/Pacemaker clusters."""
+import hashlib
+import json
+
 from flask import g, render_template
 
 from app.modules.common import common
 from app.modules.db import ha_cluster as ha_sql, service as service_sql
-from app.modules.db.db_model import HaCluster, HaClusterVirt, PacemakerCluster, Server
+from app.modules.db.db_model import HaCluster, HaClusterSlave, HaClusterVirt, PacemakerCluster, Server
 from app.modules.pacemaker import service
 from app.modules.roxywi import common as roxywi_common
 from app.modules.roxywi.exception import RoxywiInputError, RoxywiResourceNotFound
@@ -13,19 +16,41 @@ from app.routes.ha.readiness import access
 from app.modules.service.ha_access import allowed_providers
 
 
+def _connection_target(server) -> tuple:
+    """Current registration and SSH target, used only inside the opaque revision."""
+    return (server.server_id, server.registration_key, server.hostname, server.ip,
+            server.port, server.cred_id, server.enabled, server.type_ip, server.ssh_host_key)
+
+
+def _status_revision(cluster, card, targets, router_id=None, membership=()) -> str:
+    """Identify the displayed registration and actual observation targets."""
+    identity = (
+        cluster.readiness_key, cluster.name, router_id, sorted(targets), sorted(membership),
+        sorted((member['id'], member['name'], member['ip'], member['master']) for member in card['members']),
+        sorted((vip.id, vip.router_id_id, vip.vip) for vip in card['vips']),
+        sorted(service.slug for service in card['services']), card['status_vip'],
+    )
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
 def cluster_card(cluster: HaCluster | PacemakerCluster, provider: str) -> dict:
     """Read card metadata without contacting cluster members or exposing secrets."""
     card = dict(id=cluster.id, provider=provider, name=cluster.name, description=cluster.description,
                 members=[], vips=[], services=[], virtuals=[], error='', status_vip='')
     if provider == 'pacemaker':
+        targets, membership = [], []
         try:
-            saved = service.serialize(cluster)
-            card['members'] = [dict(id=node['server_id'], name=node['name'], ip=node['address'], master=False)
-                               for node in saved['members']]
+            checked = service.members(cluster)
+            card['members'] = [dict(id=member.server_id, name=member.name, ip=member.address, master=False)
+                               for member, _server in checked]
+            targets = [_connection_target(server) for _member, server in checked]
+            # Connection failover follows the order of the saved member list.
+            membership = [(position, member.server_id) for position, (member, _server) in enumerate(checked)]
         except (RoxywiInputError, RoxywiResourceNotFound) as error:
             card['error'] = error.public_message
         installations = service.installation_history(cluster)
         card['installation'] = installations[0].status if installations else None
+        card['status_revision'] = _status_revision(cluster, card, targets, membership=membership)
         return card
 
     try:
@@ -42,6 +67,14 @@ def cluster_card(cluster: HaCluster | PacemakerCluster, provider: str) -> dict:
     card['virtuals'] = list(Server.select(Server.hostname, Server.ip).join(
         HaClusterVirt, on=(Server.server_id == HaClusterVirt.virt_id)
     ).where((HaClusterVirt.cluster_id == cluster.id) & (Server.group_id == str(cluster.group_id))))
+    # The display lists only the default router, while the actual live check
+    # observes the union of members and the full router-to-member mapping.
+    membership = list(HaClusterSlave.select(HaClusterSlave.router_id, HaClusterSlave.server_id)
+                      .where(HaClusterSlave.cluster_id == cluster.id).tuples())
+    member_ids = {server_id for _router_id, server_id in membership}
+    targets = [_connection_target(server) for server in Server.select().where(
+        (Server.group_id == str(cluster.group_id)) & (Server.server_id.in_(member_ids)))]
+    card['status_revision'] = _status_revision(cluster, card, targets, router_id, membership)
     return card
 
 
