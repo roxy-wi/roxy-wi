@@ -4,6 +4,7 @@ import shlex
 import tempfile
 
 import app.modules.config.config as config_mod
+from app.modules.config.viewer import HAPROXY_SECTIONS
 from app.modules.service import runtime_console
 
 
@@ -70,7 +71,12 @@ def build_dependency_graph(config_text: str) -> dict:
             continue
 
         directive = tokens[0].lower()
-        if directive in {'frontend', 'backend', 'listen'} and len(tokens) > 1:
+        if directive in HAPROXY_SECTIONS:
+            # Other sections can also contain bind/server directives, but are
+            # not part of the application-routing graph.
+            if directive not in {'frontend', 'backend', 'listen'} or len(tokens) < 2:
+                current_type = current_name = current_id = ''
+                continue
             current_type = directive
             current_name = tokens[1]
             current_id = add_node(current_type, current_name)

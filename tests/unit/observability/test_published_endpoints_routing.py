@@ -180,3 +180,59 @@ def test_nginx_implicit_ipv4_listener_does_not_authorize_ipv6(address):
 def test_apache_virtual_host_wildcard_keeps_its_service_specific_scope():
     result=published_endpoints.parse('apache','<VirtualHost *:443>\nServerName example.test\n</VirtualHost>')
     assert result['frontends'][0]['listeners'][0]['host']=='*'
+
+
+def test_log_forward_listener_is_not_a_frontend_listener():
+    text = """frontend public
+ bind 192.0.2.10:443 ssl crt /example/site.pem
+ default_backend application
+log-forward logs
+ bind 192.0.2.20:514
+ log 192.0.2.30:514 local0
+backend application
+ server app 192.0.2.40:8080
+"""
+    graph = haproxy.build_dependency_graph(text)
+    public = next(node for node in graph['nodes'] if node['id'] == 'frontend:public')
+    assert public['addresses'] == ['192.0.2.10:443']
+    result = front(published_endpoints.parse('haproxy', text), 'frontend:public')
+    assert [(item['host'], item['port']) for item in result['listeners']] == [('192.0.2.10', 443)]
+    assert [(item['host'], item['port']) for item in result['tls_listeners']] == [('192.0.2.10', 443)]
+
+
+def test_peer_and_ring_servers_are_not_application_backends():
+    text = """frontend public
+ bind :80
+ default_backend application
+backend application
+ server app 192.0.2.40:8080
+peers replication
+ bind 192.0.2.50:10000
+ server local
+ server replica 192.0.2.51:10000
+ring logging
+ server loghost 192.0.2.60:514
+backend second
+ server another 192.0.2.70:8080
+frontend other
+ bind :81
+ default_backend second
+"""
+    graph = haproxy.build_dependency_graph(text)
+    assert graph['counts']['server'] == 2
+    result = published_endpoints.parse('haproxy', text)
+    assert [item['host'] for item in front(result, 'frontend:public')['backends']] == ['192.0.2.40']
+    assert [item['host'] for item in front(result, 'frontend:other')['backends']] == ['192.0.2.70']
+
+
+def test_log_forward_tls_does_not_make_previous_plain_frontend_tls():
+    text = """frontend public
+ bind :80
+log-forward logs
+ bind :6514 ssl crt /example/logs.pem
+ log 192.0.2.30:514 local0
+"""
+    result = front(published_endpoints.parse('haproxy', text), 'frontend:public')
+    assert result['tls'] is False
+    assert result['tls_listeners'] == []
+    assert [item['port'] for item in result['listeners']] == [80]
