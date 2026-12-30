@@ -19,14 +19,10 @@ class Elements(HTMLParser):
     def __init__(self, source):
         super().__init__()
         self.elements = []
-        self.text = []
         self.feed(source)
 
     def handle_starttag(self, tag, attrs):
         self.elements.append((tag, dict(attrs)))
-
-    def handle_data(self, data):
-        self.text.append(data)
 
     def value(self, element_id):
         return next(attrs['value'] for tag, attrs in self.elements if attrs.get('id') == element_id)
@@ -71,11 +67,15 @@ def test_ha_hostnames_remain_text_in_both_lists(app):
     slave[31:33] = [False, 'eth0']
     free = SimpleNamespace(server_id=8, hostname=LABEL, desc=LABEL, ip='192.0.2.8')
     with app.test_request_context('/'):
-        parsed = Elements(render_template('ajax/ha/slave_servers.html', lang='en',
-                                          slaves=[slave], free_servers=[free]))
-    assert parsed.text.count(DISPLAY_LABEL) == 2
-    assert [attrs['data-name'] for tag, attrs in parsed.elements if 'data-name' in attrs] == [LABEL, LABEL]
-    parsed.assert_no_payload_elements()
+        rendered = render_template('ajax/ha/slave_servers.html', lang='en',
+                                   slaves=[slave], free_servers=[free])
+    page = BeautifulSoup(rendered, 'html.parser')
+    for selector in ('#all-checks #add_check-8', '#enabled-check #remove_check-7'):
+        member = page.select_one(selector)
+        assert member is not None, selector
+        assert member.select_one('.check-name').get_text(strip=True) == LABEL
+        assert member['data-name'] == LABEL
+    Elements(rendered).assert_no_payload_elements()
 
 
 def test_channel_form_resave_preserves_existing_storage(app):
