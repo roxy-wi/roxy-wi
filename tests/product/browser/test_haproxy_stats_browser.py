@@ -377,10 +377,17 @@ def test_row_state_action_confirms_and_refreshes(logged_in, product_url, runtime
 
 def test_weight_validation_cancel_and_zero(logged_in, product_url, runtime_host):
     page = logged_in
+    # Deliberately unavailable persistence; still require an explicit temporary apply.
+    page.route('**/stats/servers/haproxy/*?*', lambda route: route.fulfill(status=409,
+        json={'status': 'error', 'code': 'server_weight_state_file'}))
     open_stats(page, product_url)
     open_server_action(page, 'weight')
     dialog = page.get_by_role('dialog')
     expect(dialog.get_by_role('spinbutton')).to_have_value('100')
+    expect(dialog.get_by_role('checkbox', name='Save to configuration')).to_be_disabled()
+    expect(dialog.get_by_role('checkbox', name='Save to configuration')).not_to_be_checked()
+    expect(dialog).to_contain_text('State-file loading can override')
+    expect(dialog).to_contain_text('may be reset by a reload')
     dialog.get_by_role('spinbutton').fill('257')
     dialog.get_by_role('button', name='Apply', exact=True).click()
     expect(dialog).to_be_visible()

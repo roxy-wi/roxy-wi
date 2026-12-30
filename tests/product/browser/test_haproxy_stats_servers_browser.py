@@ -126,3 +126,74 @@ def test_server_dialog_translations_and_mobile_layout(logged_in, product_url, se
             expect(field).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
     dialog.get_by_role('button', name=labels['cancel'], exact=True).click()
     assert not server_host.saves
+
+
+
+def test_persistent_weight_confirmation_and_section_editor(logged_in, product_url, server_host):
+    page = logged_in
+    page.goto(product_url + '/stats/haproxy/192.0.2.11')
+    dialog = open_action(page, 'one', 'weight')
+    expect(dialog).to_contain_text('Runtime weight: 100')
+    expect(dialog.get_by_role('checkbox', name='Save to configuration')).to_be_checked()
+    expect(dialog).to_contain_text('Configuration weight: Inherited/default')
+    expect(dialog).to_contain_text('192.0.2.33')
+    expect(dialog).to_contain_text('without a reload')
+    dialog.locator('[name=weight]').fill('42')
+    dialog.get_by_role('button', name='Save and apply').click()
+    expect(page.locator('#hs-action-result')).to_contain_text('Server changes applied')
+    expect(page.locator('#hs-refresh')).to_be_enabled()
+    assert len(server_host.saves) == 2
+    page.goto(product_url + '/config/haproxy/192.0.2.11/show')
+    section = page.locator('.cv-section').filter(has=page.locator('.cv-title', has_text='backend web'))
+    if not section.evaluate('node => node.open'):
+        section.locator('summary').click()
+    section.locator('.cv-edit-section').click()
+    expect(page.locator('#edit-section')).to_be_visible()
+    payload = page.evaluate("getFormData($('#edit-backend'), 'edit-backend')")
+    assert payload['backend_servers'][0]['weight'] == 42
+
+
+def test_weight_toggle_changes_target_list_and_uses_temporary_api(logged_in, product_url, server_host):
+    page = logged_in
+    page.goto(product_url + '/stats/haproxy/192.0.2.11')
+    dialog = open_action(page, 'one', 'weight')
+    check = dialog.get_by_role('checkbox', name='Save to configuration')
+    expect(check).to_be_checked()
+    expect(dialog.locator('.hs-action-targets li')).to_have_count(2)
+    expect(dialog.get_by_role('button', name='Save and apply')).to_be_visible()
+    check.uncheck()
+    expect(dialog.locator('.hs-action-targets li')).to_have_count(1)
+    expect(dialog).to_contain_text('may be reset by a reload')
+    expect(dialog.get_by_role('button', name='Apply', exact=True)).to_be_visible()
+    check.check()
+    expect(dialog.locator('.hs-action-targets li')).to_have_count(2)
+    check.uncheck()
+    # Temporary API is unchanged; assert exactly the selected node is sent.
+    seen = []
+    def on_request(route):
+        seen.append(route.request.post_data_json)
+        route.fulfill(json={'status': 'ok'})
+    page.route('**/stats/server/haproxy/192.0.2.11', on_request)
+    dialog.locator('[name=weight]').fill('42')
+    dialog.get_by_role('button', name='Apply', exact=True).click()
+    expect(page.locator('#hs-action-result')).to_contain_text('Change applied')
+    assert len(seen) == 1 and seen[0]['action'] == 'weight' and seen[0]['value'] == 42
+    assert 'targets' not in seen[0]
+    assert not server_host.saves
+
+
+def test_weight_failed_persistent_save_never_falls_back(logged_in, product_url, server_host):
+    page = logged_in
+    page.goto(product_url + '/stats/haproxy/192.0.2.11')
+    dialog = open_action(page, 'one', 'weight')
+    expect(dialog.get_by_role('checkbox', name='Save to configuration')).to_be_checked()
+    temporary = []
+    page.route('**/stats/server/haproxy/192.0.2.11', lambda route:
+        (temporary.append(route.request.post_data_json), route.fulfill(json={'status': 'ok'})))
+    server_host.fail_runtime = server_host.linked.ip
+    dialog.locator('[name=weight]').fill('42')
+    dialog.get_by_role('button', name='Save and apply').click()
+    expect(page.locator('#hs-action-result')).to_have_attribute('data-error', 'true')
+    expect(page.locator('#hs-refresh')).to_be_enabled()
+    assert not temporary
+    assert len(server_host.saves) == 1

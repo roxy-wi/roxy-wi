@@ -197,25 +197,86 @@ def set_section_maxconn(config_path: str, section_type: str, section_name: str, 
 	_write_config_lines(config_path, lines)
 
 
+def server_numeric_options(line: re.Match, option: str, maximum: int) -> tuple[str, str, int | None]:
+    """Edit only an unambiguous literal server directive, preserving all other text."""
+    options, separator, comment = line[5].partition('#')
+    if any(char in options for char in ('\\', '"', "'", '$')):
+        raise RuntimeError('Ambiguous server options')
+    positions = list(re.finditer(r'(?<!\S)' + re.escape(option) + r'(?=\s|$)', options))
+    if len(positions) > 1:
+        raise RuntimeError('Ambiguous server option')
+    value = None
+    if positions:
+        match = re.match(r'\s+(\d+)(?=\s|$)', options[positions[0].end():])
+        if not match or not 0 <= int(match[1]) <= maximum:
+            raise RuntimeError('Invalid server option')
+        value = int(match[1])
+    return options, separator + comment, value
+
+
+def server_weight_options(line: re.Match):
+    return server_numeric_options(line, 'weight', 256)
+
+
+def set_server_numeric_option(config_path, backend, server, option, value, maximum):
+    lines = read_config_lines(config_path)
+    index, line = server_line(lines, find_section(lines, ('backend', 'listen'), backend), server)
+    options, comment, current = server_numeric_options(line, option, maximum)
+    if current is None:
+        trailing = options[len(options.rstrip()):]
+        options = options.rstrip() + f' {option} {value}' + trailing
+    else:
+        expression = r'(?<!\S)(' + re.escape(option) + r'\s+)\d+(?=\s|$)'
+        options = re.sub(expression, lambda m: m[1] + str(value), options, count=1)
+    lines[index] = ''.join([line[1], line[2], line[3], line[4], options, comment, line[6] or ''])
+    _write_config_lines(config_path, lines)
+
+
 def set_server_maxconn(config_path: str, backend: str, server: str, maxconn: int) -> None:
-	lines = read_config_lines(config_path)
-	start, end = find_section(lines, ('backend', 'listen'), backend)
-	server_pattern = re.compile(rf'^(\s*server\s+{re.escape(server)}\s+\S+)(.*)$')
-	for index in range(start + 1, end):
-		line = lines[index].rstrip('\r\n')
-		match = server_pattern.match(line)
-		if not match:
-			continue
-		options, separator, comment = match.group(2).partition(' #')
-		if re.search(r'\bmaxconn\s+\d+', options):
-			options = re.sub(r'\bmaxconn\s+\d+', f'maxconn {maxconn}', options, count=1)
-		else:
-			options = f'{options.rstrip()} maxconn {maxconn}'
-		newline = '\n' if lines[index].endswith('\n') else ''
-		lines[index] = f'{match.group(1)}{options}{separator}{comment}{newline}'
-		_write_config_lines(config_path, lines)
-		return
-	raise RuntimeError(f'Cannot find server {backend}/{server} in configuration')
+    set_server_numeric_option(config_path, backend, server, 'maxconn', maxconn, 2147483647)
+
+
+def set_server_weight(config_path: str, backend: str, server: str, weight: int) -> None:
+    set_server_numeric_option(config_path, backend, server, 'weight', weight, 256)
+
+
+def server_state_loading(sources, backend: str) -> str:
+    """Resolve the selected section's effective state-file setting in startup order."""
+    named, current = {}, 'none'
+    if any(haproxy_line_tokens(line)[:1] in (['.if'], ['.elif'], ['.else'], ['.endif'])
+           for lines in sources for line in lines):
+        raise RuntimeError('Conditional configuration requires runtime evaluation')
+    for lines in sources:
+        for section in haproxy_sections(''.join(lines)):
+            kind = section['kind']
+            if kind not in ('defaults', 'backend', 'listen'):
+                continue
+            header = haproxy_line_tokens(lines[section['header']])
+            # Explicitly named defaults use 'from <name>'. Unknown relationships fail closed.
+            if 'from' in header:
+                if header.count('from') != 1 or header.index('from') + 1 != len(header) - 1:
+                    raise RuntimeError('Ambiguous defaults reference')
+                parent = header[-1]
+                if parent not in named:
+                    raise RuntimeError('Unknown defaults reference')
+                effective = named[parent]
+            else:
+                effective = 'none' if kind == 'defaults' else current
+            for line in lines[section['header'] + 1:section['end']]:
+                tokens = haproxy_line_tokens(line)
+                if tokens[:1] == ['load-server-state-from-file']:
+                    if len(tokens) != 2 or tokens[1] not in ('none', 'local', 'global'):
+                        raise RuntimeError('Unknown state-file setting')
+                    effective = tokens[1]
+            if kind == 'defaults':
+                current = effective
+                if len(header) >= 2 and header[1] != 'from':
+                    if header[1] in named:
+                        raise RuntimeError('Ambiguous named defaults')
+                    named[header[1]] = effective
+            elif section['name'] == backend:
+                return effective
+    raise RuntimeError('Missing selected backend')
 
 
 def escape_runtime_argument(value: str) -> str:

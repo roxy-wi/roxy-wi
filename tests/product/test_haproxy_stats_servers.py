@@ -85,10 +85,10 @@ def test_partial_results_and_preflight_failures_are_explicit(product_client, pro
     body = prepare(product_client, product)
     if failure == 'database':
         update = add_sql.update_haproxy_server_settings
-        def fail(record, updated):
+        def fail(record, updated, **kwargs):
             if record.id == server_host.records[1].id:
                 raise RuntimeError('private-database-detail')
-            return update(record, updated)
+            return update(record, updated, **kwargs)
         monkeypatch.setattr(add_sql, 'update_haproxy_server_settings', fail)
     elif failure == 'concurrent_config':
         server_host.validation_hook = lambda ip: server_host.configs.__setitem__(ip, server_host.configs[ip] + '# concurrent\n')
@@ -304,3 +304,176 @@ def test_add_uses_each_nodes_defaults_and_same_health_ssl_options_as_config(prod
         assert (ip, f'add server web/new 192.0.2.50:80 weight 23 {options}') in server_host.writes
         assert [cmd for node, cmd in server_host.writes if node == ip][-2:] == [
             'enable health web/new', 'set server web/new state ready']
+
+
+@pytest.mark.parametrize('weight', [0, 42, 256])
+def test_persistent_weight_requires_preview_and_saves_without_reload(product_client, product, server_host, weight):
+    body = prepare(product_client, product, 'weight', weight)
+    assert not server_host.writes and not server_host.saves
+    response = post(product_client, product, body)
+    assert response.status_code == 200, response.text
+    assert all(n['config'] == n['settings'] == 'saved' and n['runtime'] == 'applied' for n in response.json['nodes'])
+    assert len(server_host.writes) == len(server_host.saves) == 2
+    for ip in server_host.configs:
+        assert server_host.weights[ip]['one'] == (weight, 1)
+        assert f'check maxconn 100 weight {weight} # maxconn 99 comment' in server_host.configs[ip]
+        assert 'Pid: 100' in server_host.info[ip]
+    for record in server_host.records:
+        assert HaproxySection.get_by_id(record.id).config['backend_servers'][0]['weight'] == weight
+    assert all(save[2]['action'] == 'save' for save in server_host.saves)
+
+
+@pytest.mark.parametrize('drift', ['registration', 'weight', 'address', 'validation-config', 'config', 'process', 'credential'])
+def test_persistent_weight_rejects_stale_preview(product_client, product, server_host, drift):
+    body = prepare(product_client, product, 'weight', 42)
+    ip = server_host.linked.ip
+    if drift == 'registration':
+        server_host.linked.registration_key = 'f' * 32
+        server_host.linked.save()
+    elif drift == 'credential':
+        server_host.linked.port = 2222
+        server_host.linked.save()
+    elif drift == 'weight':
+        server_host.weights[ip]['one'] = (16, 1)
+    elif drift == 'address':
+        server_host.rows[ip][1]['addr'] = '192.0.2.77:8080'
+    elif drift == 'validation-config':
+        server_host.validation_hook = lambda addr: server_host.configs.__setitem__(addr, server_host.configs[addr] + '# external\n')
+    elif drift == 'config':
+        server_host.configs[ip] += '# external\n'
+    else:
+        server_host.info[ip] = server_host.info[ip].replace('Pid: 100', 'Pid: 101')
+    assert post(product_client, product, body).status_code == 409
+    assert not server_host.writes and not server_host.saves
+
+
+@pytest.mark.parametrize('reason', ['state-file', 'old-version', 'missing-address', 'ambiguous-options'])
+def test_persistent_weight_unsupported_observations_do_not_write(product_client, product, server_host, reason):
+    ip = server_host.linked.ip
+    if reason == 'state-file':
+        server_host.configs[ip] = server_host.configs[ip].replace('    mode http', '    mode http\n    load-server-state-from-file global')
+    elif reason == 'old-version':
+        server_host.info[ip] = server_host.info[ip].replace('Version: 3.0.8', 'Version: 2.6.1')
+    elif reason == 'missing-address':
+        server_host.rows[ip][1]['addr'] = None
+    else:
+        server_host.configs[ip] = server_host.configs[ip].replace('check maxconn 100', 'check cookie "weight 100" maxconn 100')
+    response = product_client.get(f'/stats/servers/haproxy/{product.server.ip}', query_string=request_body('weight'))
+    assert response.status_code == 409, response.text
+    assert not server_host.writes and not server_host.saves
+
+
+@pytest.mark.parametrize('value', [True, -1, 257, '12', {'weight': 12}])
+def test_invalid_persistent_weight_rejected(product_client, product, server_host, value):
+    body = prepare(product_client, product, 'weight', 42)
+    assert post(product_client, product, {**body, 'value': value}).status_code == 400
+    assert not server_host.writes
+
+
+def test_persistent_weight_uncertain_reply_stops_before_save(product_client, product, server_host):
+    body = prepare(product_client, product, 'weight', 42)
+    server_host.fail_runtime = server_host.linked.ip
+    response = post(product_client, product, body)
+    assert response.status_code == 502
+    assert response.json['nodes'][0]['config'] == 'saved'
+    assert response.json['nodes'][1]['runtime'] == 'unknown'
+    assert response.json['nodes'][1]['config'] == 'pending'
+    assert len(server_host.writes) == 2 and len(server_host.saves) == 1
+    assert 'private-' not in response.text
+
+
+
+def test_persistent_weight_can_be_reversed_before_reload_with_fresh_preview(product_client, product, server_host):
+    first = prepare(product_client, product, 'weight', 42)
+    assert post(product_client, product, first).status_code == 200
+    assert post(product_client, product, first).status_code == 409
+    reversal = prepare(product_client, product, 'weight', 100)
+    assert post(product_client, product, reversal).status_code == 200
+    for ip in server_host.configs:
+        assert server_host.weights[ip]['one'] == (100, 1)
+        assert 'weight 100 # maxconn 99 comment' in server_host.configs[ip]
+        assert 'weight 42' not in server_host.configs[ip]
+
+
+def test_external_replica_edit_after_first_save_is_not_overwritten(product_client, product, server_host, monkeypatch):
+    body = prepare(product_client, product, 'weight', 42)
+    save = stats_config.config.upload_and_restart
+
+    def concurrent(ip, *args, **kwargs):
+        result = save(ip, *args, **kwargs)
+        if ip == product.server.ip:
+            server_host.configs[server_host.linked.ip] += '# external operator edit\n'
+        return result
+
+    monkeypatch.setattr(stats_config.config, 'upload_and_restart', concurrent)
+    response = post(product_client, product, body)
+    assert response.status_code == 502
+    assert len(server_host.writes) == len(server_host.saves) == 1
+    assert response.json['nodes'][0]['config'] == 'saved'
+    assert response.json['nodes'][1]['config'] == 'pending'
+    assert '# external operator edit' in server_host.configs[server_host.linked.ip]
+
+
+def test_persistent_weight_requires_write_role_on_every_registered_node(product_client, product, server_host):
+    body = prepare(product_client, product, 'weight', 42)
+    UserGroups.update(user_role_id=4).where(UserGroups.user_id == product.admin.user_id).execute()
+    assert post(product_client, product, body).status_code == 403
+    assert not server_host.writes and not server_host.saves
+
+
+@pytest.mark.parametrize('uptime,status', [(2, 409), (3601, 200)])
+def test_weight_replica_preview_process_uptime(product_client, product, server_host, uptime, status):
+    payload = prepare(product_client, product, 'weight', 42)
+    ip = server_host.linked.ip
+    server_host.info[ip] = server_host.info[ip].replace('Uptime_sec: 3600', f'Uptime_sec: {uptime}')
+    response = post(product_client, product, payload)
+    assert response.status_code == status, response.text
+    assert len(server_host.writes) == (2 if status == 200 else 0)
+
+
+def test_weight_confirmation_cannot_replay_after_reversal(product_client, product, server_host):
+    assert post(product_client, product, prepare(product_client, product, 'weight', 42)).status_code == 200
+    old = prepare(product_client, product, 'weight', 90)
+    assert post(product_client, product, old).status_code == 200
+    assert post(product_client, product, prepare(product_client, product, 'weight', 42)).status_code == 200
+    assert post(product_client, product, old).status_code == 409
+    assert len(server_host.writes) == len(server_host.saves) == 6
+
+
+@pytest.mark.parametrize('config,status', [
+    ('backend unrelated\n    load-server-state-from-file local\n', 200),
+    ('defaults\n    load-server-state-from-file local\n', 409),
+    ('defaults\n    load-server-state-from-file global\n# OVERRIDE\n', 200),
+])
+def test_effective_weight_state_file(product_client, product, server_host, config, status):
+    ip = server_host.linked.ip
+    if config.startswith('backend'):
+        server_host.configs[ip] += config
+    else:
+        server_host.configs[ip] = server_host.configs[ip].replace('defaults\n', config)
+        if '# OVERRIDE' in config:
+            server_host.configs[ip] = server_host.configs[ip].replace('backend web\n', 'backend web\n    load-server-state-from-file none\n')
+    response = product_client.get(f'/stats/servers/haproxy/{product.server.ip}', query_string=request_body('weight'))
+    assert response.status_code == status, response.text
+    assert not server_host.writes and not server_host.saves
+
+
+@pytest.mark.parametrize('parent,override,status', [('safe', '', 200), ('unsafe', '', 409), ('unsafe', 'none', 200)])
+def test_weight_uses_explicit_named_defaults(product_client, product, server_host, parent, override, status):
+    ip = server_host.linked.ip
+    server_host.configs[ip] = server_host.configs[ip].replace('defaults\n',
+        'defaults safe\n    load-server-state-from-file none\ndefaults unsafe\n    load-server-state-from-file local\n')
+    server_host.configs[ip] = server_host.configs[ip].replace('backend web\n',
+        f'backend web from {parent}\n' + (f'    load-server-state-from-file {override}\n' if override else ''))
+    response = product_client.get(f'/stats/servers/haproxy/{product.server.ip}', query_string=request_body('weight'))
+    assert response.status_code == status, response.text
+    assert not server_host.writes and not server_host.saves
+
+
+def test_weight_refuses_conditionally_loaded_state_file(product_client, product, server_host):
+    ip = server_host.linked.ip
+    server_host.configs[ip] = server_host.configs[ip].replace('backend web\n',
+        'backend web\n    load-server-state-from-file global\n.if 0\n    load-server-state-from-file none\n.endif\n')
+    response = product_client.get(f'/stats/servers/haproxy/{product.server.ip}', query_string=request_body('weight'))
+    assert response.status_code == 409, response.text
+    assert not server_host.writes and not server_host.saves

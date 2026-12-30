@@ -166,3 +166,10 @@ def test_stats_server_identity_ipv6_and_health_check_survive_section_generation(
     assert ('no-check' in line) is (check_enabled is False)
     assert ('check inter 3000 rise 3 fall 4' in line) is (section_checks and check_enabled is not False)
     assert ('check' in line.split()) is (check_enabled is not False and (section_checks or check_enabled is True))
+
+
+@pytest.mark.parametrize('weight', [0, 42, 256])
+def test_persistent_weight_survives_section_regeneration(render_section, weight):
+    config = section_config('backend', backend_servers=[{'server': '192.0.2.12', 'port': 8080,
+                            'port_check': 8080, 'weight': weight}])
+    assert f'weight {weight}' in render_section(config)
