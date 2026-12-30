@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta
 from time import sleep
 from threading import RLock
+from uuid import uuid4
 
-from peewee import JOIN, OperationalError
+from peewee import Case, JOIN, OperationalError, Tuple
 
 from app.modules.common.time import utc_now as _utc_now
 from app.modules.db.common import out_error
@@ -566,14 +567,17 @@ def claim_due_deliveries(now: datetime, limit: int = 50) -> list[ConfigChangeDel
                     return []
                 delivery_ids = [delivery.id for delivery in deliveries]
                 claimed_at = _utc_now()
+                tokens = {delivery.id: uuid4().hex for delivery in deliveries}
                 ConfigChangeDelivery.update(
                     status='delivering',
                     attempts=ConfigChangeDelivery.attempts + 1,
+                    claim_token=Case(ConfigChangeDelivery.id, list(tokens.items())),
                     updated_at=claimed_at,
                 ).where(ConfigChangeDelivery.id.in_(delivery_ids)).execute()
                 for delivery in deliveries:
                     delivery.status = 'delivering'
                     delivery.attempts = int(delivery.attempts or 0) + 1
+                    delivery.claim_token = tokens[delivery.id]
                     delivery.updated_at = claimed_at
                 return deliveries
 
@@ -594,28 +598,36 @@ def get_delivery(delivery_id: int) -> ConfigChangeDelivery:
 def claim_delivery(delivery_id: int) -> ConfigChangeDelivery | None:
     now = _utc_now()
     stale = now - timedelta(minutes=5)
+    token = uuid4().hex
+    database = ConfigChangeDelivery._meta.database
     try:
-        updated = _execute_write(
-            lambda: ConfigChangeDelivery.update(
-                status='delivering',
-                attempts=ConfigChangeDelivery.attempts + 1,
-                updated_at=now,
-            ).where(
-                (ConfigChangeDelivery.id == delivery_id) &
-                (
-                    ConfigChangeDelivery.status.in_(('pending', 'failed')) |
+        def claim_one():
+            with database.atomic():
+                updated = ConfigChangeDelivery.update(
+                    status='delivering',
+                    attempts=ConfigChangeDelivery.attempts + 1,
+                    claim_token=token,
+                    updated_at=now,
+                ).where(
+                    (ConfigChangeDelivery.id == delivery_id) &
                     (
-                        (ConfigChangeDelivery.status == 'delivering') &
-                        (ConfigChangeDelivery.updated_at <= stale)
+                        ConfigChangeDelivery.status.in_(('pending', 'failed')) |
+                        (
+                            (ConfigChangeDelivery.status == 'delivering') &
+                            (ConfigChangeDelivery.updated_at <= stale)
+                        )
                     )
-                )
-            ).execute()
-        )
+                ).execute()
+                return ConfigChangeDelivery.get_or_none(
+                    (ConfigChangeDelivery.id == delivery_id) &
+                    (ConfigChangeDelivery.claim_token == token)
+                ) if updated == 1 else None
+
+        return _execute_write(claim_one)
     except RoxywiConflictError:
         raise
     except Exception as exc:
         return out_error(exc)
-    return get_delivery(delivery_id) if updated == 1 else None
 
 
 def update_delivery(delivery_id: int, **values) -> ConfigChangeDelivery:
@@ -638,6 +650,8 @@ def update_delivery(delivery_id: int, **values) -> ConfigChangeDelivery:
 
 def update_deliveries(deliveries: list[ConfigChangeDelivery]) -> None:
     """Persist delivery outcomes in one short transaction."""
+    # Old or unclaimed rows cannot safely complete an acquisition.
+    deliveries = [delivery for delivery in deliveries if delivery.claim_token]
     if not deliveries:
         return
     updated_at = _utc_now()
@@ -655,11 +669,26 @@ def update_deliveries(deliveries: list[ConfigChangeDelivery]) -> None:
     try:
         def update_batch():
             with database.atomic():
-                ConfigChangeDelivery.bulk_update(
-                    deliveries,
-                    fields=fields,
-                    batch_size=50,
-                )
+                for offset in range(0, len(deliveries), 50):
+                    batch = deliveries[offset:offset + 50]
+                    # A slow delivery can finish after its five-minute lease
+                    # was reclaimed or its row was deleted and reused. The
+                    # token identifies the acquisition, even if ROWID and
+                    # attempt numbers match. Keep one statement per batch.
+                    updates = {
+                        field: Case(ConfigChangeDelivery.claim_token, [
+                            (delivery.claim_token, field.to_value(getattr(delivery, field.name)))
+                            for delivery in batch
+                        ])
+                        for field in fields
+                    }
+                    ConfigChangeDelivery.update(updates).where(
+                        (ConfigChangeDelivery.status == 'delivering') &
+                        Tuple(ConfigChangeDelivery.id, ConfigChangeDelivery.attempts,
+                              ConfigChangeDelivery.claim_token).in_(
+                            [(delivery.id, delivery.attempts, delivery.claim_token) for delivery in batch]
+                        )
+                    ).execute()
 
         _execute_write(update_batch)
     except RoxywiConflictError:

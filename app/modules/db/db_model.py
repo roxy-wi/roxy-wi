@@ -946,6 +946,7 @@ class ConfigChangeDelivery(BaseModel):
     payload = TextField()
     status = CharField(default='pending', index=True)
     attempts = IntegerField(default=0, constraints=[SQL('DEFAULT 0')])
+    claim_token = CharField(max_length=32, null=True)
     next_attempt_at = DateTimeField(default=datetime.now, index=True)
     response_code = IntegerField(null=True)
     error = TextField(null=True)
