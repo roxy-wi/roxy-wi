@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pika
 
@@ -16,7 +16,8 @@ class RabbitPublisherSettings:
     port: int
     vhost: str
     username: str
-    password: str
+    password: str = field(repr=False)
+    tls: object | None = field(default=None, repr=False, kw_only=True)
     exchange: str = 'roxy.commands'
     queue: str = 'roxy-checker.commands'
     metrics_queue: str = 'roxy-metrics.commands'
@@ -36,6 +37,7 @@ class RabbitPublisherSettings:
             vhost=connection.vhost,
             username=connection.username,
             password=connection.password,
+            tls=getattr(connection, 'tls', None),
             exchange=os.environ.get('ROXYWI_COMMANDS_EXCHANGE', 'roxy.commands'),
             queue=os.environ.get('ROXYWI_CHECKER_COMMANDS_QUEUE', 'roxy-checker.commands'),
             metrics_queue=os.environ.get('ROXYWI_METRICS_COMMANDS_QUEUE', 'roxy-metrics.commands'),
@@ -103,7 +105,7 @@ def publish_pending_commands(
     connection = pika.BlockingConnection(pika.ConnectionParameters(
         host=settings.host,
         port=settings.port,
-        virtual_host=settings.vhost,
+        virtual_host=settings.vhost, ssl_options=settings.tls,
         credentials=pika.PlainCredentials(settings.username, settings.password),
         heartbeat=30,
         blocked_connection_timeout=30,
