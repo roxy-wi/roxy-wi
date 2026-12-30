@@ -26,7 +26,10 @@ does not contact a proxy or repeat a check.
   listener. The expected and actual SHA-256 fingerprints are shown per endpoint.
 - **Verification incomplete** identifies unreachable listeners, failed TLS
   handshakes, changed configuration, an unavailable target, a configuration whose
-  running sources cannot be confirmed, or discovery/probe limits.
+  running sources cannot be confirmed, or discovery/probe limits. Fingerprints
+  recorded in incomplete observations remain visible, but do not establish a
+  certificate mismatch or disagreement between peers. A confirmed mismatch on
+  another listener remains a mismatch even if some observations are incomplete.
 
 Certificate delivery and listener verification have separate results. A mismatch
 or unreachable listener does not roll back an already committed deployment or

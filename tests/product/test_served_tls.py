@@ -165,3 +165,51 @@ def test_unexpected_verifier_error_is_incomplete_not_failed_delivery(product_cli
     result, _ = deploy(product_client, product, certificate_host)
     assert result['status'] == 'completed' and result['served_tls']['state'] == 'incomplete'
     assert 'PRIVATE_DETAIL' not in str(result)
+
+
+@pytest.mark.parametrize('evidence,state', [
+    ('changed', 'configuration-changed'),
+    ('unavailable', 'target-unavailable'),
+    ('unverified', 'running-configuration-unverified'),
+    ('unverified-after', 'running-configuration-unverified'),
+    ('handshake', 'handshake-incomplete'),
+])
+def test_unconfirmed_wrong_leaf_does_not_establish_mismatch(
+        product_client, product, certificate_host, monkeypatch, evidence, state):
+    certificate_host.served_overrides[11] = dict(tcp='connected',
+        tls='handshake-failed' if evidence == 'handshake' else 'verified', fingerprint='f'*64)
+    discover = tls.inventory.discover
+    calls = []
+    def uncertain(*args):
+        value = discover(*args)
+        calls.append(True)
+        if evidence == 'changed' and len(calls) > 1:
+            value['fingerprint'] = 'changed'
+        if evidence == 'unavailable' and len(calls) > 1:
+            raise RuntimeError('Unavailable')
+        if evidence == 'unverified' or (evidence == 'unverified-after' and len(calls) > 1):
+            value['running_sources_verified'] = False
+        return value
+    monkeypatch.setattr(tls.inventory, 'discover', uncertain)
+    result, _ = deploy(product_client, product, certificate_host)
+    report = result['served_tls']
+    assert result['status'] == 'completed'
+    assert report['state'] == 'incomplete' and report['peer_consistent'] is None
+    observed = next(item for item in report['endpoints'] if item.get('fingerprint'))
+    assert observed['fingerprint'] == 'f'*64 and observed['state'] == state
+
+
+def test_valid_mismatch_survives_another_target_without_valid_evidence():
+    report = tls.report([
+        dict(state='mismatch', fingerprint='f'*64),
+        dict(state='configuration-changed', fingerprint='a'*64),
+    ], 'a'*64)
+    assert report['state'] == 'mismatch' and report['peer_consistent'] is None
+
+
+def test_unconfirmed_peer_difference_is_not_proof_of_disagreement():
+    report = tls.report([
+        dict(state='verified', fingerprint='a'*64),
+        dict(state='configuration-changed', fingerprint='f'*64),
+    ], 'a'*64)
+    assert report['state'] == 'incomplete' and report['peer_consistent'] is None
