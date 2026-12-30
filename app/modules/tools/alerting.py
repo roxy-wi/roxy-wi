@@ -275,9 +275,17 @@ def mm_send_mess(mess, level, server_ip=None, service_id=None, alert_type=None, 
 		except Exception:
 			raise NotificationDeliveryError('Cannot load Mattermost channel') from None
 
+	from app.modules.integrations.providers._channels import deliver
+	from app.modules.integrations.providers.mm import send
+	selected = None
 	for pd in mms:
 		token = pd.token
 		channel = pd.chanel_name
+		selected = pd
+	if deliver(selected, 'mm', lambda conn, dest: send(
+			conn, dest, mess, level, sql.get_setting('proxy'), server_ip, service_id, alert_type),
+			expected_group=kwargs.get('expected_group')):
+		return
 
 	headers = {'Content-Type': 'application/json'}
 	if level == "info":
