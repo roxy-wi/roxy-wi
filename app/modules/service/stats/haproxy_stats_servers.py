@@ -160,7 +160,7 @@ def _prepare_change(entry, body):
         if value['check'] and isinstance(checks, dict) and checks.get('check_enabled'):
             options += f" inter {checks['inter']} rise {checks['rise']} fall {checks['fall']}"
         ssl = section_config.get('ssl')
-        if isinstance(ssl, dict) and section_config.get('mode') == 'http':
+        if isinstance(ssl, dict) and ssl.get('backend_tls', True) and section_config.get('mode') == 'http':
             options += f" ssl verify {'required' if ssl.get('ssl_check_backend') else 'none'}"
         entry['options'] = f"port {value['check_port']} {options} maxconn 0"
         endpoint = runtime.server_endpoint(value['address'], value['port'])

@@ -74,6 +74,7 @@ def add(service):
         'conf_add': request.form.get('conf'),
         'lang': g.user_params['lang'],
         'all_servers': roxywi_common.get_dick_permit(),
+        'display_value': EscapedString.display_value,
         'user_subscription': user_subscription,
         'saved_servers': add_sql.select_saved_servers(group=g.user_params['group_id'], term='')
     }

@@ -304,3 +304,14 @@ def test_add_uses_each_nodes_defaults_and_same_health_ssl_options_as_config(prod
         assert (ip, f'add server web/new 192.0.2.50:80 weight 23 {options}') in server_host.writes
         assert [cmd for node, cmd in server_host.writes if node == ip][-2:] == [
             'enable health web/new', 'set server web/new state ready']
+
+
+def test_add_server_after_tls_offload_keeps_backend_plain(product_client, product, server_host):
+    for record in server_host.records:
+        updated = {**record.config, 'ssl': {'cert': 'site.pem', 'backend_tls': False, 'ssl_check_backend': True}}
+        HaproxySection.update(config=updated).where(HaproxySection.id == record.id).execute()
+    value = dict(name='new', address='192.0.2.50', port=80, check=True, check_port=81)
+    assert post(product_client, product, prepare(product_client, product, 'add', value)).status_code == 200
+    for ip in (product.server.ip, server_host.linked.ip):
+        assert 'server new 192.0.2.50:80 port 81 check maxconn 0' in server_host.configs[ip]
+        assert (ip, 'add server web/new 192.0.2.50:80 port 81 check maxconn 0') in server_host.writes

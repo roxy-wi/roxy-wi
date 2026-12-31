@@ -1,13 +1,13 @@
-{% for option in options %}
-	<tr style="width: 50%;" id="option-{{option.id}}" class="newoption update">
+{% for option in options if not initial or group|string == '1' or option.groups|string == g.user_params['group_id']|string %}
+	<tr id="option-{{option.id}}" {% if not initial %}class="newoption update"{% endif %}>
 		<td class="padding10 first-collumn">
 			{{ option.id }}
 		</td>
-		<td class="padding10 first-collumn" style="width: 77%;">
-			<input type="text" id="option-body-{{option.id}}" class="form-control" value="{{option.options}}" size="60">
+		<td class="padding10 first-collumn">
+			<input type="text" id="option-body-{{option.id}}" class="form-control" value="{{ display_value(option.options) }}" aria-label="Option {{ option.id }}">
 		</td>
 		<td>
-			<a class="delete" onclick="confirmDeleteOption({{option.id}})"  style="cursor: pointer;"></a>
+			<button type="button" class="rw-icon-button" aria-label="Delete {{ option.id }}" onclick="confirmDeleteOption({{option.id}})">×</button>
 		</td>
 	</tr>
 {% endfor %}

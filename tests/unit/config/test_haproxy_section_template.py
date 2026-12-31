@@ -109,7 +109,7 @@ def test_backend_server_template_handles_absent_server_list(render_section):
 
     rendered = render_section(config)
 
-    assert 'server-template 1 3 example.com:' in rendered
+    assert 'server-template 1 3 example.com:8080' in rendered
     assert 'None' not in rendered
 
 
@@ -166,3 +166,69 @@ def test_stats_server_identity_ipv6_and_health_check_survive_section_generation(
     assert ('no-check' in line) is (check_enabled is False)
     assert ('check inter 3000 rise 3 fall 4' in line) is (section_checks and check_enabled is not False)
     assert ('check' in line.split()) is (check_enabled is not False and (section_checks or check_enabled is True))
+
+
+def test_tls_termination_does_not_enable_tls_to_plain_servers(render_section):
+    config = section_config(
+        binds=[{'port': 443}], ssl={'cert': 'web.pem', 'backend_tls': False}, http2=True,
+    )
+    rendered = render_section(config)
+    assert 'ssl crt /etc/ssl/web.pem' in rendered and 'alpn h2,http/1.1' in rendered
+    assert 'ssl verify' not in rendered
+    assert '192.0.2.12:8080' in rendered
+
+
+def test_backend_tls_without_an_incoming_certificate(render_section):
+    rendered = render_section(section_config(ssl={'cert': '', 'backend_tls': True, 'ssl_check_backend': True}))
+    assert 'ssl crt' not in rendered
+    assert 'ssl verify required' in rendered
+
+
+@pytest.mark.parametrize('cert', [None, {'cert': 'front.pem'}])
+def test_host_match_direction_and_default_backend(render_section, cert):
+    rendered = render_section(section_config(
+        'frontend', ssl=cert, backends='fallback',
+        acls=[
+            {'acl_if': 1, 'acl_value': 'shop.', 'acl_then': 5, 'acl_then_value': 'store'},
+            {'acl_if': 2, 'acl_value': '.example.com', 'acl_then': 5, 'acl_then_value': 'web'},
+            {'acl_if': 6, 'acl_value': '192.0.2.10', 'acl_then': 4},
+            {'acl_if': 3, 'acl_value': '/status', 'acl_then': 6, 'acl_then_value': 'status 200'},
+            {'acl_if': 4, 'acl_value': '/v1', 'acl_then': 7, 'acl_then_value': 'X-Version 1'},
+        ],
+    ))
+    lines = [line.strip() for line in rendered.splitlines()]
+    assert 'use_backend store if { hdr_beg(host) -i shop. }' in lines
+    assert 'use_backend web if { hdr_end(host) -i .example.com }' in lines
+    assert 'http-request deny if { src 192.0.2.10 }' in lines
+    assert 'http-request return status 200 if { path_beg -i /status }' in lines
+    assert 'http-request set-header X-Version 1 if { path_end -i /v1 }' in lines
+    assert 'default_backend fallback' in lines
+
+
+@pytest.mark.parametrize('host,endpoint', [('example.org', 'example.org:8080'), ('2001:db8::1', '[2001:db8::1]:8080')])
+def test_named_server_template_honors_tls_checks_and_balance(render_section, host, endpoint):
+    config = section_config(
+        'backend', balance='url_param userid', ssl={'cert': '', 'backend_tls': True},
+        servers_template={'prefix': 'web', 'count': 3, 'servers': host, 'port': 8080},
+        servers_check={'check_enabled': True},
+    )
+    rendered = render_section(config)
+    assert 'balance url_param userid' in rendered
+    server = next(line.strip() for line in rendered.splitlines() if 'server-template' in line)
+    assert server.startswith(f'server-template web 3 {endpoint} ')
+    assert 'check inter' in server and 'ssl verify required' in server
+    assert 'server 192.0.2.12' not in rendered
+
+
+def test_cookie_and_headers_render_without_placeholders(render_section):
+    rendered = render_section(section_config(
+        headers=[{'path': 'http-response', 'method': 'del-header', 'name': 'X-Old'}],
+        cookie={'name': 'sid', 'domain': 'example.org', 'rewrite': 'insert', 'prefix': '',
+                'dynamic': 'dynamic', 'dynamic_key': 'test', 'nocache': 'nocache', 'postonly': ''},
+        option='timeout server 10s\r\nretries 2',
+    ))
+    lines = [line.strip() for line in rendered.splitlines()]
+    assert 'http-response del-header X-Old' in lines
+    assert 'cookie sid domain example.org insert nocache dynamic' in lines
+    assert 'dynamic-cookie-key test' in lines
+    assert 'timeout server 10s' in lines and 'retries 2' in lines

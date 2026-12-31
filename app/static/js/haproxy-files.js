@@ -9,18 +9,13 @@ $(function () {
     ['listen', 'frontend', 'backend', 'userlist', 'peers'].forEach(kind => {
         const form = $('#add-' + kind);
         const server = form.find('select[name="server"]');
-        const id = kind + '-config-target';
-        const file = $('<select>', {id, name: 'config_target', required: true}).css('width', '100%');
-        const row = $('<tr>').append(
-            $('<td>', {class: 'addName'}).append($('<label>', {for: id, text: messages.target})),
-            $('<td>', {class: 'addOption'}).append(file)
-        );
-        server.closest('tr').after(row);
-        file.select2({width: 'resolve'});
+        const row = form.find('[data-target]');
+        const file = row.find('select').select2({width: '100%'});
         let revision = 0;
         function refresh() {
             const current = ++revision;
             const selected = server.val();
+            row.prop('hidden', true);
             file.empty().prop('disabled', true).trigger('change');
             if (!selected || selected === '------') return;
             $.ajax({
@@ -28,7 +23,7 @@ $(function () {
                 success(result) {
                     if (current !== revision) return;
                     for (const path of result.data) file.append(new Option(path, path));
-                    row.toggle(result.multiple_files !== false);
+                    row.prop('hidden', result.multiple_files === false);
                     if (initialFile && initialServer && [String(initialServer[0]), String(initialServer[2])].includes(selected)
                         && result.data.includes(initialFile)) file.val(initialFile);
                     file.prop('disabled', false).trigger('change');

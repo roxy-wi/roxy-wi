@@ -1,13 +1,13 @@
-{% for s in server %}
-	<tr style="width: 50%;" id="servers-saved-{{s.id}}" class="newsavedserver update">
+{% for s in server if not initial or group|string == '1' or s.groups|string == g.user_params['group_id']|string %}
+	<tr id="servers-saved-{{s.id}}" {% if not initial %}class="newsavedserver update"{% endif %}>
 		<td class="padding10 first-collumn">
-			<input type="text" id="servers-ip-{{s.id}}" class="form-control" value="{{s.server}}" size="15">
+			<input type="text" id="servers-ip-{{s.id}}" class="form-control" value="{{s.server}}" size="15" aria-label="Server {{ s.id }}">
 		</td>
-		<td class="padding10 first-collumn" style="width: 77%;">
-			<input type="text" id="servers-desc-{{s.id}}" class="form-control" value="{{s.description}}" size="50">
+		<td class="padding10 first-collumn">
+			<input type="text" id="servers-desc-{{s.id}}" class="form-control" value="{{ display_value(s.description) or '' }}" size="50" aria-label="Description {{ s.id }}">
 		</td>
 		<td>
-			<a class="delete" onclick="confirmDeleteSavedServer({{s.id}})"  style="cursor: pointer;"></a>
+			<button type="button" class="rw-icon-button" aria-label="Delete {{ s.id }}" onclick="confirmDeleteSavedServer({{s.id}})">×</button>
 		</td>
 	</tr>
 {% endfor %}

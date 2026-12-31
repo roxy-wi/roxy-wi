@@ -14,6 +14,7 @@ import app.modules.roxywi.common as roxywi_common
 import app.modules.service.common as service_common
 from app.modules.service import certificates
 import app.modules.roxy_wi_tools as roxy_wi_tools
+from app.modules.roxywi.class_models import EscapedString
 from app.modules.roxywi.error_handler import safe_error_message
 from app.modules.roxywi.exception import RoxywiInputError
 
@@ -238,7 +239,10 @@ def delete_map(map_name: str, group: str, server_ip: str) -> str:
 
 def create_saved_option(option: str, group: int) -> str:
 	if add_sql.insert_new_option(option, group):
-		return render_template('ajax/new_option.html', options=add_sql.select_options(option=option, group=group))
+		return render_template(
+			'ajax/new_option.html', options=add_sql.select_options(option=option, group=group),
+			display_value=EscapedString.display_value,
+		)
 
 
 def get_saved_option(group: str, term: str) -> dict:
@@ -247,7 +251,7 @@ def get_saved_option(group: str, term: str) -> dict:
 	v = 0
 
 	for i in options:
-		a[v] = i.options
+		a[v] = EscapedString.display_value(i.options)
 		v = v + 1
 
 	return a
@@ -256,7 +260,8 @@ def get_saved_option(group: str, term: str) -> dict:
 def create_saved_server(server: str, group: str, desc: str) -> str:
 	if add_sql.insert_new_saved_server(server, desc, group):
 		return render_template(
-			'ajax/new_saved_servers.html', server=add_sql.select_saved_servers(server=server, group=group)
+			'ajax/new_saved_servers.html', server=add_sql.select_saved_servers(server=server, group=group),
+			display_value=EscapedString.display_value,
 		)
 
 
@@ -269,7 +274,7 @@ def get_saved_servers(group: str, term: str) -> dict:
 		a[v]['value'] = {}
 		a[v]['desc'] = {}
 		a[v]['value'] = i.server
-		a[v]['desc'] = i.description
+		a[v]['desc'] = EscapedString.display_value(i.description)
 		v = v + 1
 
 	return a

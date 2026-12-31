@@ -11,7 +11,7 @@
             <input type="text" id="servers-ip-{{ s.id }}" value="{{ s.server }}" size="15" class="form-control">
         </td>
         <td class="padding10 first-collumn" style="width: 77%;">
-            <input type="text" id="servers-desc-{{ s.id }}" value="{{ s.description }}" size="50" class="form-control">
+            <input type="text" id="servers-desc-{{ s.id }}" value="{{ display_value(s.description) or '' }}" size="50" class="form-control">
         </td>
         <td>
             <a class="delete" onclick="confirmDeleteSavedServer({{ s.id }})" title="{{lang.words.delete|title()}} {{lang.words.server}} {{s.server}}" style="cursor: pointer;"></a>

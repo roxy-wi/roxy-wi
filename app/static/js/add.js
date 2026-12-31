@@ -1,298 +1,433 @@
-$( function() {
-	$("#tabs ul li").click(function () {
-		let activeTab = $(this).find("a").attr("href");
-		let activeTabClass = activeTab.replace('#', '');
-		$('.menu li ul li').each(function () {
-			activeSubMenu($(this), activeTabClass)
-		});
-	});
-	$("#listen-mode-select").on('selectmenuchange', function () {
-		if ($("#listen-mode-select option:selected").val() === "tcp") {
-			$("#https-listen-span").hide("fast");
-			$("#https-hide-listen").hide("fast");
-			$("#compression").checkboxradio("disable");
-			$("#cache").checkboxradio("disable");
-			$("#ssl_offloading").checkboxradio("disable");
-			$("#listen_cookie").checkboxradio("disable");
-			$("#slow_attack").checkboxradio("disable");
-			$("#https-listen").prop("checked", false);
-		} else {
-			$("#https-listen-span").show("fast");
-			$("#compression").checkboxradio("enable");
-			$("#cache").checkboxradio("enable");
-			$("#ssl_offloading").checkboxradio("enable");
-			$("#listen_cookie").checkboxradio("enable");
-			$("#slow_attack").checkboxradio("enable");
-		}
-	});
-	$("#frontend-mode-select").on('selectmenuchange', function () {
-		if ($("#frontend-mode-select option:selected").val() === "tcp") {
-			$("#https-frontend-span").hide("fast");
-			$("#https-hide-frontend").hide("fast");
-			$("#compression2").checkboxradio("disable");
-			$("#cache2").checkboxradio("disable");
-			$("#ssl_offloading2").checkboxradio("disable");
-			$("#slow_attack1").checkboxradio("disable");
-		} else {
-			$("#https-frontend-span").show("fast");
-			$("#compression2").checkboxradio("enable");
-			$("#cache2").checkboxradio("enable");
-			$("#ssl_offloading2").checkboxradio("enable");
-			$("#slow_attack1").checkboxradio("enable");
-		}
-	});
-	$("#backend-mode-select").on('selectmenuchange', function () {
-		if ($("#backend-mode-select option:selected").val() == "tcp") {
-			$("#https-backend-span").hide("fast");
-			$("#https-hide-backend").hide("fast");
-			$("#compression3").checkboxradio("disable");
-			$("#cache3").checkboxradio("disable");
-			$("#ssl_offloading3").checkboxradio("disable");
-			$("#backend_cookie").checkboxradio("disable");
-			$("#slow_attack2").checkboxradio("disable");
-		} else {
-			$("#https-backend-span").show("fast");
-			$("#compression3").checkboxradio("enable");
-			$("#cache3").checkboxradio("enable");
-			$("#ssl_offloading3").checkboxradio("enable");
-			$("#backend_cookie").checkboxradio("enable");
-			$("#slow_attack2").checkboxradio("enable");
-		}
-	});
-	$("#controlgroup-listen-show").click(function () {
-		if ($('#controlgroup-listen-show').is(':checked')) {
-			$("#controlgroup-listen").show("fast");
-			if ($('#check-servers-listen').is(':checked')) {
-				$("#rise-listen").attr('required', true);
-				$("#fall-listen").attr('required', true);
-				$("#inter-listen").attr('required', true);
-				$("#inter-listen").attr('disable', false);
-			}
-		} else {
-			$("#controlgroup-listen").hide("fast");
-		}
-		$("#check-servers-listen").click(function () {
-			if ($('#check-servers-listen').is(':checked')) {
-				$("#rise-listen").attr('required', true);
-				$("#fall-listen").attr('required', true);
-				$("#inter-listen").attr('required', true);
-				$("#inter-listen").selectmenu("option", "disabled", false);
-				$("#fall-listen").selectmenu("option", "disabled", false);
-				$("#rise-listen").selectmenu("option", "disabled", false);
-			} else {
-				$("#rise-listen").attr('required', false);
-				$("#fall-listen").attr('required', false);
-				$("#inter-listen").attr('required', false);
-				$("#inter-listen").selectmenu("option", "disabled", true);
-				$("#fall-listen").selectmenu("option", "disabled", true);
-				$("#rise-listen").selectmenu("option", "disabled", true);
-			}
-		});
-	});
-	$("#controlgroup-backend-show").click(function () {
-		if ($('#controlgroup-backend-show').is(':checked')) {
-			$("#controlgroup-backend").show("fast");
-			if ($('#check-servers-backend').is(':checked')) {
-				$("#rise-backend").attr('required', true);
-				$("#fall-backend").attr('required', true);
-				$("#inter-backend").attr('required', true);
-			}
-		} else {
-			$("#controlgroup-backend").hide("fast");
-		}
-	});
-	$("#frontend_rewrite").on('selectmenuchange', function () {
-		if ($("#frontend_rewrite option:selected").val() == "insert" || $("#frontend_rewrite option:selected").val() == "rewrite") {
-			$("#frontend_prefix").checkboxradio("disable");
-		} else {
-			$("#frontend_prefix").checkboxradio("enable");
-		}
-	});
-	$("#backend_rewrite").on('selectmenuchange', function () {
-		if ($("#backend_rewrite option:selected").val() == "insert" || $("#backend_rewrite option:selected").val() == "rewrite") {
-			$("#backend_prefix").checkboxradio("disable");
-		} else {
-			$("#backend_prefix").checkboxradio("enable");
-		}
-	});
-	$("#check-servers-backend").click(function () {
-		if ($('#check-servers-backend').is(':checked')) {
-			$("#rise-backend").attr('required', true);
-			$("#fall-backend").attr('required', true);
-			$("#inter-backend").attr('required', true);
-			$("#inter-backend").selectmenu("option", "disabled", false);
-			$("#fall-backend").selectmenu("option", "disabled", false);
-			$("#rise-backend").selectmenu("option", "disabled", false);
-		} else {
-			$("#rise-backend").attr('required', false);
-			$("#fall-backend").attr('required', false);
-			$("#inter-backend").attr('required', false);
-			$("#inter-backend").selectmenu("option", "disabled", true);
-			$("#fall-backend").selectmenu("option", "disabled", true);
-			$("#rise-backend").selectmenu("option", "disabled", true);
-		}
-	});
+// Shared by Add proxy and the Config Viewer section editor.
+const HapSection = (() => {
+    const rowFields = {
+        binds: {ip: 'ip', port: 'port'},
+        backend_servers: {servers: 'server', server_port: 'port', port_check: 'port_check',
+            server_maxconn: 'maxconn', send_proxy: 'send_proxy', backup: 'backup'},
+        acls: {acl_if: 'acl_if', acl_value: 'acl_value', acl_then: 'acl_then', acl_then_value: 'acl_then_value'},
+        headers: {headers_res: 'path', headers_method: 'method', header_name: 'name', header_value: 'value'},
+        peers: {servers_name: 'name', servers: 'ip', server_port: 'port'},
+        userlist_users: {'userlist-user': 'user', 'userlist-password': 'password', 'userlist-user-group': 'group'},
+        userlist_groups: {'userlist-group': 'group'}
+    };
+    const flags = ['compression', 'cache', 'ssl_offloading', 'forward_for', 'redispatch', 'slow_attack',
+        'ddos', 'waf', 'antibot'];
+    const cookieFlags = ['prefix', 'nocache', 'postonly', 'dynamic'];
+    const checkHints = {
+        'tcp-check': 'TCP · SYN/ACK',
+        'ssl-hello-chk': 'TLS · ServerHello',
+        httpchk: 'GET · HTTP/1.1 · 2xx / 3xx',
+        'ldap-check': 'LDAP · anonymous bind · resultCode = 0',
+        'mysql-check': 'MySQL · authentication',
+        'pgsql-check': 'PostgreSQL · authentication',
+        'redis-check': 'Redis · +PONG',
+        smtpchk: 'SMTP · 2xx'
+    };
+    const tags = ['acl', 'hdr(host)', 'hdr_beg(host)', 'hdr_dom(host)', 'http-request', 'http-response',
+        'set-uri', 'set-url', 'set-header', 'add-header', 'del-header', 'replace-header', 'path_beg',
+        'url_beg()', 'urlp_sub()', 'set cookie', 'dynamic-cookie-key', 'mysql-check', 'tcpka', 'tcplog',
+        'forwardfor', 'option'];
+    const field = (root, name) => root.querySelector('[name="' + name + '"]');
+    const value = (root, name) => field(root, name)?.value ?? '';
+    const checked = (root, name) => !!field(root, name)?.checked;
+    let sequence = 0;
 
-	let availableTags = [
-		"acl", "hdr(host)", "hdr_beg(host)", "hdr_dom(host)", "http-request", "http-response", "set-uri", "set-url", "set-header", "add-header", "del-header", "replace-header", "path_beg", "url_beg()", "urlp_sub()", "set cookie", "dynamic-cookie-key", "mysql-check", "tcpka", "tcplog", "forwardfor", "option"
-	];
+    function assign(root, values) {
+        for (const [name, val] of Object.entries(values)) {
+            const input = field(root, name);
+            if (!input || val == null) continue;
+            if (input.type === 'checkbox') {
+                input.checked = !!val;
+            } else {
+                if (input.tagName === 'SELECT' && !Array.from(input.options).some(o => o.value === String(val))) {
+                    // Preserve existing API values outside the choices offered for new sections.
+                    input.add(new Option(val, val));
+                }
+                input.value = val;
+            }
+        }
+    }
 
-	$("#ip").autocomplete({
-		source: function (request, response) {
-			if (!checkIsServerFiled('#serv')) return false;
-			if (request.term == "") {
-				request.term = 1
-			}
-			$.ajax({
-				url: `/server/${$("#serv").val()}/ip`,
-				contentType: "application/json; charset=utf-8",
-				success: function (data) {
-					response(data);
-				}
-			});
-		},
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$('#listen-port').focus();
-		}
-	});
-	$("#ip1").autocomplete({
-		source: function (request, response) {
-			if (!checkIsServerFiled('#serv2')) return false;
-			if (request.term == "") {
-				request.term = 1
-			}
-			$.ajax({
-				url: `/server/${$("#serv2").val()}/ip`,
-				contentType: "application/json; charset=utf-8",
-				success: function (data) {
-					response(data);
-				}
-			});
-		},
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$('#frontend-port').focus();
-		}
-	});
-	$("#backends").autocomplete({
-		source: function (request, response) {
-			if (!checkIsServerFiled('#serv2')) return false;
-			if (request.term === "") {
-				request.term = 1
-			}
-			$.ajax({
-				url: "/runtimeapi/backends/" + $("#serv2").val(),
-				success: function (data) {
-					response(data.split('<br>'));
-				}
-			});
-		},
-		autoFocus: true,
-		minLength: -1
-	});
-	$("#frontend_acl_then_value").autocomplete({
-		source: function (request, response) {
-			if ($('#frontend_acl_then').val() === '5') {
-				if (!checkIsServerFiled('#serv2')) return false;
-				if (request.term === "") {
-					request.term = 1
-				}
-				$.ajax({
-					url: "/runtimeapi/backends/" + $("#serv2").val(),
-					success: function (data) {
-						response(data.split('<br>'));
-					}
-				});
-			} else {
-				return false;
-			}
-		},
-		autoFocus: true,
-		minLength: -1
-	});
-	$("#new-option").autocomplete({
-		source: availableTags,
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$("#new-option").append(ui.item.value + " ")
-		}
-	});
-	$("#option_table input").change(function () {
-		let id = $(this).attr('id').split('-');
-		updateOptions(id[2])
-	});
-	$("#options").autocomplete({
-		source: availableTags,
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$("#optionsInput").append(ui.item.value + " ");
-			$(this).val('');
-			return false;
-		}
-	});
-	$("#saved-options").autocomplete({
-		dataType: "json",
-		source: "/add/option/get/" + $('#group_id').val(),
-		autoFocus: true,
-		minLength: 1,
-		select: function (event, ui) {
-			$("#optionsInput").append(ui.item.value + " \n");
-			$(this).val('');
-			return false;
-		}
-	});
-	$("#options1").autocomplete({
-		source: availableTags,
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$("#optionsInput1").append(ui.item.value + " ");
-			$(this).val('');
-			return false;
-		}
-	});
-	$("#saved-options1").autocomplete({
-		dataType: "json",
-		source: "/add/option/get/" + $('#group_id').val(),
-		autoFocus: true,
-		minLength: 1,
-		select: function (event, ui) {
-			$("#optionsInput1").append(ui.item.value + " \n");
-			$(this).val('');
-			return false;
-		}
-	});
-	$("#options2").autocomplete({
-		source: availableTags,
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$("#optionsInput2").append(ui.item.value + " ");
-			$(this).val('');
-			return false;
-		}
-	});
-	$("#saved-options2").autocomplete({
-		dataType: "json",
-		source: "/add/option/get/" + $('#group_id').val(),
-		autoFocus: true,
-		minLength: 1,
-		select: function (event, ui) {
-			$("#optionsInput2").append(ui.item.value + " \n");
-			$(this).val('');
-			return false;
-		}
-	});
-	$('#add-option-button').click(function () {
-		if ($('#option-add-table').css('display', 'none')) {
-			$('#option-add-table').show("blind", "fast");
-		}
-	});
+    function enhance(root) {
+        for (const input of root.querySelectorAll('input, select, textarea')) {
+            if (!input.id) input.id = 'proxy-field-' + (++sequence);
+            const label = input.previousElementSibling;
+            if (label?.tagName === 'LABEL') label.htmlFor = input.id;
+        }
+        const fields = $(root).find('.admin-field').not('[data-target]');
+        initAdminEditorSelects(fields);
+        fields.find('select').each(function () {
+            const label = this.previousElementSibling;
+            if (label?.tagName !== 'LABEL') return;
+            // Selectmenu changes the label target to a span, which is not a labelable element.
+            label.htmlFor = this.id;
+            label.id = this.id + '-label';
+            $(this).selectmenu('widget').attr('aria-labelledby', label.id + ' ' + this.id + '-button');
+        });
+    }
+
+    function addRow(group, item = {}) {
+        const key = group.dataset.rows;
+        const row = group.querySelector('template').content.firstElementChild.cloneNode(true);
+        group.insertBefore(row, group.querySelector('[data-add]'));
+        for (const [name, property] of Object.entries(rowFields[key])) {
+            assign(row, {[name]: item[property]});
+        }
+        if (key === 'backend_servers') {
+            // Stats may override the section's checks and give the server a stable name.
+            $(row).data('identity', {name: item.name ?? null, check_enabled: item.check_enabled ?? null});
+            if (!item.port) {
+                const form = group.closest('form');
+                const port = value(group.querySelector('.proxy-row'), 'server_port') || form.dataset.serverPort || value(form, 'port');
+                assign(row, {server_port: port, port_check: port});
+            }
+        }
+        enhance(row);
+        return row;
+    }
+
+    function sync(form) {
+        const http = value(form, 'mode') === 'http';
+        const hint = form.querySelector('[data-check-help]');
+        if (hint) {
+            hint.textContent = checkHints[value(form, 'health_check')] || '';
+            hint.hidden = !hint.textContent;
+        }
+        for (const block of form.querySelectorAll('[data-http]')) block.hidden = !http;
+        for (const block of form.querySelectorAll('[data-when], [data-unless]')) {
+            const {when, unless, value: expected} = block.dataset;
+            const on = expected ? value(form, when) === expected : checked(form, when || unless);
+            block.hidden = unless ? on : !on;
+        }
+        for (const group of form.querySelectorAll('[data-rows]')) {
+            const key = group.dataset.rows;
+            const rows = group.querySelectorAll('.proxy-row');
+            const counter = form.querySelector('[data-count="' + key + '"]');
+            if (counter) counter.textContent = rows.length && !group.closest('[hidden]') ? rows.length : '';
+            for (const row of rows) {
+                row.querySelector('[data-remove]').hidden = rows.length <= Number(group.dataset.min);
+                if (key === 'acls') {
+                    const action = value(row, 'acl_then');
+                    const param = field(row, 'acl_then_value');
+                    param.disabled = ['3', '4'].includes(action);
+                    param.required = ['2', '5', '7'].includes(action);
+                }
+                if (key === 'headers') field(row, 'header_value').disabled = value(row, 'headers_method') === 'del-header';
+            }
+        }
+        if (field(form, 'prefix')) field(form, 'prefix').disabled = ['insert', 'rewrite'].includes(value(form, 'rewrite'));
+        const cache = field(form, 'cache');
+        const compression = field(form, 'compression');
+        if (cache && compression) {
+            // Let users clear either flag in an existing section with both enabled.
+            cache.disabled = !cache.checked && (compression.checked || cache.dataset.supported === 'false');
+            compression.disabled = !compression.checked && cache.checked;
+            cache.setCustomValidity(cache.checked && cache.dataset.supported === 'false' ? 'HAProxy ≥ 1.8' : '');
+        }
+    }
+
+    function bindCacheSupport(form) {
+        const cache = field(form, 'cache');
+        const server = field(form, 'server');
+        if (!cache || !server) return;
+        const panel = cache.closest('details');
+        let requested;
+        function refresh() {
+            const id = $(server).val();
+            if (id === requested) return;
+            delete cache.dataset.supported;
+            cache.closest('label').removeAttribute('title');
+            sync(form);
+            if (!id || !panel.open) {
+                requested = null;
+                return;
+            }
+            requested = id;
+            $.getJSON('/service/haproxy/' + encodeURIComponent(id) + '/status').done(data => {
+                if (requested !== id) return;
+                const version = /(\d+)\.(\d+)/.exec(data.Version);
+                if (!version) return;
+                const supported = Number(version[1]) > 1 || (Number(version[1]) === 1 && Number(version[2]) >= 8);
+                cache.dataset.supported = String(supported);
+                if (!supported) cache.closest('label').title = 'HAProxy ≥ 1.8';
+                sync(form);
+            }).fail(() => {
+                if (requested === id) requested = null;
+            });
+        }
+        panel.addEventListener('toggle', refresh);
+        $(server).on('change selectmenuchange', refresh);
+    }
+
+    function load(form, config) {
+        const ssl = config.ssl || {};
+        const cookie = config.cookie || {};
+        const health = config.health_check || {};
+        const checks = config.servers_check || {};
+        const circuit = config.circuit_breaking || {};
+        const template = config.servers_template || {};
+        if (config.balance == null && field(form, 'balance')) {
+            field(form, 'balance').prepend(new Option('—', '', true, true));
+        }
+        assign(form, {
+            name: config.name, mode: config.mode, maxconn: config.maxconn, balance: config.balance,
+            backends: config.backends, option: config.option,
+            ssl: !!ssl.cert, cert: ssl.cert, http2: config.http2,
+            backend_tls: !!config.ssl && ssl.backend_tls !== false, 'ssl-check': !ssl.ssl_check_backend,
+            whitelist_checkbox: !!config.whitelist, whitelist: config.whitelist,
+            blacklist_checkbox: !!config.blacklist, blacklist: config.blacklist,
+            cookie: !!config.cookie, cookie_name: cookie.name, cookie_domain: cookie.domain,
+            rewrite: cookie.rewrite === 'None' ? '' : cookie.rewrite, 'dynamic-cookie-key': cookie.dynamic_key,
+            health_check: health.check, checks_http_domain: health.domain, checks_http_path: health.path || '/',
+            'check-servers': !!checks.check_enabled, inter: checks.inter, rise: checks.rise, fall: checks.fall,
+            circuit_breaking: !!config.circuit_breaking, circuit_breaking_observe: circuit.observe,
+            circuit_breaking_error_limit: circuit.error_limit, circuit_breaking_on_error: circuit.on_error,
+            template: !!config.servers_template, 'template-prefix': template.prefix,
+            'template-number': template.count, 'template-host': template.servers, 'template-port': template.port
+        });
+        for (const key of flags) assign(form, {[key]: config[key]});
+        for (const key of cookieFlags) assign(form, {[key]: cookie[key] === key});
+        field(form, 'name').readOnly = true;
+        $(form).data('config', config);
+    }
+
+    function init(form, config = null, server = null) {
+        if (config) load(form, config);
+        else bindCacheSupport(form);
+        enhance(form);
+        for (const group of form.querySelectorAll('[data-rows]')) {
+            const key = group.dataset.rows;
+            const items = Array.isArray(config?.[key]) ? config[key] : [];
+            for (const item of items) addRow(group, key === 'userlist_groups' ? {group: item} : item);
+            if (!items.length && Number(group.dataset.min)) addRow(group);
+        }
+        sync(form);
+        if (config) {
+            for (const block of form.querySelectorAll('details')) {
+                if (block.querySelector('input:checked, .proxy-row') ||
+                    block.querySelector('textarea')?.value || block.querySelector('[name=health_check]')?.value) {
+                    block.open = true;
+                }
+            }
+        }
+        $(form).on('click', '[data-add]', function () {
+            const row = addRow(this.closest('[data-rows]'));
+            sync(form);
+            row.querySelector('input, .ui-selectmenu-button')?.focus();
+        }).on('click', '[data-remove]', function () {
+            $(this).closest('.proxy-row').remove();
+            sync(form);
+        }).on('change selectmenuchange', () => sync(form))
+            .on('input', '[name=port], [name=server_port]', function () {
+                if (this.name === 'server_port') {
+                    const target = field(this.closest('.proxy-row'), 'port_check');
+                    if (target && (!target.value || target.value === this.dataset.previous)) target.value = this.value;
+                } else if (this === field(form, 'port')) {
+                    for (const input of form.querySelectorAll('[name=server_port], [name=port_check], [name=template-port]')) {
+                        if (!input.value || input.value === this.dataset.previous) input.value = this.value;
+                    }
+                }
+                this.dataset.previous = this.value;
+            }).on('focusin', 'input', function () {
+                this.dataset.previous = this.value;
+                autocomplete(this, form, server);
+            }).on('submit', event => {
+                event.preventDefault();
+                if (!config) addProxy(form.id);
+            }).on('click', '[data-generate]', () => addProxy(form.id, true));
+    }
+
+    function readRows(form, key) {
+        const results = [];
+        for (const row of form.querySelectorAll('[data-rows="' + key + '"] .proxy-row')) {
+            const item = {};
+            for (const [name, property] of Object.entries(rowFields[key])) {
+                const input = field(row, name);
+                item[property] = input.type === 'checkbox' ? input.checked : input.disabled ? '' : input.value;
+            }
+            if (key === 'backend_servers') {
+                if (!item.server) continue;
+                if (!item.port_check) item.port_check = item.port;
+                Object.assign(item, $(row).data('identity'));
+            }
+            if (key === 'peers' && !item.name && !item.ip && !item.port) continue;
+            results.push(key === 'userlist_groups' ? item.group : item);
+        }
+        return results;
+    }
+
+    function serialize(form) {
+        const type = form.dataset.kind;
+        const data = {type, name: value(form, 'name')};
+        if (type === 'peers') return {...data, peers: readRows(form, 'peers')};
+        if (type === 'userlist') return {...data, userlist_groups: readRows(form, 'userlist_groups'),
+            userlist_users: readRows(form, 'userlist_users')};
+
+        const saved = $(form).data('config');
+        data.mode = value(form, 'mode');
+        const http = data.mode === 'http';
+        data.option = value(form, 'option').replace(/\r?\n/g, '\r\n');
+        data.acls = readRows(form, 'acls');
+        data.headers = http ? readRows(form, 'headers') : [];
+        if (type !== 'backend') {
+            data.maxconn = value(form, 'maxconn') || 2000;
+            data.binds = readRows(form, 'binds');
+            for (const key of ['whitelist', 'blacklist']) {
+                if (checked(form, key + '_checkbox')) data[key] = value(form, key);
+            }
+        } else if (saved?.maxconn != null) data.maxconn = saved.maxconn;
+        const incoming = http && checked(form, 'ssl');
+        const outgoing = http && checked(form, 'backend_tls');
+        if (incoming || outgoing) {
+            data.ssl = {cert: incoming ? value(form, 'cert') : '', backend_tls: outgoing,
+                ssl_check_backend: !checked(form, 'ssl-check')};
+        }
+        data.http2 = incoming && checked(form, 'http2');
+        for (const name of flags) {
+            if (checked(form, name) && !field(form, name).closest('[hidden]')) data[name] = true;
+        }
+        if (type === 'frontend') {
+            data.backends = value(form, 'backends');
+            return data;
+        }
+        data.balance = value(form, 'balance') || null;
+        if (checked(form, 'template')) {
+            data.servers_template = {prefix: value(form, 'template-prefix'), count: value(form, 'template-number'),
+                servers: value(form, 'template-host'), port: value(form, 'template-port')};
+        } else data.backend_servers = readRows(form, 'backend_servers');
+        const check = value(form, 'health_check');
+        if (check) data.health_check = {check, path: value(form, 'checks_http_path'), domain: value(form, 'checks_http_domain')};
+        data.servers_check = {check_enabled: checked(form, 'check-servers')};
+        for (const name of ['inter', 'rise', 'fall']) {
+            if (value(form, name)) data.servers_check[name] = value(form, name);
+        }
+        if (checked(form, 'circuit_breaking')) {
+            data.circuit_breaking = {observe: value(form, 'circuit_breaking_observe'),
+                error_limit: value(form, 'circuit_breaking_error_limit'), on_error: value(form, 'circuit_breaking_on_error')};
+        }
+        if (http && checked(form, 'cookie')) {
+            const cookie = {name: value(form, 'cookie_name'), domain: value(form, 'cookie_domain'),
+                rewrite: value(form, 'rewrite'), dynamic_key: checked(form, 'dynamic') ? value(form, 'dynamic-cookie-key') : ''};
+            for (const key of cookieFlags) cookie[key] = checked(form, key) && !field(form, key).disabled ? key : '';
+            data.cookie = cookie;
+        }
+        return data;
+    }
+
+    function validate(form, generate = false) {
+        sync(form);
+        for (const input of form.querySelectorAll('input, textarea')) {
+            if (input.closest('[hidden]') || input.validity.valid) continue;
+            if (generate && input.closest('[data-rows=peers]') && !readRows(form, 'peers').length) continue;
+            const row = input.closest('[data-rows=backend_servers] .proxy-row');
+            if (row && !value(row, 'servers') && !value(row, 'server_port') &&
+                ($(form).data('config')?.backend_servers?.length === 0 || value(form, 'option').trim())) continue;
+            const details = input.closest('details');
+            if (details) details.open = true;
+            input.reportValidity();
+            return false;
+        }
+        return true;
+    }
+
+    function savedItems(url) {
+        return (request, response) => $.getJSON(url, request)
+            .done(items => response(Object.values(items)))
+            .fail(() => response([]));
+    }
+
+    function autocomplete(input, form, server) {
+        const name = input.name;
+        if ($(input).autocomplete('instance')) return;
+        const group = form.dataset.group;
+        const options = {autoFocus: true, minLength: 0};
+        if (name === 'directives' || name === 'saved-options') {
+            options.source = name === 'directives' ? tags : savedItems('/add/option/get/' + group);
+            options.minLength = name === 'directives' ? 0 : 1;
+            options.select = (event, item) => {
+                const text = field(form, 'option');
+                text.value += item.item.value + (name === 'directives' ? ' ' : '\n');
+                input.value = '';
+                return false;
+            };
+        } else if (['servers', 'template-host'].includes(name)) {
+            options.source = savedItems('/add/server/get/' + group);
+            options.minLength = 1;
+            options.select = () => field(input.closest('.proxy-row') || form, name === 'servers' ? 'server_port' : 'template-port')?.focus();
+        } else if (['ip', 'backends', 'acl_then_value', 'blacklist', 'whitelist', 'cert'].includes(name)) {
+            options.source = (request, response) => {
+                const selected = server || value(form, 'server');
+                if (name === 'acl_then_value' && value(input.closest('.proxy-row'), 'acl_then') !== '5') return response([]);
+                const list = name === 'blacklist' || name === 'whitelist';
+                if (!list && !server && !checkIsServerFiled(field(form, 'server'))) return response([]);
+                const id = encodeURIComponent(selected);
+                const url = list ? '/add/haproxy/bwlists/' + name.replace('list', '') + '/' + group
+                    : name === 'ip' ? '/server/' + id + '/ip'
+                    : name === 'cert' ? '/add/certs/' + id + '?cert_type=pem'
+                    : '/runtimeapi/backends/' + id;
+                $.get(url).done(data => {
+                    if (!server && value(form, 'server') !== selected) return response([]);
+                    response(Array.isArray(data) ? data : data.split(/<br>|\s+/).filter(Boolean));
+                }).fail(() => response([]));
+            };
+            if (name === 'ip') options.select = () => field(input.closest('.proxy-row'), 'port').focus();
+        } else return;
+        const widget = $(input).autocomplete(options).autocomplete('instance');
+        if (name === 'servers' || name === 'template-host') {
+            widget._renderItem = (ul, item) => $('<li>').append($('<div>').text(item.value)
+                .append('<br>', document.createTextNode(item.desc || ''))).appendTo(ul);
+        }
+    }
+
+    function preset(form, key) {
+        const pass = key === 'https';
+        const tls = key === 'ssl';
+        const port = pass ? '443' : '80';
+        form.dataset.serverPort = port;
+        assign(form, {mode: pass ? 'tcp' : 'http', ssl: tls, backend_tls: false, port: tls ? '443' : port,
+            'template-port': port});
+        for (const input of form.querySelectorAll('[name=server_port], [name=port_check]')) input.value = port;
+        $(field(form, 'mode')).selectmenu('refresh');
+        sync(form);
+        if (tls && field(form, 'cert')) field(form, 'cert').closest('details').open = true;
+    }
+
+    function reset(form) {
+        const server = value(form, 'server');
+        const target = value(form, 'config_target');
+        form.reset();
+        delete form.dataset.serverPort;
+        $(form).find('.proxy-row').remove();
+        for (const group of form.querySelectorAll('[data-rows]')) {
+            if (Number(group.dataset.min)) addRow(group);
+        }
+        assign(form, {server, config_target: target});
+        $(form).find('select').not('[name=config_target]').selectmenu('refresh');
+        $(form).find('[name=config_target]').trigger('change');
+        sync(form);
+    }
+
+    return {init, serialize, validate, preset, reset, tags};
+})();
+
+$(function () {
+    $('.proxy-tabs .proxy-form').each(function () { HapSection.init(this); });
+    $('.proxy-tabs').on('click', '[data-section]', function (event) {
+        event.preventDefault();
+        const kind = this.dataset.section;
+        const form = document.getElementById('add-' + kind);
+        if (form && this.dataset.preset) HapSection.preset(form, this.dataset.preset);
+        const tab = $('#tabs > ul > li > a[href="#' + kind + '"]');
+        $('#tabs').tabs('option', 'active', tab.parent().index());
+        if (form?.classList.contains('proxy-form') && !$(form).find('[name=server]').val()) $(form).find('[name=server]').selectmenu('open');
+    }).on('tabsactivate', function (event, ui) {
+        const id = ui.newPanel.attr('id');
+        if (location.hash !== '#' + id) history.replaceState(null, '', '#' + id);
+        $('.menu li ul li').each(function () { activeSubMenu($(this), id); });
+    });
+    if ($('#serv-map').length) initAdminEditorSelects($('#maps .admin-fields').first());
+    $('#new-option').autocomplete({source: HapSection.tags, autoFocus: true, minLength: 0});
+    $('#option_table').on('change', 'input', function () { updateOptions(this.id.split('-')[2]); });
 	$('#add-option-new').click(function () {
 		$.ajax({
 			url: "/add/option/save",
@@ -304,455 +439,21 @@ $( function() {
 				if (data.indexOf('error:') != '-1') {
 					toastr.error(data);
 				} else {
-					$("#option_table").append(data);
+					$("#option_table tbody").append(data);
+					$("#new-option").val("");
 					setTimeout(function () {
 						$(".newoption").removeClass("update");
 					}, 2500);
-					$.getScript(overview);
 				}
 			}
 		});
-	});
-	$(":regex(id, template)").click(function () {
-		if ($(':regex(id, template)').is(':checked')) {
-			$(".prefix").show("fast");
-			$(".second-server").hide("fast");
-			$(".backend_server").hide("fast");
-			$(".send_proxy").hide("fast");
-			$("input[name=server_maxconn]").hide("fast");
-			$("input[name=port_check]").hide("fast");
-			$("[name=maxconn_name]").hide("fast");
-			$("[name=port_check_text]").hide("fast");
-			$(".prefix").attr('required', true);
-		} else {
-			$(".prefix").hide("fast");
-			$(".prefix").attr('required', false);
-			$(".second-server").show("fast");
-			$(".backend_server").show("fast")
-			$(".send_proxy").show("fast")
-			$("input[name=server_maxconn]").show("fast");
-			$("input[name=port_check]").show("fast");
-			$("[name=maxconn_name]").show("fast");
-			$("[name=port_check_text]").show("fast");
-		}
-	});
-	// $("#cache").checkboxradio("disable");
-	// $("#waf").checkboxradio("disable");
-	// $("#serv").on('selectmenuchange', function () {
-	// 	change_select_acceleration("");
-	// 	change_select_waf("");
-	// });
-	// $("#cache2").checkboxradio("disable");
-	// $("#waf2").checkboxradio("disable");
-	// $("#serv2").on('selectmenuchange', function () {
-	// 	change_select_acceleration("2");
-	// 	change_select_waf("2");
-	// });
-	// $("#cache3").checkboxradio("disable");
-	// $("#serv3").on('selectmenuchange', function () {
-	// 	change_select_acceleration("3");
-	// });
-	$('#compression').on("click", function () {
-		if ($('#compression').is(':checked')) {
-			$("#cache").checkboxradio("disable");
-			$("#cache").prop('checked', false);
-		} else {
-			change_select_acceleration("");
-		}
-	});
-	$('#compression2').on("click", function () {
-		if ($('#compression2').is(':checked')) {
-			$("#cache2").checkboxradio("disable");
-			$("#cache2").prop('checked', false);
-		} else {
-			change_select_acceleration('2');
-		}
-	});
-	$('#compression3').on("click", function () {
-		if ($('#compression3').is(':checked')) {
-			$("#cache3").checkboxradio("disable");
-			$("#cache3").prop('checked', false);
-		} else {
-			change_select_acceleration('3');
-		}
-	});
-	$('#cache').on("click", function () {
-		if ($('#cache').is(':checked')) {
-			$("#compression").checkboxradio("disable");
-			$("#compression").prop('checked', false);
-		} else {
-			$("#compression").checkboxradio("enable");
-		}
-	});
-	$('#cache2').on("click", function () {
-		if ($('#cache2').is(':checked')) {
-			$("#compression2").checkboxradio("disable");
-			$("#compression2").prop('checked', false);
-		} else {
-			$("#compression2").checkboxradio("enable");
-		}
-	});
-	$('#cache3').on("click", function () {
-		if ($('#cache3').is(':checked')) {
-			$("#compression3").checkboxradio("disable");
-			$("#compression3").prop('checked', false);
-		} else {
-			$("#compression3").checkboxradio("enable");
-		}
-	});
-	$("#add4").on("click", function () {
-		$("#tabs").tabs("option", "active", 4);
-	});
-	$("#add5").on("click", function () {
-		$("#tabs").tabs("option", "active", 5);
-	});
-	$("#add6").on("click", function () {
-		$("#tabs").tabs("option", "active", 6);
-		$("#userlist_serv").selectmenu("open");
-	});
-	$('[name=add-server-input]').click(function () {
-		$("[name=add_servers]").append(add_server_var);
-		changePortCheckFromServerPort();
-	});
-	$('[name=port]').on('input', function () {
-		let iNum = parseInt($('[name=port]').val());
-		$('[name=port_check]').val(iNum);
-		$('[name=server_port]').val(iNum);
-	});
-	changePortCheckFromServerPort();
-	$('#add-userlist-user').click(function () {
-		$('#userlist-users').append(add_userlist_var);
-	});
-	$('#add-userlist-group').click(function () {
-		$('#userlist-groups').append(add_userlist_group_var);
-	});
-	$('[name=add-peer-input]').click(function () {
-		$("[name=add_peers]").append(add_peer_var);
-	});
-	$('.advance-show-button').click(function () {
-		$('.advance').fadeIn();
-		$('.advance-show-button').css('display', 'none');
-		$('.advance-hide-button').css('display', 'block');
-		return false;
-	});
-	$('.advance-hide-button').click(function () {
-		$('.advance').fadeOut();
-		$('.advance-show-button').css('display', 'block');
-		$('.advance-hide-button').css('display', 'none');
-		return false;
-	});
-	$(".redirectListen").on("click", function () {
-		resetProxySettings();
-		$("#tabs").tabs("option", "active", 1);
-		$("#serv").selectmenu("open");
-	});
-	$(".redirectFrontend").on("click", function () {
-		resetProxySettings();
-		let TabId = 2;
-		$("#tabs").tabs("option", "active", TabId);
-		$("#serv" + TabId).selectmenu("open");
-	});
-	$(".redirectBackend").on("click", function () {
-		resetProxySettings();
-		let TabId = 3;
-		$("#tabs").tabs("option", "active", TabId);
-		$("#serv" + TabId).selectmenu("open");
-	});
-	$(".redirectSsl").on("click", function () {
-		$("#tabs").tabs("option", "active", 4);
-		$("#serv5").selectmenu("open");
-	});
-	let tcp_note = 'The check is valid when the server answers with a <b>SYN/ACK</b> packet'
-	let ssl_note = 'The check is valid if the server answers with a valid SSL server <b>hello</b> message'
-	let httpchk_note = 'The check is valid if the server answers with a status code of <b>2xx</b> or <b>3xx</b>. You can ' +
-		'add a page for checking and Domain name'
-	let ldap_note = 'The check is valid if the server response contains a successful <b>resultCode</b>.\n' +
-		'<p>You must configure the LDAP servers according to this check to allow anonymous binding. ' +
-		'You can do this with an IP alias on the server side that allows only HAProxy IP addresses to bind to it.</p>'
-	let mysql_note = 'The check is valid if the server response contains a successful <b>Authentication</b> request'
-	let pgsql_note = 'The check is valid if the server response contains a successful <b>Authentication</b> request'
-	let redis_note = 'The check is valid if the server response contains the string <b>+PONG</b>'
-	let smtpchk_note = 'The check is valid if the server response code starts with <b>\'2\'</b>'
-	for (let section_type of ['listen', 'frontend']) {
-		$("#" + section_type + "_blacklist-hide-input").autocomplete({
-			source: function (request, response) {
-				if (request.term === "") {
-					request.term = 1
-				}
-				$.ajax({
-					url: "/add/haproxy/bwlists/black/" + $("#group_id").val(),
-					success: function (data) {
-						data = data.replace(/\s+/g, ' ');
-						response(data.split(" "));
-					}
-				});
-			},
-			autoFocus: true,
-			minLength: -1
-		});
-		$("#" + section_type + "_whitelist-hide-input").autocomplete({
-			source: function (request, response) {
-				if (request.term == "") {
-					request.term = 1
-				}
-				$.ajax({
-					url: "/add/haproxy/bwlists/white/" + $("#group_id").val(),
-					success: function (data) {
-						data = data.replace(/\s+/g, ' ');
-						response(data.split(" "));
-					}
-				});
-			},
-			autoFocus: true,
-			minLength: -1
-		});
-
-		$("#" + section_type + "_blacklist_checkbox").click(function () {
-			if ($("#" + section_type + "_blacklist_checkbox").is(':checked')) {
-				$("#" + section_type + "_blacklist-hide").show("fast");
-				$("#" + section_type + "_blacklist-hide-input").attr('required', true);
-			} else {
-				$("#" + section_type + "_blacklist-hide").hide("fast");
-				$("#" + section_type + "_blacklist-hide-input").prop('required', false);
-			}
-		});
-
-		$("#" + section_type + "_whitelist_checkbox").click(function () {
-			if ($("#" + section_type + "_whitelist_checkbox").is(':checked')) {
-				$("#" + section_type + "_whitelist-hide").show("fast");
-				$("#" + section_type + "_whitelist-hide-input").attr('required', true);
-			} else {
-				$("#" + section_type + "_whitelist-hide").hide("fast");
-				$("#" + section_type + "_whitelist-hide-input").prop('required', false);
-			}
-		});
-		$("#path-cert-" + section_type).autocomplete({
-			source: function (request, response) {
-				let server = $("#add-" + section_type + " select[name='server'] option:selected");
-				if (!checkIsServerFiled("#add-" + section_type + " select[name='server'] option:selected")) return false;
-				$.ajax({
-					url: "/add/certs/" + server.val() + "?cert_type=pem",
-					success: function (data) {
-						data = data.replace(/\s+/g, ' ');
-						response(data.split(" "));
-					}
-				});
-			},
-			autoFocus: true,
-			minLength: -1
-		});
-	}
-	for (let section_type of ['listen', 'backend']) {
-		$("#" + section_type + "_checks").on('selectmenuchange', function () {
-			let health_check_val = $("#" + section_type + "_checks").val();
-			if (health_check_val === "tcp-check") {
-				$("#" + section_type + "_checks_note").html(tcp_note)
-			}
-			if (health_check_val === "ssl-hello-chk") {
-				$("#" + section_type + "_checks_note").html(ssl_note)
-			}
-			if (health_check_val === "httpchk") {
-				$("#" + section_type + "_checks_note").html(httpchk_note);
-				$("#" + section_type + "_checks_http").show();
-				$("#" + section_type + "_checks_http_path").attr('required', 'true');
-			} else {
-				$("#" + section_type + "_checks_http").hide();
-				$("#" + section_type + "_checks_http_path").removeAttr('required');
-				$("#" + section_type + "_checks_http_domain").removeAttr('required');
-			}
-			if (health_check_val === "ldap-check") {
-				$("#" + section_type + "_checks_note").html(ldap_note)
-			}
-			if (health_check_val === "mysql-check") {
-				$("#" + section_type + "_checks_note").html(mysql_note)
-			}
-			if (health_check_val === "pgsql-check") {
-				$("#" + section_type + "_checks_note").html(pgsql_note)
-			}
-			if (health_check_val === "redis-check") {
-				$("#" + section_type + "_checks_note").html(redis_note)
-			}
-			if (health_check_val === "smtpchk") {
-				$("#" + section_type + "_checks_note").html(smtpchk_note)
-			}
-			if (health_check_val === "") {
-				$("#" + section_type + "_checks_note").html('')
-			}
-		});
-		$("#ssl-dis-check-" + section_type).click(function () {
-			if ($('#ssl-dis-check-' + section_type).is(':checked')) {
-				$("#ssl-check-" + section_type).checkboxradio("disable");
-				$("#ssl-check-" + section_type).prop("checked", false);
-				$("#ssl-check-" + section_type).checkboxradio("refresh");
-			} else {
-				$("#ssl-check-" + section_type).checkboxradio("enable");
-				$("#ssl-check-" + section_type).prop("checked", true);
-				$("#ssl-check-" + section_type).checkboxradio("refresh");
-			}
-		});
-		$("#" + section_type + "_circuit_breaking").click(function () {
-			if ($("#" + section_type + "_circuit_breaking").is(':checked')) {
-				$("#" + section_type + "_circuit_breaking_div").show("fast");
-			} else {
-				$("#" + section_type + "_circuit_breaking_div").hide("fast");
-			}
-		});
-		$("#" + section_type + "_cookie").click(function () {
-			if ($("#" + section_type + "_cookie").is(':checked')) {
-				$("#" + section_type + "_cookie_name").attr('required', true);
-				$("#" + section_type + "_cookie_div").show("fast");
-			} else {
-				$("#" + section_type + "_cookie_name").attr('required', false);
-				$("#" + section_type + "_cookie_div").hide("fast");
-				$("#" + section_type + "_dynamic-cookie-key").attr('required', false);
-			}
-		});
-		$("#" + section_type + "_dynamic").click(function () {
-			if ($("#" + section_type + "_dynamic").is(':checked')) {
-				$("#" + section_type + "_dynamic-cookie-key").attr('required', true);
-				$("#" + section_type + "_dynamic_div").show("slide", "fast");
-			} else {
-				$("#" + section_type + "_dynamic-cookie-key").attr('required', false);
-				$("#" + section_type + "_dynamic_div").hide("slide", "fast");
-			}
-		});
-	}
-	for (let section_type of ['listen', 'frontend', 'backend']) {
-		$("#add_" + section_type + "_header").on("click", function () {
-			$("#" + section_type + "_header_div").show();
-			$("#" + section_type + "_add_header").show();
-			$("#add_" + section_type + "_header").hide();
-		});
-		$("#" + section_type + "_add_header").click(function () {
-			make_actions_for_adding_header('#' + section_type + '_header_div');
-		});
-		$("#add_" + section_type + "_acl").on("click", function () {
-			$("#" + section_type + "_acl").show();
-			$("#" + section_type + "_add_acl").show();
-			$("#add_" + section_type + "_acl").hide();
-		});
-		$("#" + section_type + "_add_acl").click(function () {
-			make_actions_for_adding_acl_rule('#' + section_type + '_acl');
-			if (section_type === 'listen') {
-				$("#" + section_type + "_acl").find('option[value=5]').remove();
-			}
-		});
-		$("#add_bind_" + section_type).click(function () {
-			make_actions_for_adding_bind('#' + section_type + '_bind');
-		});
-		$("#https-" + section_type).click(function () {
-			if ($('#https-' + section_type).is(':checked')) {
-				$("#https-hide-" + section_type).show("fast");
-				$("#path-cert-" + section_type).attr('required', true);
-			} else {
-				$("#https-hide-" + section_type).hide("fast");
-				$("#path-cert-" + section_type).prop('required', false);
-			}
-		});
-		$("#options-" + section_type + "-show").click(function () {
-			if ($("#options-" + section_type + "-show").is(':checked')) {
-				$("#options-" + section_type + "-show-div").show("fast");
-			} else {
-				$("#options-" + section_type + "-show-div").hide("fast");
-			}
-		});
-		let tableId = 3;
-		if (section_type === 'listen') {
-			tableId = 1;
-		} else if (section_type === 'frontend') {
-			tableId = 2
-		}
-		$("#create-http-" + section_type).on("click", function () {
-			resetProxySettings();
-			createHttp(tableId, section_type);
-		});
-		$("#create-ssl-" + section_type).on("click", function () {
-			resetProxySettings();
-			createSsl(tableId, section_type);
-		});
-		$("#create-https-" + section_type).on("click", function () {
-			resetProxySettings();
-			createHttps(tableId, section_type);
-		});
-	}
-	$("#serv").on('selectmenuchange', function () {
-		$('#name').focus();
-	});
-	$("#serv2").on('selectmenuchange', function () {
-		$('#new_frontend').focus();
-	});
-	$("#serv3").on('selectmenuchange', function () {
-		$('#new_backend').focus();
-	});
-	$("#userlist_serv").on('selectmenuchange', function () {
-		$('#new_userlist').focus();
 	});
 });
-function resetProxySettings() {
-	$('[name=ip]').val('');
-	$('[name=port]').val('');
-	$('[name=server_port]').val('');
-	$('input:checkbox').prop( "checked", false );
-	$('[name=ssl-check]').prop( "checked", true );
-	$('[name=ssl-dis-check]').prop( "checked", false );
-	$('[name=check-servers]').prop( "checked", true );
-	$('input:checkbox').not('.config-viewer input').checkboxradio("refresh");
-	$('.advance-show').fadeIn();
-	$('.advance').fadeOut();
-	$('[id^=https-hide]').hide();
-	$('[name=mode]').val('http');
-	$('select').selectmenu('refresh');
-	$("#path-cert-listen" ).attr('required',false);
-	$("#path-cert-frontend" ).attr('required',false);
-}
-function createHttp(TabId, proxy) {
-	$('[name=port]').val('80');
-	$('[name=server_port]').val('80');
-	$( "#tabs" ).tabs( "option", "active", TabId );
-	if (TabId == 1) {
-		TabId = '';
-	}
-	$( "#serv"+TabId ).selectmenu( "open" );
-	history.pushState('Add '+proxy, 'Add '+proxy, '#'+proxy)
-}
-function createSsl(TabId, proxy) {
-	$('[name=port]').val('443');
-	$('[name=server_port]').val('80');
-	$('.advance-show').fadeOut();
-	$('.advance').fadeIn()
-	$( "#tabs" ).tabs( "option", "active", TabId );
-	$( "#https-hide-"+proxy).show("fast");
-	$('#https-'+proxy).prop( "checked", true );
-	$('#ssl-dis-check-'+proxy).prop( "checked", true );
-	$('#ssl-check-'+proxy).prop( "checked", false );
-	$('#ssl-check-'+proxy).checkboxradio('disable');
-	$('input:checkbox').not('.config-viewer input').checkboxradio("refresh");
-	$("#path-cert-"+proxy ).attr('required',true);
-	if (TabId == 1) {
-		TabId = '';
-	}
-	$( "#serv"+TabId ).selectmenu( "open" );
-	history.pushState('Add'+proxy, 'Add'+proxy, 'haproxy#'+proxy)
-}
-function createHttps(TabId, proxy) {
-	$('[name=port]').val('443');
-	$('[name=server_port]').val('443');
-	$('.advance-show').fadeOut();
-	$('.advance').fadeIn();
-	$( "#tabs" ).tabs( "option", "active", TabId );
-	$('#'+proxy+'-mode-select').val('tcp');
-	$('#'+proxy+'-mode-select').selectmenu('refresh');
-	if (TabId == 1) {
-		TabId = '';
-	}
-	$( "#serv"+TabId ).selectmenu( "open" );
-	history.pushState('Add'+proxy, 'Add'+proxy, 'haproxy#'+proxy)
-}
 function confirmDeleteOption(id) {
 	$("#dialog-confirm").dialog({
 		resizable: false,
 		height: "auto",
-		width: 400,
+		width: Math.min(400, window.innerWidth - 24),
 		modal: true,
 		title: delete_word + " " + $('#option-body-' + id).val() + "?",
 		buttons: [{
@@ -798,7 +499,7 @@ function updateOptions(id) {
 			if (data.indexOf('error:') != '-1') {
 				toastr.error(data);
 			} else {
-				$("#option-" + id).Class("update", 1000);
+				$("#option-" + id).addClass("update");
 				setTimeout(function () {
 					$("#option-" + id).removeClass("update");
 				}, 2500);
@@ -806,32 +507,6 @@ function updateOptions(id) {
 		}
 	});
 }
-function change_select_acceleration(id) {
-	$.ajax({
-		url: "/service/haproxy/" + $('#serv' + id + ' option:selected').val() + "/status",
-		contentType: "application/json; charset=utf-8",
-		success: function (data) {
-			if (parseFloat(data.Version.split('-')[0]) < parseFloat('1.8') || data.Version == ' ') {
-				$("#cache" + id).checkboxradio("disable");
-			} else {
-				$("#cache" + id).checkboxradio("enable");
-			}
-		}
-	});
-}
-// function change_select_waf(id) {
-// 	$.ajax({
-// 		url: "/service/haproxy/" + $('#serv' + id + ' option:selected').val() + "/status",
-// 		contentType: "application/json; charset=utf-8",
-// 		success: function (data) {
-// 			if (parseFloat(data.Version.split('-')[0]) < parseFloat('1.8') || data.Version == ' ') {
-// 				$("#waf" + id).checkboxradio("disable");
-// 			} else {
-// 				$("#waf" + id).checkboxradio("enable");
-// 			}
-// 		}
-// 	});
-// }
 function createMap() {
 	let map_name = $('#new_map_name').val()
 	map_name = escapeHtml(map_name);
@@ -875,7 +550,9 @@ function editMap(map) {
 			$("#dialog-confirm-map-edit").dialog({
 				resizable: false,
 				height: "auto",
-				width: 650,
+				width: Math.min(650, window.innerWidth - 24),
+				maxHeight: window.innerHeight - 24,
+				classes: {'ui-dialog': 'admin-editor-dialog'},
 				modal: true,
 				title: edit_word + " " + map,
 				buttons: [{
@@ -970,7 +647,7 @@ function confirmDeleting(deleting_thing, id, dialog_id, color) {
 	$( "#dialog-confirm" ).dialog({
 		resizable: false,
 		height: "auto",
-		width: 400,
+		width: Math.min(400, window.innerWidth - 24),
 		modal: true,
 		title: delete_word + " " + deleting_thing + " " +id + "?",
 		buttons: [{
@@ -993,135 +670,5 @@ function confirmDeleting(deleting_thing, id, dialog_id, color) {
 				$(dialog_id).dialog( "open" );
 			}
 		}]
-	});
-}
-function deleteId(id) {
-	$('#' + id).remove();
-	if ($('#listen_bind > p').length == 0) {
-		$('#listen_bind').hide();
-	}
-	if ($('#frontend_bind > p').length == 0) {
-		$('#frontend_bind').hide();
-	}
-	if ($('#backend_bind > p').length == 0) {
-		$('#backend_bind').hide();
-	}
-}
-var if_word = translate_div.attr('data-if-title');
-var then_word = translate_div.attr('data-then');
-var acl_option = '<p id="new_acl_p" style="border-bottom: 1px solid #ddd; padding-bottom: 10px;">\n' +
-		'<b class="padding10" data-acl-label="if"></b>\n' +
-		'<select name="acl_if">\n' +
-		'\t<option selected>Select if</option>\n' +
-		'\t<option value="1">Host name starts with</option>\n' +
-		'\t<option value="2">Host name ends with</option>\n' +
-		'\t<option value="3">Path starts with</option>\n' +
-		'\t<option value="4">Path ends with</option>\n' +
-		'\t<option value="6">Src ip</option>\n' +
-		'</select> ' +
-		'<b class="padding10" data-acl-label="value"></b>\n' +
-		'<input type="text" name="acl_value" class="form-control">\n' +
-		'<b class="padding10" data-acl-label="then"></b>\n' +
-		'<select name="acl_then">\n' +
-		'\t<option selected>Select then</option>\n' +
-		'\t<option value="5">Use backend</option>\n' +
-		'\t<option value="2">Redirect to</option>\n' +
-		'\t<option value="3">Allow</option>\n' +
-		'\t<option value="4">Deny</option>\n' +
-		'\t<option value="6">Return</option>\n' +
-		'\t<option value="7">Set-header</option>\n' +
-		'</select>\n' +
-		'<b class="padding10" data-acl-label="value"></b>\n' +
-		'<input type="text" name="acl_then_value" class="form-control" value="" title="Required if\" then\" is \"Use backend\" or \"Redirect\"">\n' +
-		'<span class="minus minus-style" id="new_acl_rule_minus" title="Delete this ACL"></span>' +
-		'</p>'
-function make_actions_for_adding_acl_rule(section_id) {
-	let random_id = makeid(3);
-	const row = $(acl_option);
-	row.find('[data-acl-label="if"]').text(if_word);
-	row.find('[data-acl-label="then"]').text(then_word);
-	row.find('[data-acl-label="value"]').text(value_word);
-	$(section_id).append(row);
-	$('#new_acl_rule_minus').attr('onclick', 'deleteId(\''+random_id+'\')');
-	$('#new_acl_rule_minus').attr('id', '');
-	$('#new_acl_p').attr('id', random_id);
-	$('#new_acl_rule_minus').attr('id', '');
-	$.getScript(awesome);
-	$( "select" ).selectmenu();
-	$('[name=acl_if]').selectmenu({width: 180});
-	$('[name=acl_then]').selectmenu({width: 180});
-}
-var header_option = '<p style="border-bottom: 1px solid #ddd; padding-bottom: 10px;" id="new_header_p">\n' +
-	'<select name="headers_res">' +
-	'<option value="http-response">response</option>' +
-	'<option value="http-request">request</option>' +
-	'</select>' +
-	'<select name="headers_method">' +
-	'<option value="add-header">add-header</option>' +
-	'<option value="set-header">set-header</option>' +
-	'<option value="del-header">del-header</option>' +
-	'</select>' +
-	'\t<b class="padding10" data-header-label="name"></b>' +
-	'\t<input name="header_name" class="form-control">' +
-	'\t<b class="padding10" data-header-label="value"></b>' +
-	'\t<input name="header_value" class="form-control" placeholder="Leave blank if using del-header">' +
-	'\t<span class="minus minus-style" id="new_header_minus" title="Delete this header"></span>' +
-	'</p>'
-function make_actions_for_adding_header(section_id) {
-	let random_id = makeid(3);
-	const row = $(header_option);
-	row.find('[data-header-label="name"]').text(name_word);
-	row.find('[data-header-label="value"]').text(value_word);
-	$(section_id).append(row);
-	$('#new_header_minus').attr('onclick', 'deleteId(\''+random_id+'\')');
-	$('#new_header_minus').attr('id', '');
-	$('#new_header_p').attr('id', random_id);
-	$('#new_header_minus').attr('id', '');
-	$.getScript(awesome);
-	$( "select" ).selectmenu();
-	$('[name=headers_method]').selectmenu({width: 180});
-}
-var bind_option = '<p id="new_bind_p"><input type="text" name="ip" size="15" placeholder="Any" class="form-control ui-autocomplete-input" autocomplete="off">' +
-	'<b>:</b> ' +
-	'<input type="text" name="port" size="5" style="" required="" placeholder="8080" title="Port for bind listen" class="form-control" autocomplete="off"> ' +
-	'<span class="minus minus-style" id="new_bind_minus" title="Remove the IP-port pair"></span>'
-function make_actions_for_adding_bind(section_id) {
-	let random_id = makeid(3);
-	$(section_id).append(bind_option);
-	$('#new_bind_minus').attr('onclick', 'deleteId(\''+random_id+'\')');
-	$('#new_bind_minus').attr('id', '');
-	$('#new_bind_p').attr('id', random_id);
-	$('#new_bind_minus').attr('id', '');
-	$.getScript(awesome);
-	$( "select" ).selectmenu();
-	let serv = 'serv2'
-	if(section_id == '#listen_bind') {
-		serv = 'serv'
-	}
-	$( "#"+random_id + " > input[name=ip]").autocomplete({
-		source: function (request, response) {
-			if (request.term == "") {
-				request.term = 1
-			}
-			$.ajax({
-				url: "/server/" + $("#" + serv).val() + "/ip",
-				contentType: "application/json; charset=utf-8",
-				success: function (data) {
-					response(data);
-				}
-			});
-		},
-		autoFocus: true,
-		minLength: -1,
-		select: function (event, ui) {
-			$("#" + random_id + " > input[name=port]").focus();
-		}
-	});
-}
-
-function changePortCheckFromServerPort() {
-	$('[name=server_port]').on('input', function () {
-		let iNum = parseInt($($(this)).val());
-		$($(this)).next().val(iNum);
 	});
 }

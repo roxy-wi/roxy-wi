@@ -1,0 +1,301 @@
+{% set balance_params = {'roundrobin':'roundrobin','source':'source','leastconn':'leastconn','first':'first',
+'rdp-cookie':'rdp-cookie', 'uri':'uri', 'uri whole':'uri whole', 'static-rr': 'static-rr',
+'url_param userid':'url_param userid'} %}
+{% set checks = {'':lang.add_page.desc.def_check,'tcp-check':'Check a TCP Port', 'ssl-hello-chk':'Check a SSL Port',
+'httpchk':'Check a HTTP service', 'ldap-check':'Check a LDAP service', 'mysql-check':'Check a MySql Service',
+'pgsql-check':'Check a PgSQL Service', 'redis-check': 'Check a Redis Service', 'smtpchk':'Check a SMTP service'} %}
+{% set observe = {'layer7':'layer7', 'layer4': 'layer4'} %}
+{% set on_error = {'mark-down':'mark-down', 'fastinter': 'fastinter', 'fail-check':'fail-check',
+'sudden-death':'sudden-death'} %}
+{% set header_res = {'http-response': 'response', 'http-request': 'request'} %}
+{% set header_params = {'add-header': 'add-header', 'set-header': 'set-header', 'del-header': 'del-header'} %}
+{% set if_values = {'1':'Host name starts with','2':'Host name ends with','3':'Path starts with','4':'Path ends with', '6': 'Src ip'} %}
+{% from 'include/input_macros.html' import select %}
+{% set w = lang.words %}
+{% set help = lang.add_page.desc %}
+
+{% macro field(name, label, value='', placeholder='', type='text', id='', hint='', required=false, minimum=none, maximum=none) %}
+    <div class="admin-field">
+        <label{% if id %} for="{{ id }}"{% endif %}>{{ label }}</label>
+        <input type="{{ type }}" name="{{ name }}" {% if id %}id="{{ id }}"{% endif %}
+               value="{{ value }}" placeholder="{{ placeholder }}" autocomplete="{{ 'new-password' if type == 'password' else 'off' }}"
+               {% if hint %}title="{{ hint }}" data-help="{{ hint }}"{% endif %}
+               {% if required %}required{% endif %}{% if minimum is not none %} min="{{ minimum }}"{% endif %}{% if maximum is not none %} max="{{ maximum }}"{% endif %}>
+    </div>
+{% endmacro %}
+
+{% macro choice(name, label, options, id='', selected='') %}
+    <div class="admin-field">
+        <label{% if id %} for="{{ id }}"{% endif %}>{{ label }}</label>
+        <select name="{{ name }}" {% if id %}id="{{ id }}"{% endif %}>
+            {% for key, text in options.items() %}
+                <option value="{{ key }}"{% if key == selected %} selected{% endif %}>{{ text }}</option>
+            {% endfor %}
+        </select>
+    </div>
+{% endmacro %}
+
+{% macro flag(name, label, hint='', checked=false, id='') %}
+    <label class="setting-control admin-check"{% if hint %} title="{{ hint }}" data-help="{{ hint }}"{% endif %}>
+        <input type="checkbox" name="{{ name }}"{% if id %} id="{{ id }}"{% endif %}{% if checked %} checked{% endif %}>
+        <span>{{ label }}</span>
+    </label>
+{% endmacro %}
+
+{% macro rows(key, title, minimum=0) %}
+    <div data-rows="{{ key }}" data-min="{{ minimum }}">
+        <template>
+            <div class="admin-fields proxy-row">
+                {{ caller() }}
+                <button type="button" class="rw-icon-button" data-remove aria-label="{{ w.delete|title }} {{ title }}">
+                    <span aria-hidden="true">×</span>
+                </button>
+            </div>
+        </template>
+        <button type="button" class="rw-button rw-button-secondary" data-add>
+            <i class="fas fa-plus" aria-hidden="true"></i>{{ w.add|title }} {{ title }}
+        </button>
+    </div>
+{% endmacro %}
+
+{% macro section(kind, editing=false) %}
+    {% set incoming = kind in ('listen', 'frontend') %}
+    {% set outgoing = kind in ('listen', 'backend') %}
+    {% set ids = {'listen': ('serv','listener'), 'frontend': ('serv2','new_frontend'), 'backend': ('serv3','new_backend'),
+                  'peers': ('peers_serv','peers-name'), 'userlist': ('userlist_serv','new_userlist')} %}
+    {% set server_id, name_id = ids[kind] %}
+    {% set title = {'listen': w.listener|title, 'frontend': 'Frontend', 'backend': 'Backend', 'peers': 'Peers', 'userlist': 'Userlist'}[kind] %}
+    {% set names = {'listen':'web_80', 'frontend':'fe_web', 'backend':'be_web', 'userlist':'basic-auth-list', 'peers':'cluster'} %}
+    {% set descriptions = {'listen':help.listener_desc1, 'frontend':help.front_desc1, 'backend':help.back_des1,
+                           'peers':help.peers, 'userlist':help.userlist_desc} %}
+    <form class="proxy-form" id="add-{{ kind }}" method="post" data-kind="{{ kind }}" data-group="{{ g.user_params['group_id'] }}" novalidate autocomplete="off">
+        <section class="rw-panel">
+            <h3>{{ title }}</h3>
+            <div class="admin-fields proxy-target">
+                {% if not editing %}
+                    <div class="admin-field">
+                        <label for="{{ server_id }}">{{ w.server|title }}</label>
+                        {{ select(server_id, name='server', values=g.user_params['servers'], is_servers=true, by_id=kind != 'userlist') }}
+                    </div>
+                    <div class="admin-field" data-target hidden>
+                        <label for="{{ kind }}-config-target">{{ lang.config_files.target }}</label>
+                        <select id="{{ kind }}-config-target" name="config_target" disabled></select>
+                    </div>
+                {% endif %}
+                {{ field('name', w.name|title, placeholder=names[kind], id=name_id, hint=help.listener_desc2, required=true) }}
+            </div>
+            {% if incoming or outgoing %}
+                <div class="admin-fields proxy-main">
+                    {% set modes = {'http':'HTTP','tcp':'TCP','log':'Log'} if outgoing else {'http':'HTTP','tcp':'TCP'} %}
+                    {{ choice('mode', w.mode|title, modes, kind ~ '-mode-select') }}
+                    {% if incoming %}
+                        {{ field('maxconn', 'Maxconn', 2000, type='number', minimum=0, hint=help.maxconn_fix) }}
+                    {% endif %}
+                    {% if outgoing %}
+                        {{ choice('balance', w.balance|title, balance_params, 'balance' if kind == 'listen' else 'backend-balance', 'roundrobin') }}
+                    {% else %}
+                        {{ field('backends', w.default_backend|capitalize, placeholder='be_web', id='backends', hint=help.no_def_backend) }}
+                    {% endif %}
+                </div>
+            {% endif %}
+            {% if not editing %}
+                <details class="admin-note">
+                    <summary>{{ w.help|title }}</summary>
+                    <p>{{ descriptions[kind] }}</p>
+                    <p>{{ lang.phrases.master_slave }}</p>
+                    {% if incoming or outgoing %}<p>{{ help.listener_desc2 }} {{ help.listener_desc3 }}</p>{% endif %}
+                    {% if kind == 'frontend' %}
+                        {{ help.def_backend }}, <a href="#backend" data-section="backend">{{ help.def_backend_exit }}</a>.
+                    {% endif %}
+                </details>
+            {% endif %}
+        </section>
+
+        {% if incoming %}
+            <details class="rw-panel" open>
+                <summary>Bind <span data-count="binds"></span></summary>
+                {% call rows('binds', 'bind', 1) %}
+                    {{ field('ip', 'IP', placeholder='*', hint=help.ip_port) }}
+                    {{ field('port', w.port|title, placeholder='80', type='number', minimum=2, maximum=65535, hint=help.port_for_bind, required=true) }}
+                {% endcall %}
+            </details>
+        {% endif %}
+
+        {% if incoming or outgoing %}
+            <details class="rw-panel" data-http>
+                <summary>SSL / TLS</summary>
+                <div class="admin-fields">
+                    {% if incoming %}
+                        {{ flag('ssl', 'TLS · HAProxy', help.ssl_offloading, id='https-' ~ kind) }}
+                        <div data-when="ssl">{{ flag('http2', 'HTTP/2', help.enable_http2, id=kind ~ '-http2') }}</div>
+                        <div data-when="ssl" class="admin-field-wide">
+                            {{ field('cert', 'PEM', placeholder='example.com.pem', id='path-cert-' ~ kind, required=true) }}
+                            <a class="admin-note" href="{{ url_for('service.ssl_service', service='haproxy') }}" target="_blank" rel="noopener">{{ w.add|title }} PEM</a>
+                        </div>
+                    {% endif %}
+                    {% if outgoing %}
+                        {{ flag('backend_tls', 'TLS · Backend', id='backend-tls-' ~ kind) }}
+                        <div data-when="backend_tls">{{ flag('ssl-check', lang.add_page.buttons.disable_ssl_verify, id='ssl-check-' ~ kind) }}</div>
+                    {% endif %}
+                </div>
+            </details>
+        {% endif %}
+
+        {% if outgoing %}
+            <details class="rw-panel" open>
+                <summary>{{ w.servers|title }} <span data-count="backend_servers"></span></summary>
+                <div class="admin-fields">
+                    {{ flag('template', 'server-template', help.server_template, id='template-' ~ kind) }}
+                </div>
+                <div class="admin-fields proxy-main" data-when="template">
+                    {{ field('template-prefix', 'Prefix', placeholder='web', required=true) }}
+                    {{ field('template-number', 'Count', 3, type='number', minimum=1, required=true) }}
+                    {{ field('template-host', 'IP / DNS', placeholder='app.example.com', required=true) }}
+                    {{ field('template-port', w.port|title, type='number', minimum=2, maximum=65535, required=true) }}
+                    <a href="https://docs.haproxy.org/3.2/configuration.html#4.2-server-template" target="_blank" rel="noopener">{{ w.help|title }} · server-template</a>
+                </div>
+                <div data-unless="template">
+                    {% call rows('backend_servers', w.server, 1) %}
+                        {{ field('servers', 'IP / DNS', placeholder='app.example.com', required=true) }}
+                        {{ field('server_port', w.port|title, type='number', minimum=1, maximum=65535, required=true) }}
+                        {{ field('port_check', lang.phrases.port_check|capitalize, type='number', minimum=1, maximum=65535, hint=help.port_check) }}
+                        {{ field('server_maxconn', 'Maxconn', 200, type='number', minimum=0, required=true) }}
+                        {{ flag('send_proxy', 'send-proxy') }}
+                        {{ flag('backup', 'backup') }}
+                    {% endcall %}
+                </div>
+            </details>
+            <details class="rw-panel">
+                <summary>{{ lang.haproxy_stats.server_health_check }} · Circuit breaker</summary>
+                <div class="admin-fields">
+                    {{ flag('check-servers', w.enable|title, checked=true, id='check-servers-' ~ kind) }}
+                    {{ choice('health_check', w.type|title, checks, kind ~ '_checks') }}
+                </div>
+                <p class="admin-note" data-check-help></p>
+                <div class="admin-fields" data-when="health_check" data-value="httpchk">
+                    {{ field('checks_http_path', 'URI', '/', required=true) }}
+                    {{ field('checks_http_domain', 'Host', placeholder='localhost') }}
+                </div>
+                <div class="admin-fields proxy-main" data-when="check-servers">
+                    {{ field('inter', 'Inter (ms)', 1000, type='number', minimum=1, required=true) }}
+                    {{ field('rise', 'Rise', 2, type='number', minimum=1, required=true) }}
+                    {{ field('fall', 'Fall', 5, type='number', minimum=1, required=true) }}
+                </div>
+                <div class="admin-fields">
+                    {{ flag('circuit_breaking', 'Circuit breaker', help.circuit_breaking, id=kind ~ '_circuit_breaking') }}
+                </div>
+                <div class="admin-fields proxy-main" data-when="circuit_breaking">
+                    {{ choice('circuit_breaking_observe', 'Observe', observe) }}
+                    {{ field('circuit_breaking_error_limit', 'Error limit', 50, type='number', minimum=1, required=true) }}
+                    {{ choice('circuit_breaking_on_error', 'On error', on_error) }}
+                    <a href="https://roxy-wi.org/description/circuit-breaking" target="_blank" rel="noopener">{{ w.help|title }} · Circuit breaker</a>
+                </div>
+            </details>
+        {% endif %}
+
+        {% if incoming or outgoing %}
+            <details class="rw-panel">
+                <summary>ACL <span data-count="acls"></span></summary>
+                {% set actions = {'2':'Redirect to','3':'Allow','4':'Deny','6':'Return','7':'Set-header'} %}
+                {% if kind == 'frontend' %}{% set _ = actions.update({'5':'Use backend'}) %}{% endif %}
+                {% call rows('acls', 'ACL') %}
+                    {{ choice('acl_if', w.if|title, if_values) }}
+                    {{ field('acl_value', w.value|title, required=true) }}
+                    {{ choice('acl_then', w.then|title, actions, selected='5' if kind == 'frontend' else '2') }}
+                    {{ field('acl_then_value', w.value|title) }}
+                {% endcall %}
+            </details>
+            <details class="rw-panel" data-http>
+                <summary>HTTP · {{ w.headers|title }} <span data-count="headers"></span></summary>
+                {% call rows('headers', w.headers) %}
+                    {{ choice('headers_res', w.type|title, header_res) }}
+                    {{ choice('headers_method', w.method|title, header_params) }}
+                    {{ field('header_name', w.name|title, placeholder='X-Request-ID', required=true) }}
+                    {{ field('header_value', w.value|title) }}
+                {% endcall %}
+            </details>
+            {% if outgoing %}
+                <details class="rw-panel" data-http>
+                    <summary>Cookie</summary>
+                    <div class="admin-fields">{{ flag('cookie', 'Cookie', help.cookie, id=kind ~ '_cookie') }}</div>
+                    <div class="admin-fields proxy-main" data-when="cookie">
+                        {{ field('cookie_name', w.name|title, required=true) }}
+                        {{ field('cookie_domain', w.domain|title, placeholder='example.com') }}
+                        {{ choice('rewrite', w.mode|title, {'':'—','rewrite':'rewrite','indirect':'indirect','insert':'insert'}) }}
+                        {% for key in ['prefix','nocache','postonly','dynamic'] %}
+                            {{ flag(key, key, help['c_' ~ key]) }}
+                        {% endfor %}
+                        <div data-when="dynamic">{{ field('dynamic-cookie-key', 'Dynamic cookie key', required=true) }}</div>
+                    </div>
+                </details>
+            {% endif %}
+            {% if incoming %}
+                <details class="rw-panel">
+                    <summary>{{ w.protection|title }} · WAF</summary>
+                    <div class="admin-fields proxy-main proxy-protection">
+                        {% for color in ['whitelist', 'blacklist'] %}
+                            <div class="admin-field">
+                                {{ flag(color ~ '_checkbox', w[color]|title) }}
+                                <div data-when="{{ color }}_checkbox" hidden>
+                                    <input type="text" name="{{ color }}" aria-label="{{ w[color]|title }}"
+                                           placeholder="{{ color }}.lst" autocomplete="off" required>
+                                </div>
+                            </div>
+                        {% endfor %}
+                        {{ flag('ddos', 'DDoS') }}
+                        {{ flag('waf', 'WAF') }}
+                        <div data-http>{{ flag('slow_attack', 'Slow attack', help.slow_attack) }}</div>
+                        <div data-http>{{ flag('antibot', 'Antibot', help.antibot) }}</div>
+                    </div>
+                </details>
+            {% endif %}
+            <details class="rw-panel">
+                <summary>{{ w.options|title }} · {{ w.acceleration|title }}</summary>
+                <div class="admin-fields proxy-main" data-http>
+                    {{ flag('compression', w.compression|title, help.http_compression) }}
+                    {{ flag('cache', w.cache|title) }}
+                    {{ flag('ssl_offloading', 'HTTP → HTTPS', help.http_https) }}
+                    {{ flag('forward_for', 'Forward for', help.forward_for) }}
+                </div>
+                {% if outgoing %}
+                    <div class="admin-fields">{{ flag('redispatch', 'Redispatch', help.redispatch) }}</div>
+                {% endif %}
+                <div class="admin-fields">
+                    {{ field('directives', w.options|title, placeholder='http-request') }}
+                    {{ field('saved-options', w.saved|title ~ ' ' ~ w.options, hint=help.saved_options) }}
+                    <div class="admin-field admin-field-wide">
+                        <label for="{{ kind }}-options">{{ lang.add_page.buttons.set_options_m }}</label>
+                        <textarea name="option" id="{{ kind }}-options" rows="4" spellcheck="false"></textarea>
+                    </div>
+                </div>
+            </details>
+        {% elif kind == 'peers' %}
+            <section class="rw-panel">
+                {% call rows('peers', 'peer', 1) %}
+                    {{ field('servers_name', w.name|title, placeholder='haproxy1', required=true) }}
+                    {{ field('servers', 'IP / DNS', required=true) }}
+                    {{ field('server_port', w.port|title, type='number', minimum=2, maximum=65535, required=true) }}
+                {% endcall %}
+            </section>
+        {% elif kind == 'userlist' %}
+            <section class="rw-panel">
+                <h3>{{ w.groups|title }}</h3>
+                {% call rows('userlist_groups', w.group) %}
+                    {{ field('userlist-group', w.group|title, hint=help.userlist_group, required=true) }}
+                {% endcall %}
+                <h3>{{ w.users|title }}</h3>
+                {% call rows('userlist_users', w.user, 1) %}
+                    {{ field('userlist-user', w.username|title, required=true) }}
+                    {{ field('userlist-password', w.password|title, type='password', required=true, hint=help.userlist_pass) }}
+                    {{ field('userlist-user-group', w.groups|title, hint=help.userlist_user) }}
+                {% endcall %}
+            </section>
+        {% endif %}
+        {% if not editing %}
+            <div id="{{ kind }}-add-buttons" class="admin-flags">
+                <button type="button" id="{{ kind }}-generate-button" class="rw-button rw-button-secondary" data-generate>{{ w.generate|title }} {{ w.config }}</button>
+                <button type="submit" id="{{ kind }}-add-button" class="rw-button rw-button-primary">{{ w.add|title }} {{ title }}</button>
+            </div>
+        {% endif %}
+    </form>
+{% endmacro %}

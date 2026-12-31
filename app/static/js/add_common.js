@@ -17,20 +17,22 @@ $( function() {
                 if (data.status === 'failed') {
                     toastr.error(data);
                 } else {
-                    $("#servers_table").append(data.data);
+                    $("#servers_table tbody").append(data.data);
                     setTimeout(function () {
                         $(".newsavedserver").removeClass("update");
                     }, 2500);
-                    $.getScript(overview);
+                    $('#new-saved-servers, #new-saved-servers-description').val('');
                 }
             }
         });
     });
-    $("#servers_table input").change(function () {
+    $("#servers_table").on('change', 'input', function () {
 		let id = $(this).attr('id').split('-');
 		updateSavedServer(id[2])
 	});
-	$('[name=servers]').autocomplete({
+	const servers = $('[name=servers]').not('.proxy-form input');
+	if (!servers.length) return;
+	servers.autocomplete({
 		source: "/add/server/get/" + $('#group_id').val(),
 		autoFocus: true,
 		minLength: 1,
@@ -41,7 +43,7 @@ $( function() {
 	})
 		.autocomplete("instance")._renderItem = function (ul, item) {
 		return $("<li>")
-			.append("<div>" + item.value + "<br>" + item.desc + "</div>")
+			.append($('<div>').text(item.value).append('<br>', document.createTextNode(item.desc || '')))
 			.appendTo(ul);
 	};
 });
@@ -68,7 +70,7 @@ function confirmDeleteSavedServer(id) {
 	$("#dialog-confirm").dialog({
 		resizable: false,
 		height: "auto",
-		width: 400,
+		width: Math.min(400, window.innerWidth - 24),
 		modal: true,
 		title: delete_word + " " + $('#servers-ip-' + id).val() + "?",
 		buttons: [{

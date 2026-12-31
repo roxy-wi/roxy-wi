@@ -23,7 +23,8 @@
 
     {% if config.headers not in (none, 'None') -%}
         {%- for header in config.headers -%}
-    {{ header.path }} {{ header.method }} {{ header.name }} {{ header.value }}
+    {{ header.path }} {{ header.method }} {{ header.name }}{% if header.method != 'del-header' and header.value not in (none, 'None', '') %} {{ header.value }}{% endif %}
+
         {% endfor %}
     {% endif %}
 
@@ -46,24 +47,12 @@
 
     {% if config.acls not in (none, 'None') -%}
         {% for acl in config.acls -%}
-            {% if acl.acl_if in (1, 2)  -%}
-                {% if config.mode == 'tcp' -%}
-                    {% set acl_then_hdr = 'ssl_fc_sni -i' -%}
-                 {% elif config.mode == 'http' and config.ssl in (none, 'None') -%}
-                    {% set acl_then_hdr = 'hdr_beg(host) -i' -%}
-                 {% else -%}
-                    {% set acl_then_hdr = 'ssl_fc_sni -i' -%}
-                 {% endif %}
-    {{ acl_then[acl.acl_then] }} {{ acl.acl_then_value }} if { {{ acl_then_hdr }} {{ acl.acl_value }} }
-            {% elif acl.acl_if in (3, 4, 5) -%}
-    {{ acl_then[acl.acl_then] }} {{ acl.acl_then_value }} if { {{ acl_if[acl.acl_if] }} {{ acl.acl_value }} }
-            {% elif acl.acl_if == 6 -%}
-    acl return_{{ acl.acl_value }} {{ acl_if[acl.acl_if] }} {{ acl.acl_value }}
-    http-request return if return_{{ acl.acl_value }}
-            {% elif acl.acl_if == 7 -%}
-    acl set_header_{{ acl.acl_value }} {{ acl_if[acl.acl_if] }} {{ acl.acl_value }}
-    http-request set_header_ if set_header_{{ acl.acl_value }}
+            {% if acl.acl_if in (1, 2) and config.mode == 'tcp' -%}
+                {% set condition = 'req.ssl_sni -m ' ~ ('beg' if acl.acl_if == 1 else 'end') ~ ' -i' -%}
+            {% else -%}
+                {% set condition = acl_if[acl.acl_if] -%}
             {% endif -%}
+    {{ acl_then[acl.acl_then] }}{% if acl.acl_then_value not in (none, 'None', '') %} {{ acl.acl_then_value }}{% endif %} if { {{ condition }} {{ acl.acl_value }} }
         {% endfor -%}
     {% endif -%}
 
@@ -95,13 +84,14 @@
     {% endif -%}
 
     {% if config.cookie not in (none, 'None') -%}
-    cookie {{ config.cookie.name }} {% if config.cookie.domain not in (none, 'None') %} {{ config.cookie.domain }}{% endif %} {{ config.cookie.rewrite }} {{ config.cookie.prefix }} {{ config.cookie.nocache }} {{ config.cookie.postonly }} {{ config.cookie.dynamic }}
+    cookie {{ config.cookie.name }}{% if config.cookie.domain not in (none, 'None', '') %} domain {{ config.cookie.domain }}{% endif %}{% for flag in [config.cookie.rewrite, config.cookie.prefix, config.cookie.nocache, config.cookie.postonly, config.cookie.dynamic] if flag not in (none, 'None', '') %} {{ flag }}{% endfor %}
+
         {% if config.cookie.dynamic_key -%}
     dynamic-cookie-key {{ config.cookie.dynamic_key }}
         {% endif -%}
     {% endif -%}
 
-    {% if config.ssl not in (none, 'None') and config.mode == 'http' -%}
+    {% if config.ssl not in (none, 'None') and config.mode == 'http' and config.ssl.backend_tls | default(true) -%}
         {%- if config.ssl.ssl_check_backend -%}
             {%- set ssl_check_option = 'ssl verify required' -%}
         {%- else -%}
@@ -117,7 +107,7 @@
     {% endif -%}
 
     {% if config.option not in ('', none, 'None') -%}
-        {% for o in config.option.split('\\r\\n') -%}
+        {% for o in config.option.splitlines() -%}
     {{ o }}
         {% endfor -%}
     {% endif -%}
@@ -139,11 +129,12 @@
     {%- endif -%}
 
     {% if config.servers_template not in (none, 'None') -%}
-    server-template {{ config.servers_template.prefix }} {{ config.servers_template.count }} {{ config.servers_template.servers }}: {{ config.servers_template.port }} {{ check_option }}
+    {% set host = config.servers_template.servers | string -%}
+    server-template {{ config.servers_template.prefix }} {{ config.servers_template.count }} {{ '[' ~ host ~ ']' if ':' in host else host }}:{{ config.servers_template.port }} {{ check_option }} {{ ssl_check_option }}
     {% endif -%}
 
     {% if config.backends and config.backends != 'None' -%}
-    use_backend {{ config.backends }}
+    default_backend {{ config.backends }}
     {% endif %}
 
 

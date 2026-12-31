@@ -610,7 +610,7 @@ $( function() {
 		$("#show").css("cursor", "not-allowed");
 	}
 	$( "#tabs" ).tabs();
-	$( "select" ).not('#user-settings-form select, #log-viewer-form select, .haproxy-stats select, .installer select').selectmenu();
+	$( "select" ).not('#user-settings-form select, #log-viewer-form select, .haproxy-stats select, .installer select, .proxy-form select').selectmenu();
 
     $( "[title]" ).tooltip({
 		"content": function(){
@@ -618,7 +618,7 @@ $( function() {
 		},
 		show: {"delay": 1000}
 	});
-	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button, .settings-toggle, .installer button').button();
+	$( "input[type=submit], button" ).not('#auth button, #user-settings-form button, #log-viewer-form button, #overview-logs button, .config-viewer button, #haproxy-stats button, #proxy-stats button, .settings-toggle, .installer button, .proxy-tabs button').button();
 	$( "input[type=checkbox]" ).not('#user-settings-form input, #personal-token-form input, #log-viewer-form input, .config-viewer input, #haproxy-stats input, .installer input, .admin-check input').checkboxradio();
 	$( ".controlgroup" ).controlgroup();
 	initializeAppNavigation();
@@ -1217,8 +1217,8 @@ function showPassword(input, toggleButton) {
 	}
 }
 function removeData() {
-    for (let i = 0; i < charts.length; i++) {
-        let chart = charts[i];
+    for (const chart of charts.splice(0)) {
+        chart.metricStream?.close();
         chart.destroy();
     }
 }

@@ -226,7 +226,7 @@
     </div>
 	{% if service == 'haproxy' %}
 	<link href="{{ url_for('static', filename='css/chart.min.css') }}" rel="stylesheet">
-	<script src="/static/js/metrics.js"></script>
+	<script src="{{ url_for('static', filename='js/metrics.js', v='10.2-waf') }}"></script>
 	<script src="/static/js/chart.min-4.3.0.js"></script>
 	<div id="table_metrics"></div>
 	<div class="metrics-time-range">

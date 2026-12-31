@@ -187,14 +187,15 @@ def render_service_page(service, serv, *, ha_cluster=None):
         if len(servers) == 1:
             serv = servers[0][2]
     servers_with_status1 = []
-    waf_server = ''
+    waf_metrics_enabled = False
     cmd = "ps ax |grep -e 'keep_alive.py' |grep -v grep |wc -l"
     keep_alive, stderr = server_mod.subprocess_execute(cmd)
 
     if serv:
         if roxywi_common.check_is_server_in_group(serv):
             servers = server_sql.select_servers(server=serv)
-            waf_server = waf_sql.select_waf_servers(serv)
+            if service == 'haproxy':
+                waf_metrics_enabled = waf_sql.select_waf_metrics_enable_server(serv) == 1
             server_id = server_sql.get_server_by_ip(serv).server_id
             docker_settings = service_sql.select_docker_service_settings(server_id, service_desc.slug)
             restart_settings = service_sql.select_restart_service_settings(server_id, service_desc.slug)
@@ -253,7 +254,7 @@ def render_service_page(service, serv, *, ha_cluster=None):
         'restart_settings': restart_settings,
         'docker_settings': docker_settings,
         'container_engines': container_engines,
-        'waf_server': waf_server,
+        'waf_metrics_enabled': waf_metrics_enabled,
         'keep_alive': ''.join(keep_alive)
     }
 

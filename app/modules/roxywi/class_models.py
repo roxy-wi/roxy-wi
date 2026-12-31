@@ -642,6 +642,8 @@ class HaproxyHealthCheck(BaseModel):
 class HaproxySSL(BaseModel):
     cert: str
     ssl_check_backend: Optional[bool] = 1
+    # Existing requests with an SSL block enabled TLS on both legs.
+    backend_tls: bool = True
 
 
 class HaproxyServersCheck(BaseModel):
@@ -652,8 +654,8 @@ class HaproxyServersCheck(BaseModel):
 
 
 class HaproxyServersTemplate(BaseModel):
-    prefix: int
-    count: int
+    prefix: Union[Annotated[str, Field(pattern=r'^[A-Za-z0-9_.:-]+$')], int]
+    count: Annotated[int, Gt(0)]
     servers: Union[IPvAnyAddress, DomainName]
     port: Annotated[int, Gt(1), Le(65535)]
 
@@ -665,7 +667,9 @@ class HaproxyCircuitBreaking(BaseModel):
 
 
 class HaproxyConfigRequest(BaseModel):
-    balance: Optional[Literal['roundrobin', 'source', 'leastconn', 'first', 'rdp-cookie', 'uri', 'uri whole', 'static-rr']] = None
+    balance: Optional[Literal[
+        'roundrobin', 'source', 'leastconn', 'first', 'rdp-cookie', 'uri', 'uri whole', 'static-rr', 'url_param userid'
+    ]] = None
     mode: Literal['tcp', 'http', 'log'] = 'http'
     type: Literal['listen', 'frontend', 'backend']
     name: EscapedString

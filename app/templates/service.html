@@ -8,7 +8,7 @@
 {% set auto_start_disabled = 'disabled' if user_subscription['user_status'] == 0 or not tool_availability.keep_alive else '' %}
 <script src="/static/js/overview.js"></script>
 <link href="{{ url_for('static', filename='css/chart.min.css') }}" rel="stylesheet">
-<script src="/static/js/metrics.js"></script>
+<script src="{{ url_for('static', filename='js/metrics.js', v='10.2-waf') }}"></script>
 <script src="/static/js/chart.min-4.3.0.js"></script>
 {% if ha_cluster %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-11') }}">
@@ -90,30 +90,29 @@
 			{% set versions_id = 'id=versions_link' %}
 			<script>
 				var server_ip = '{{s.2}}'
-				function showMetrics() {
+				function loadServiceCharts() {
 					removeData();
-					{%- if service == 'haproxy' %}
-						{%- for s in servers %}
-							{%- if s.4.0.9 %}
-								getChartData(server_ip)
-								getHttpChartData(server_ip)
-								getWafChartData(server_ip)
-							{% endif %}
-						{% endfor %}
+					{% if service == 'haproxy' and s.4.0.9 %}
+						getChartData(server_ip);
+						getHttpChartData(server_ip);
+						{% if waf_metrics_enabled %}
+							getWafChartData(server_ip);
+						{% endif %}
+					{% elif service == 'nginx' and s.4.0.21 %}
+						getNginxChartData(server_ip);
+					{% elif service == 'apache' and s.4.0.27 %}
+						getApacheChartData(server_ip);
 					{% endif %}
+				}
+				function showMetrics() {
+					loadServiceCharts();
 					showOverviewServer('{{s.1}}', server_ip, '{{s.0}}', '{{service}}');
 					{%- if service == 'nginx' %}
 						showNginxConnections(server_ip)
                         setInterval(showNginxConnections, 60000, server_ip)
-						{% if s.4.0.21 %}
-							getNginxChartData(server_ip)
-						{% endif %}
 					{%- elif service == 'apache' %}
 						showApachekBytes(server_ip)
                         setInterval(showApachekBytes, 60000, server_ip)
-						{% if s.4.0.27 %}
-							getApacheChartData(server_ip)
-						{% endif %}
 					{%- elif service == 'haproxy' %}
 						showBytes(server_ip);
                         setInterval(showBytes, 60000, server_ip);
@@ -122,26 +121,9 @@
                         setInterval(keepalivedBecameMaster, 60000, server_ip)
 					{% endif %}
 				}
-				showMetrics();
-				$( function() {
-					$("#time-range").on('selectmenuchange', function () {
-						removeData()
-						let metrics = new Promise(
-								(resolve, reject) => {
-									{% for s in servers %}
-										{% if service == 'haproxy' %}
-											getChartData(server_ip)
-											getHttpChartData(server_ip)
-											getWafChartData(server_ip)
-										{% elif service == 'nginx' %}
-											getNginxChartData(server_ip)
-										{% elif service == 'apache' %}
-											getApacheChartData(server_ip)
-										{% endif %}
-									{% endfor %}
-								});
-						metrics.then();
-					});
+				$(function () {
+					showMetrics();
+					$("#time-range").on('selectmenuchange', loadServiceCharts);
 				});
 				$(document).on('keydown', null, 'a', start_button);
 				function start_button(event) {
@@ -395,7 +377,7 @@
 		<div class="chart-container_overview http_metrics_div">
 			<canvas id="http_{{s.2}}" role="img"></canvas>
 		</div>
-		{% if waf_server == s.2 %}
+		{% if waf_metrics_enabled %}
 		<div id="waf_metrics_div" class="chart-container_overview">
 			<canvas id="waf_{{s.2}}" role="img"></canvas>
 		</div>

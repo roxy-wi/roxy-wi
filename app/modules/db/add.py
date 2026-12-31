@@ -93,8 +93,11 @@ def select_options(**kwargs):
 	elif kwargs.get('option'):
 		query = Option.select().where(Option.options == kwargs.get('option'))
 	elif kwargs.get('group'):
+		# Multi-word options are stored with a layer of shell quoting.
+		term = kwargs.get('term') or ''
 		query = Option.select().where(
-			(Option.groups == kwargs.get('group')) & (Option.options.startswith(kwargs.get('term'))))
+			(Option.groups == kwargs['group']) & (Option.options.startswith(term) | Option.options.startswith("'" + term))
+		)
 	else:
 		query = Option.select()
 	try:

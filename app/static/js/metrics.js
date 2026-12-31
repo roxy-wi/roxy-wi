@@ -157,6 +157,7 @@ function stream_chart(chart_id, service, service_ip, is_http=0) {
     let random_sleep = getRandomArbitrary(500, 2000);
     sleep(random_sleep);
     const source = new EventSource(`/metrics/${service}/${service_ip}/${is_http}/chart-stream`);
+    chart_id.metricStream = source;
     source.onmessage = function (event) {
         const data = JSON.parse(event.data);
         if (chart_id.data.labels.length >= 30) {
@@ -175,28 +176,31 @@ function stream_chart(chart_id, service, service_ip, is_http=0) {
         chart_id.update();
     }
 }
-function getHttpChartData(server) {
-    let hide_http_metrics = localStorage.getItem('hide_http_metrics');
-    if (hide_http_metrics === 'disabled') {
-        return false;
-    }
-    $.ajax({
-        url: `/metrics/haproxy/${server}/http`,
-		data: {
-            time_range: $( "#time-range option:selected" ).val(),
-		},
-		type: "POST",
-        success: function (result) {
-            let data = [];
-            data.push(result.chartData.http_2xx);
-            data.push(result.chartData.http_3xx);
-            data.push(result.chartData.http_4xx);
-            data.push(result.chartData.http_5xx);
-            data.push('HTTP statuses for '+result.chartData.server);
+const serviceChartGenerations = new WeakMap();
 
-            let labels = result.chartData.labels;
-            renderHttpChart(data, labels, server);
+function requestServiceChart(canvasId, url, render) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const generation = (serviceChartGenerations.get(canvas) || 0) + 1;
+    serviceChartGenerations.set(canvas, generation);
+    return $.ajax({
+        url,
+        type: 'POST',
+        data: {time_range: $('#time-range').val()},
+        success({chartData}) {
+            // A range change or a replacement canvas supersedes an in-flight response.
+            if (serviceChartGenerations.get(canvas) !== generation ||
+                document.getElementById(canvasId) !== canvas) return;
+            render(chartData, canvas);
         }
+    });
+}
+
+function getHttpChartData(server) {
+    if (localStorage.getItem('hide_http_metrics') === 'disabled') return false;
+    return requestServiceChart('http_' + server, '/metrics/haproxy/' + server + '/http', data => {
+        renderHttpChart([data.http_2xx, data.http_3xx, data.http_4xx, data.http_5xx,
+            'HTTP statuses for ' + data.server], data.labels, server);
     });
 }
 let charts = []
@@ -298,22 +302,8 @@ function renderHttpChart(data, labels, server) {
     stream_chart(myChart, 'haproxy', server, 1);
 }
 function getChartData(server) {
-    $.ajax({
-        url: "/metrics/haproxy/" + server,
-		data: {
-            time_range: $( "#time-range option:selected" ).val(),
-		},
-		type: "POST",
-        success: function (result) {
-            let data = [];
-            data.push(result.chartData.curr_con);
-            data.push(result.chartData.curr_ssl_con);
-            data.push(result.chartData.sess_rate);
-            data.push(result.chartData.server);
-
-            let labels = result.chartData.labels;
-            renderChart(data, labels, server);
-        }
+    return requestServiceChart(server, '/metrics/haproxy/' + server, data => {
+        renderChart([data.curr_con, data.curr_ssl_con, data.sess_rate, data.server], data.labels, server);
     });
 }
 function renderChart(data, labels, server) {
@@ -403,78 +393,23 @@ function renderChart(data, labels, server) {
     stream_chart(myChart, 'haproxy', server);
 }
 function getWafChartData(server) {
-    $.ajax({
-        url: "/metrics/waf/" + server,
-		data: {
-            time_range: $( "#time-range option:selected" ).val(),
-		},
-		type: "POST",
-        success: function (result) {   
-            let data = [];
-            data.push(result.chartData.curr_con);
-            data.push(result.chartData.server);
-            let labels = result.chartData.labels;
-            renderServiceChart(data, labels, server, 'waf');
-        }
-    });
-}
-function renderServiceChart(data, labels, server, service) {
-    const dataArray = data[0].split(',');
-
-    // Удаление последнего пустого элемента в каждом массиве
-    dataArray.pop();
-    dataArray.pop();
-    let label = labels.split(',');
-    label.pop();
-    label.pop();
-    let ctx = document.getElementById(service + '_' + server).getContext('2d');
-    let additional_title = '';
-    if (service === 'waf') {
-        additional_title = 'WAF ';
-    }
-    let config = return_service_chart_config();
-    for (let i=0; i<label.length; i++) {
-        config.data.labels.push(label[i])
-        config.data.datasets[0].data.push(dataArray[i])
-    }
-    config.options.plugins.title.text = data[1] + ' ' + additional_title;
-    let myChart = new Chart(ctx, config);
-    myChart.update();
-    charts.push(myChart)
-    if (service !== 'waf') {
-        stream_chart(myChart, service, server);
-    }
+    return getServiceChartData('waf', server);
 }
 function getNginxChartData(server) {
-    $.ajax({
-        url: "/metrics/nginx/" + server,
-		data: {
-            time_range: $( "#time-range option:selected" ).val(),
-		},
-		type: "POST",
-        success: function (result) {
-            let data = [];
-            data.push(result.chartData.curr_con);
-            data.push(result.chartData.server);
-            let labels = result.chartData.labels;
-            renderServiceChart(data, labels, server, 'nginx');
-        }
-    });
+    return getServiceChartData('nginx', server);
 }
 function getApacheChartData(server) {
-    $.ajax({
-        url: "/metrics/apache/" + server,
-		data: {
-            time_range: $( "#time-range option:selected" ).val(),
-		},
-		type: "POST",
-        success: function (result) {
-            let data = [];
-            data.push(result.chartData.curr_con);
-            data.push(result.chartData.server);
-            let labels = result.chartData.labels;
-            renderServiceChart(data, labels, server, 'apache');
-        }
+    return getServiceChartData('apache', server);
+}
+function getServiceChartData(service, server) {
+    return requestServiceChart(service + '_' + server, '/metrics/' + service + '/' + server, (data, canvas) => {
+        const config = return_service_chart_config();
+        config.data.labels = data.labels.split(',').filter(Boolean);
+        config.data.datasets[0].data = data.curr_con.split(',').filter(Boolean);
+        config.options.plugins.title.text = data.server + (service === 'waf' ? ' WAF' : '');
+        const chart = new Chart(canvas, config);
+        charts.push(chart);
+        if (service !== 'waf') stream_chart(chart, service, server);
     });
 }
 function loadMetrics() {

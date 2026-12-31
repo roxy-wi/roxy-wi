@@ -1,15 +1,114 @@
-"""One real dashboard, twenty servers and forty charts on a bounded request budget."""
+"""Exercise the group dashboard and server charts with real Chart.js."""
 import os
+from datetime import timedelta
 
 import pytest
 
 from app.modules.common.time import utc_now
-from app.modules.db.db_model import Metrics, MetricsHttpStatus, Server
+from app.modules.db.db_model import ApacheMetrics, Metrics, MetricsHttpStatus, NginxMetrics, Server, Waf, WafMetrics
 
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(
     os.environ.get('ROXYWI_TEST_BROWSER') != '1', reason='Set ROXYWI_TEST_BROWSER=1',
 )]
+
+
+@pytest.fixture
+def service_charts(logged_in, last_config_edit, monkeypatch):
+    page = logged_in
+    monkeypatch.setattr('app.routes.service.routes.server_mod.subprocess_execute', lambda command: (['0'], ''))
+    page.route('**/service/*/statuses', lambda route: route.fulfill(json={'data': []}))
+    page.route('**/service/*/*/backend', lambda route: route.fulfill(json={'data': ''}))
+    page.route('**/service/*/bytes/*', lambda route: route.fulfill(body=''))
+    page.route('**/service/nginx/connections/*', lambda route: route.fulfill(body=''))
+    page.route('**/service/cpu-ram-metrics/**', lambda route: route.fulfill(body=''))
+    # Track live subscriptions without keeping the test server's SSE handlers running.
+    page.add_init_script("""
+        window.metricStreams = new Set();
+        window.EventSource = class {
+            constructor(url) { if (url.endsWith('/chart-stream')) metricStreams.add(this); }
+            close() { metricStreams.delete(this); }
+        };
+    """)
+    return page
+
+
+@pytest.mark.parametrize('waf_metrics', [None, 0, 1], ids=['no-waf', 'disabled', 'enabled'])
+def test_haproxy_service_loads_only_visible_charts(service_charts, product_url, product, waf_metrics):
+    page = service_charts
+    server = product.server
+    server.haproxy_metrics = 1
+    server.save()
+    if waf_metrics is not None:
+        Waf.create(server_id=server.server_id, metrics=waf_metrics)
+    now = utc_now().replace(microsecond=0)
+    for minutes, connections in [(50, 7), (40, 8), (1, 9)]:
+        WafMetrics.create(serv=server.ip, date=now - timedelta(minutes=minutes), conn=connections)
+
+    waf_url = f'{product_url}/metrics/waf/{server.ip}'
+    requests = []
+    page.on('request', lambda req: requests.append(req.post_data) if req.url == waf_url else None)
+    assert page.goto(f'{product_url}/service/haproxy/{server.ip}').status == 200
+    page.wait_for_function('$.active === 0')
+    canvas = page.locator('#waf_metrics_div canvas')
+    assert canvas.count() == int(bool(waf_metrics))
+    assert requests == (['time_range=30'] if waf_metrics else [])
+    if waf_metrics:
+        assert canvas.evaluate('el => Chart.getChart(el).data.datasets[0].data.map(Number)') == [9]
+
+    page.evaluate("$('#time-range').val('60').trigger('selectmenuchange')")
+    page.wait_for_function('$.active === 0')
+    assert requests == (['time_range=30', 'time_range=60'] if waf_metrics else [])
+    if waf_metrics:
+        assert canvas.evaluate('el => Chart.getChart(el).data.datasets[0].data.map(Number)') == [7, 9]
+    for chart in (server.ip, 'http_' + server.ip):
+        assert page.evaluate('id => !!Chart.getChart(id)', chart)
+    assert page.evaluate('metricStreams.size') == 2
+
+
+def test_late_waf_metrics_cannot_replace_the_latest_chart(service_charts, product_url, product):
+    page = service_charts
+    server = product.server
+    server.haproxy_metrics = 1
+    server.save()
+    Waf.create(server_id=server.server_id, metrics=1)
+    page.goto(f'{product_url}/service/haproxy/{server.ip}')
+    page.wait_for_function("Chart.getChart('waf_' + server_ip) && $.active === 0")
+    result = page.evaluate("""() => {
+        const original = $.ajax;
+        const pending = [];
+        $.ajax = options => pending.push(options);
+        const reply = value => ({chartData: {curr_con: value + ',', labels: '12:00,', server: server_ip}});
+        try {
+            removeData();
+            getWafChartData(server_ip);
+            getWafChartData(server_ip);
+            pending[1].success(reply(9));
+            pending[0].success(reply(3));
+            const canvas = document.getElementById('waf_' + server_ip);
+            const points = Chart.getChart(canvas).data.datasets[0].data.map(Number);
+            removeData();
+            getWafChartData(server_ip);
+            const replacement = canvas.cloneNode();
+            canvas.replaceWith(replacement);
+            pending[2].success(reply(7));
+            return {points, replacementHasChart: !!Chart.getChart(replacement)};
+        } finally { $.ajax = original; }
+    }""")
+    assert result == {'points': [9], 'replacementHasChart': False}
+
+
+@pytest.mark.parametrize('service,model', [('nginx', NginxMetrics), ('apache', ApacheMetrics)])
+def test_single_series_service_chart_keeps_its_last_sample(service_charts, product_url, product, service, model):
+    page = service_charts
+    server = product.server
+    Server.update(**{service: 1, service + '_metrics': 1}).where(Server.server_id == server.server_id).execute()
+    model.create(serv=server.ip, date=utc_now(), conn=0)
+    assert page.goto(f'{product_url}/service/{service}/{server.ip}').status == 200
+    page.wait_for_function('$.active === 0')
+    canvas = page.locator(f'canvas[id="{service}_{server.ip}"]')
+    assert canvas.evaluate('el => Chart.getChart(el).data.datasets[0].data.map(Number)') == [0]
+    assert page.evaluate('metricStreams.size') == 1
 
 
 def test_dashboard_batches_charts_and_pauses_in_background(logged_in, product_url, service_worker_controls):

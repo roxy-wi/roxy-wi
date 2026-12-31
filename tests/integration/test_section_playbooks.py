@@ -54,6 +54,21 @@ def test_section_inventory_strings_are_literal_after_loading(expression, section
     assert list((section_runtime / 'inventory').iterdir()) == []
 
 
+def test_listener_offload_and_named_server_template(section_runtime):
+    config = HaproxyConfigRequest(
+        name='app', type='listen', mode='http', binds=[{'port': 443}],
+        ssl={'cert': 'web.pem', 'backend_tls': False}, balance='url_param userid',
+        servers_template={'prefix': 'web', 'count': 2, 'servers': 'app.example.org', 'port': 80},
+        acls=[{'acl_if': 2, 'acl_value': '.example.org', 'acl_then': 4}],
+    )
+    rendered = installation.generate_section_preview(config.model_dump(mode='json'), 'haproxy')
+    assert 'ssl crt /etc/ssl/web.pem' in rendered
+    assert 'ssl verify' not in rendered
+    assert 'server-template web 2 app.example.org:80' in rendered
+    assert 'balance url_param userid' in rendered
+    assert 'http-request deny if { hdr_end(host) -i .example.org }' in rendered
+
+
 @pytest.mark.parametrize('service, config, expected', [
     pytest.param(
         'haproxy',

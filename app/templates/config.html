@@ -29,9 +29,12 @@
 <script src="{{ url_for('static', filename='js/diff2html/diff2html-ui.min.js', v='7a22ebb') }}"></script>
 <script src="/static/js/configshow.js"></script>
 {% include 'include/config_viewer_assets.html' %}
-<script src="/static/js/add.js"></script>
+{% if service == 'haproxy' %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css', v='10.2-13') }}">
+<script src="{{ url_for('static', filename='js/add.js', v='10.2-forms') }}"></script>
+{% endif %}
 <script src="/static/js/add_nginx.js"></script>
-<script src="{{ url_for('static', filename='js/edit_config.js', v='9.3.0-servers') }}"></script>
+<script src="{{ url_for('static', filename='js/edit_config.js', v='10.2-forms') }}"></script>
 <link rel="stylesheet" href="/static/css/haproxy-map.css">
 <script src="/static/js/vendor/cytoscape.min.js"></script>
 <script src="/static/js/haproxy-map.js"></script>

@@ -432,6 +432,10 @@ class ListenSectionView(HaproxySectionView):
                       type: integer
                     ssl_check_backend:
                       type: integer
+                    backend_tls:
+                      type: boolean
+                      default: true
+                      description: Enable TLS on connections to servers, independently of the bind certificate.
                 maxconn:
                   type: string
                 balance:
@@ -619,6 +623,10 @@ class ListenSectionView(HaproxySectionView):
                       type: integer
                     ssl_check_backend:
                       type: integer
+                    backend_tls:
+                      type: boolean
+                      default: true
+                      description: Enable TLS on connections to servers, independently of the bind certificate.
                 maxconn:
                   type: string
                 balance:

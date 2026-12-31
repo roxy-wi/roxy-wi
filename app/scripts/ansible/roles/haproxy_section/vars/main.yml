@@ -3,12 +3,14 @@ acl_if:
   2: 'hdr_end(host) -i'
   3: 'path_beg -i'
   4: 'path_end -i'
-  6: 'src ip'
+  6: 'src'
 acl_then:
   2: 'http-request redirect location'
   3: 'http-request allow'
   4: 'http-request deny'
   5: 'use_backend'
+  6: 'http-request return'
+  7: 'http-request set-header'
 forward_for: 'option forwardfor if-none'
 redispatch: 'option redispatch'
 slow_attack: |

@@ -2,6 +2,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from playwright.sync_api import expect
@@ -9,7 +10,8 @@ from playwright.sync_api import expect
 from app.modules.config import config as config_mod, common as config_common, haproxy_files
 from app.modules.db.db_model import ServiceSetting, ConfigVersion, Setting
 from app.modules.db import add as add_sql
-from app.modules.roxywi.class_models import HaproxyGlobalRequest, NginxUpstreamRequest
+from app.modules.service import installation
+from app.modules.roxywi.class_models import HaproxyConfigRequest, HaproxyGlobalRequest, NginxUpstreamRequest
 from app.modules.config.path_tokens import encode_file_path
 
 
@@ -334,3 +336,248 @@ def test_nginx_form_editor_keeps_92_in_section_name(logged_in, product_url, prod
         page.locator('#edit_link').click()
     assert response.value.status == 200
     expect(page.locator('#add-upstream input[name="name"]')).to_have_value('app92')
+
+
+def test_haproxy_proxy_forms_keep_separate_data_and_file_targets(logged_in, product_url, remote_config, monkeypatch):
+    previews = []
+
+    def preview(config, service):
+        previews.append(config)
+        return 'listen ' + config['name']
+
+    monkeypatch.setattr(installation, 'generate_section_preview', preview)
+    page = logged_in
+    path = '/etc/haproxy/conf.d/site92.cfg'
+    page.goto(product_url + '/add/haproxy?server_id=11&file_path=' + encode_file_path(path) + '#backend')
+    backend = page.locator('#add-backend')
+    expect(backend.locator('[name=config_target]')).to_have_value(path)
+    backend.locator('[name=name]').fill('be_saved')
+    backend.locator('[name=servers]').fill('192.0.2.19')
+    backend.locator('[name=server_port]').fill('9000')
+    backend.locator('[name=backup]').check()
+    page.locator('a[href="#create"]').click()
+    page.locator('#create-ssl-listen').click()
+    form = page.locator('#add-listen')
+    expect(form.locator('[name=config_target]')).to_have_value(path)
+    expect(form.locator('[name=port]')).to_have_value('443')
+    expect(form.locator('[name=server_port]')).to_have_value('80')
+    expect(form.locator('[name=backend_tls]')).not_to_be_checked()
+    form.locator('[name=name]').fill('site')
+    form.locator('[name=cert]').fill('site.pem')
+    form.locator('[name=servers]').fill('app.example.org')
+    form.locator('[data-rows=backend_servers] [data-add]').click()
+    form.locator('[name=servers]').last.fill('2001:db8::11')
+    form.locator('[name=server_port]').last.fill('8080')
+    form.locator('[name=send_proxy]').last.check()
+    form.locator('[name=backup]').last.check()
+    with page.expect_response(lambda r: '/section/listen?generate=1' in r.url) as result:
+        form.locator('[data-generate]').click()
+    assert result.value.status == 200
+    assert 'file_path=' + quote(path, safe='') in result.value.url
+    assert previews[0]['ssl'] == {'cert': 'site.pem', 'backend_tls': False, 'ssl_check_backend': True}
+    assert [item['port_check'] for item in previews[0]['backend_servers']] == [80, 8080]
+    assert previews[0]['backend_servers'][1]['send_proxy']
+    assert previews[0]['backend_servers'][1]['backup']
+    assert not previews[0]['backend_servers'][0]['backup']
+    page.keyboard.press('Escape')
+    page.locator('#tabs > ul a[href="#backend"]').click()
+    expect(backend.locator('[name=server_port]')).to_have_value('9000')
+    expect(backend.locator('[name=backup]')).to_be_checked()
+    backend.locator('[name=template]').check()
+    backend.locator('[name=template-prefix]').fill('web')
+    backend.locator('[name=template-host]').fill('pool.example.org')
+    backend.locator('[name=template-port]').fill('8000')
+    with page.expect_response(lambda r: '/section/backend?generate=1' in r.url) as result:
+        backend.locator('[data-generate]').click()
+    assert result.value.status == 200
+    assert previews[1]['servers_template']['prefix'] == 'web'
+    assert not previews[1]['backend_servers']
+    assert previews[1]['name'] == 'be_saved'
+    assert previews[1]['ssl'] is None
+
+
+def test_reopen_haproxy_form_preserves_nested_options(logged_in, product_url, remote_config):
+    config = HaproxyConfigRequest(
+        name='web', type='backend', balance='url_param userid', ssl={'cert': '', 'ssl_check_backend': False},
+        health_check={'check': 'httpchk', 'path': '/health', 'domain': 'api.example.org'},
+        servers_check={'check_enabled': True, 'inter': 2500, 'rise': 4, 'fall': 3},
+        headers=[{'path': 'http-request', 'method': 'set-header', 'name': 'Host', 'value': 'api.example.org'}],
+        acls=[{'acl_if': 2, 'acl_value': '.example.org', 'acl_then': 2, 'acl_then_value': 'https://example.org'}],
+        cookie={'name': 'web', 'domain': 'example.org', 'rewrite': 'insert', 'prefix': '',
+                'dynamic': '', 'dynamic_key': '', 'nocache': 'nocache', 'postonly': ''},
+        circuit_breaking={'observe': 'layer4', 'error_limit': 37, 'on_error': 'mark-down'},
+        backend_servers=[{'name': 'one', 'server': '192.0.2.12', 'port': 8080, 'port_check': 80,
+                          'check_enabled': False, 'backup': True, 'send_proxy': True}],
+        option='timeout server 10s',
+    )
+    add_sql.insert_or_update_new_section(11, 'backend', 'web', config)
+    page = logged_in
+    page.goto(product_url + '/config/haproxy/192.0.2.11/show')
+    section = page.locator('.cv-section').filter(has=page.locator('.cv-title', has_text='backend web'))
+    if not section.evaluate('node => node.open'):
+        section.locator('summary').click()
+    section.locator('.cv-edit-section').click()
+    form = page.locator('#edit-backend form')
+    expect(form).to_be_visible()
+    expect(form.locator('[name=backend_tls]')).to_be_checked()
+    expect(form.locator('[name=ssl-check]')).to_be_checked()
+    payload = form.evaluate("el => getFormData($(el), el.id)")
+    assert HaproxyConfigRequest(**payload).model_dump(mode='json') == config.model_dump(mode='json')
+
+
+@pytest.mark.parametrize('width', [320, 768, 1280])
+def test_proxy_forms_fit_with_expanded_rows(logged_in, product_url, width):
+    page = logged_in
+    page.set_viewport_size({'width': width, 'height': 850})
+    page.context.add_cookies([{'name': 'lang', 'value': 'ru', 'url': product_url}])
+    page.goto(product_url + '/add/haproxy#create')
+    for kind in ['listen', 'frontend', 'backend', 'userlist', 'peers']:
+        page.locator(f'#tabs > ul a[href="#{kind}"]').click()
+        form = page.locator('#add-' + kind)
+        expect(form).to_be_visible()
+        form.evaluate('''root => {
+            root.querySelectorAll('details').forEach(x => x.open = true);
+            root.querySelectorAll('[data-add]').forEach(x => x.click());
+        }''')
+        if kind in ('listen', 'frontend'):
+            for name in ('whitelist', 'blacklist'):
+                checkbox = form.locator(f'[name={name}_checkbox]')
+                filename = form.locator(f'[name={name}]')
+                expect(filename).to_be_hidden()
+                checkbox.check()
+                expect(filename).to_be_visible()
+                label = checkbox.locator('..').bounding_box()
+                box = filename.bounding_box()
+                assert box['x'] == pytest.approx(label['x'], abs=1)
+                assert box['y'] >= label['y'] + label['height'] - 1
+            form.locator('[name=whitelist_checkbox]').uncheck()
+            expect(form.locator('[name=whitelist]')).to_be_hidden()
+            expect(form.locator('[name=blacklist]')).to_be_visible()
+        assert form.evaluate('root => root.scrollWidth <= root.clientWidth + 1')
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+        assert form.evaluate('root => [...root.querySelectorAll("label[for]")].every(x => !!x.control)')
+
+
+def test_proxy_save_uses_existing_role_and_preserves_the_other_tab(
+    logged_in, product_url, remote_config, monkeypatch, tmp_path,
+):
+    path = '/etc/haproxy/conf.d/site92.cfg'
+    runs, uploads = [], []
+
+    def run(inv, role):
+        runs.append((role, inv['server']['hosts']['localhost']['config']))
+        return {'failures': {}, 'dark': {}}
+
+    def upload(ip, cfg, action, service, **kwargs):
+        uploads.append((ip, action, service, kwargs['config_file_name']))
+        return 'Configuration file is valid'
+
+    monkeypatch.setattr(installation, 'run_ansible_locally', run)
+    monkeypatch.setattr(config_common, 'generate_config_path', lambda *_: str(tmp_path / 'haproxy.cfg'))
+    monkeypatch.setattr(config_mod, 'master_slave_upload_and_restart', upload)
+    page = logged_in
+    page.goto(product_url + '/add/haproxy?server_id=11&file_path=' + encode_file_path(path) + '#listen')
+    page.locator('#listener').fill('keep-this-draft')
+    page.locator('#tabs > ul a[href="#frontend"]').click()
+    form = page.locator('#add-frontend')
+    expect(form.locator('[name=config_target]')).to_have_value(path)
+    form.locator('[name=name]').fill('fe_test')
+    form.locator('[name=port]').fill('8080')
+    form.locator('[name=backends]').fill('web')
+    form.locator('[data-rows=binds] [data-add]').click()
+    form.locator('[name=port]').last.fill('8081')
+    with page.expect_response(lambda r: '/section/frontend?' in r.url and r.request.method == 'POST') as result:
+        form.locator('button[type=submit]').click()
+    assert result.value.status == 201
+    expect(form.locator('[name=name]')).to_have_value('')
+    expect(form.locator('[name=config_target]')).to_have_value(path)
+    expect(page.locator('#listener')).to_have_value('keep-this-draft')
+    assert uploads == [('192.0.2.11', 'save', 'haproxy', path)]
+    assert len(runs) == 1
+    role, config = runs[0]
+    assert role == 'haproxy_section'
+    assert config['backends'] == 'web'
+    assert [bind['port'] for bind in config['binds']] == [8080, 8081]
+    assert add_sql.get_section(11, 'frontend', 'fe_test', config_path=path).config == config
+
+
+def test_proxy_templates_survive_reloading_and_fill_new_rows(logged_in, product_url, product):
+    page = logged_in
+    page.set_viewport_size({'width': 390, 'height': 850})
+    page.goto(product_url + '/add/haproxy#option')
+    page.locator('#new-option').fill('timeout server 10s')
+    page.locator('#add-option-new').click()
+    expect(page.locator('#option_table input')).to_have_value('timeout server 10s')
+    page.locator('#tabs > ul a[href="#add-servers"]').click()
+    page.locator('#new-saved-servers').fill('192.0.2.110')
+    page.locator('#new-saved-servers-description').fill('app node')
+    page.locator('#add-saved-server-new').click()
+    expect(page.locator('#servers_table input').first).to_have_value('192.0.2.110')
+    page.reload()
+    expect(page.locator('#servers_table input').last).to_have_value('app node')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    page.locator('#tabs > ul a[href="#backend"]').click()
+    form = page.locator('#add-backend')
+    form.locator('[data-rows=backend_servers] [data-add]').click()
+    form.locator('[name=servers]').last.fill('192.0.')
+    page.locator('.ui-autocomplete:visible li', has_text='app node').click()
+    expect(form.locator('[name=servers]').last).to_have_value('192.0.2.110')
+    form.locator('details').filter(has=page.locator('textarea')).locator('summary').click()
+    form.locator('[name=saved-options]').fill('timeout')
+    page.locator('.ui-autocomplete:visible li', has_text='timeout server 10s').click()
+    expect(form.locator('textarea')).to_have_value('timeout server 10s\n')
+
+
+def test_userlist_and_peers_add_remove_and_generate_independently(logged_in, product_url, remote_config, monkeypatch):
+    captured = []
+
+    def preview(config, service):
+        captured.append(config)
+        return config['type'] + ' ' + config['name']
+
+    monkeypatch.setattr(installation, 'generate_section_preview', preview)
+    page = logged_in
+    page.goto(product_url + '/add/haproxy?server_id=11#userlist')
+    form = page.locator('#add-userlist')
+    form.locator('[name=name]').fill('accounts')
+    form.locator('[data-rows=userlist_groups] [data-add]').click()
+    form.locator('[name=userlist-group]').fill('operators')
+    form.locator('[name=userlist-user]').fill('test-user')
+    form.locator('[name=userlist-password]').fill('test-only')
+    form.locator('[name=userlist-user-group]').fill('operators')
+    form.locator('[data-rows=userlist_users] [data-add]').click()
+    form.locator('[data-rows=userlist_users] [data-remove]').last.click()
+    with page.expect_response(lambda r: '/section/userlist?generate=1' in r.url) as result:
+        form.locator('[data-generate]').click()
+    assert result.value.status == 200
+    assert captured[0]['userlist_groups'] == ['operators']
+    assert [user['group'] for user in captured[0]['userlist_users']] == ['operators']
+    page.keyboard.press('Escape')
+    page.locator('#tabs > ul a[href="#peers"]').click()
+    peers = page.locator('#add-peers')
+    peers.locator('[name=name]').fill('cluster')
+    peers.locator('[data-add]').click()
+    for i in range(2):
+        peers.locator('[name=servers_name]').nth(i).fill(f'node{i}')
+        peers.locator('[name=servers]').nth(i).fill(f'192.0.2.1{i}')
+        peers.locator('[name=server_port]').nth(i).fill('10000')
+    with page.expect_response(lambda r: '/section/peers?generate=1' in r.url) as result:
+        peers.locator('[data-generate]').click()
+    assert result.value.status == 200
+    assert [item['name'] for item in captured[1]['peers']] == ['node0', 'node1']
+    assert 'userlist_users' not in captured[1]
+
+
+def test_cache_support_is_checked_only_for_the_active_server(logged_in, product_url, remote_config):
+    page = logged_in
+    page.route('**/service/haproxy/11/status', lambda route: route.fulfill(json={'Version': '1.7.14'}))
+    page.goto(product_url + '/add/haproxy?server_id=11#listen')
+    form = page.locator('#add-listen')
+    panel = form.locator('details').filter(has=page.locator('[name=cache]'))
+    with page.expect_response('**/service/haproxy/11/status'):
+        panel.locator('summary').click()
+    expect(form.locator('[name=cache]')).to_be_disabled()
+    form.locator('[name=compression]').check()
+    form.locator('[name=compression]').uncheck()
+    expect(form.locator('[name=cache]')).to_be_disabled()
+    expect(page.locator('#add-backend [name=cache]')).to_be_enabled()

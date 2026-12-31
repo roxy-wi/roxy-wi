@@ -165,21 +165,29 @@ def test_udp_fields_and_translations_are_text(dom, label):
 
 
 @pytest.mark.parametrize('label', LABELS)
-def test_acl_labels_do_not_become_markup(dom, label):
+@pytest.mark.parametrize('kind, names, select, options', [
+    ('acls', ['if', 'value', 'then', 'value'], 'acl_if', ['1', '2', '3', '4', '6']),
+    ('headers', ['type', 'method', 'name', 'value'], 'headers_method', ['add-header', 'set-header', 'del-header']),
+])
+def test_proxy_row_labels_do_not_become_markup(app, dom, label, kind, names, select, options):
     page, load = dom
+    with app.test_request_context('/'):
+        language = app.jinja_env.get_template('languages/en.html').make_module()
+        language.words.update(dict.fromkeys(names, label))
+        forms = app.jinja_env.get_template('include/add/section.html').make_module({
+            'lang': language, 'g': SimpleNamespace(user_params={'group_id': 1}),
+        })
+        markup = str(forms.section('frontend', editing=True))
+    page.locator('#fixture').evaluate('(node, markup) => node.innerHTML = markup', markup)
+    page.evaluate('window.initAdminEditorSelects = () => {}')
     load('add.js', label)
-    page.evaluate("make_actions_for_adding_acl_rule('#fixture')")
-    expect(page.locator('#fixture b')).to_have_text([label, label, label, label])
-    expect(page.locator('#fixture [name="acl_if"] option')).to_have_count(6)
-
-
-@pytest.mark.parametrize('label', LABELS)
-def test_header_labels_do_not_become_markup(dom, label):
-    page, load = dom
-    load('add.js', label)
-    page.evaluate("make_actions_for_adding_header('#fixture')")
-    expect(page.locator('#fixture b')).to_have_text([label, label])
-    expect(page.locator('#fixture [name="headers_method"] option')).to_have_count(3)
+    page.evaluate("HapSection.init(document.querySelector('#fixture form'))")
+    group = page.locator(f'#fixture [data-rows="{kind}"]')
+    group.locator('[data-add]').dispatch_event('click')
+    expect(group.locator('.proxy-row label')).to_have_text([app.jinja_env.filters['title'](label)] * len(names))
+    assert group.locator(f'[name="{select}"] option').evaluate_all('os => os.map(o => o.value)') == options
+    group.locator('[data-remove]').dispatch_event('click')
+    expect(group.locator('.proxy-row')).to_have_count(0)
 
 
 @pytest.mark.parametrize('selected', [False, True])
