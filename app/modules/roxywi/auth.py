@@ -97,7 +97,16 @@ def page_for_admin(level=1) -> None:
         abort(403, 'bad permission')
 
 
-def check_in_ldap(user, password):
+def _has_login_credentials(login: object, password: object) -> bool:
+    """Require non-empty strings without changing the supplied password."""
+    return isinstance(login, str) and bool(login) and isinstance(password, str) and bool(password)
+
+
+def check_in_ldap(user: str, password: str) -> bool:
+    # An LDAP bind with an empty password can succeed without authenticating the user.
+    if not _has_login_credentials(user, password):
+        return False
+
     import ldap
     import ldap.filter
 
@@ -123,8 +132,10 @@ def check_in_ldap(user, password):
         criteria = ldap.filter.filter_format("(&(objectClass=%s)(%s=%s))", [ldap_class_search, ldap_user_attribute, user])
         attributes = [ldap_search_field]
         result = ldap_bind.search_s(ldap_base, ldap.SCOPE_SUBTREE, criteria, attributes)
+        if not result or not result[0][0]:
+            return False
 
-        _ = ldap_bind.simple_bind_s(result[0][0], password)
+        ldap_bind.simple_bind_s(result[0][0], password)
     except ldap.INVALID_CREDENTIALS:
         return False
     except ldap.SERVER_DOWN:
@@ -192,7 +203,7 @@ def create_jwt_token(user_params: dict) -> str:
 
 
 def check_user_password(login: str, password: str) -> dict:
-    if not login and not password:
+    if not _has_login_credentials(login, password):
         raise Exception('There is no login or password')
     from app.modules.authentication import security
     try:
