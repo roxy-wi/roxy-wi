@@ -1,4 +1,5 @@
 """Configuration-derived publication paths with immutable operator confirmations."""
+import ipaddress
 import json
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from peewee import SqliteDatabase, fn
@@ -101,9 +102,22 @@ def ha_dependencies(group_id, user_id, allowed):
     return result
 
 
+def registered_address(value):
+    # The inventory normalizes IP literals. Match equivalent spellings without
+    # resolving DNS or collapsing IPv4-mapped IPv6 into IPv4 registrations.
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return value
+
+
 def view(group_id, user_id, impact_node=None, *, service=None):
-    registry = {row.ip: row.server_id for row in Server.select().where(Server.group_id == str(group_id))}
-    if impact_node is not None and impact_node not in registry.values(): raise ValueError('Select a registered node in this group')
+    registry = {}
+    registered_ids = set()
+    for row in Server.select(Server.server_id, Server.ip).where(Server.group_id == str(group_id)):
+        registered_ids.add(row.server_id)
+        registry.setdefault(registered_address(row.ip), set()).add(row.server_id)
+    if impact_node is not None and impact_node not in registered_ids: raise ValueError('Select a registered node in this group')
     rows = []; omitted = 0; topology = None
     for snapshot in latest(group_id, service):
         snapshot_service, _ = snapshot.subject.split(':')
@@ -112,7 +126,7 @@ def view(group_id, user_id, impact_node=None, *, service=None):
             assessments.authorize(server.server_id, snapshot_service, group_id, user_id)
         except Exception: omitted += 1; continue
         report = unseal(snapshot.result); found = report['inventory']; identity_current = report['identity'] == assessments.identity(server, snapshot_service)
-        if topology is None: topology = ha_dependencies(group_id, user_id, set(registry.values()))
+        if topology is None: topology = ha_dependencies(group_id, user_id, registered_ids)
         dependencies = topology.get(server.server_id, [])
         confirmations = list(PublishedServiceConfirmation.select().where((PublishedServiceConfirmation.group_id == group_id) &
             (PublishedServiceConfirmation.assessment_id == snapshot.id)).order_by(PublishedServiceConfirmation.id).limit(1025))
@@ -128,7 +142,11 @@ def view(group_id, user_id, impact_node=None, *, service=None):
             for dependency in dependencies:
                 for node in dependency['members']: impact.setdefault(node, 'HA dependency (failover may preserve service)')
             for backend in front['backends']:
-                if backend['host'] in registry: impact.setdefault(registry[backend['host']], 'configured backend candidate')
+                matches = registry.get(registered_address(backend['host']), set())
+                # Multiple registrations of the same address are ambiguous;
+                # retain the backend evidence but do not guess its node ID.
+                if len(matches) == 1:
+                    impact.setdefault(next(iter(matches)), 'configured backend candidate')
             if impact_node is not None and impact_node not in impact: continue
             for name in domains:
                 confirmation = confirmed.get(name)
