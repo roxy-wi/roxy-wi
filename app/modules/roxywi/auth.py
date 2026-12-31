@@ -110,19 +110,14 @@ def check_in_ldap(user: str, password: str) -> bool:
     import ldap
     import ldap.filter
 
-    server = sql.get_setting('ldap_server')
-    port = sql.get_setting('ldap_port')
     ldap_class_search = sql.get_setting('ldap_class_search')
     root_user = sql.get_setting('ldap_user')
     root_password = sql.get_setting('ldap_password')
     ldap_base = sql.get_setting('ldap_base')
     ldap_search_field = sql.get_setting('ldap_search_field')
     ldap_user_attribute = sql.get_setting('ldap_user_attribute')
-    ldap_type = sql.get_setting('ldap_type')
 
-    ldap_proto = 'ldap' if ldap_type == "0" else 'ldaps'
-
-    ldap_bind = ldap.initialize('{}://{}:{}/'.format(ldap_proto, server, port))
+    ldap_bind = ldap.initialize(roxywi_common.get_ldap_uri())
     try:
         ldap_bind.protocol_version = ldap.VERSION3
         ldap_bind.set_option(ldap.OPT_REFERRALS, 0)
@@ -147,6 +142,8 @@ def check_in_ldap(user: str, password: str) -> bool:
             raise Exception(f'error: {e}')
     else:
         return True
+    finally:
+        ldap_bind.unbind()
 
 
 def safe_next_url(next_url: str) -> str:

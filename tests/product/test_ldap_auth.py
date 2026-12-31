@@ -1,12 +1,14 @@
-"""LDAP sign-in using the real settings and a local directory stub."""
+"""LDAP sign-in and account lookup using the real settings and a local directory stub."""
+import json
 import sys
 from types import ModuleType
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
+from app.modules.db import sql
 from app.modules.db.db_model import User, UserGroups
-from app.modules.roxywi import auth
+from app.modules.roxywi import auth, user
 
 
 pytestmark = pytest.mark.security
@@ -82,6 +84,7 @@ def test_incorrect_password_does_not_authenticate_with_the_reader_account(client
     assert response.status_code == 401
     assert client.get_cookie('access_token_cookie') is None
     directory.initialize.return_value.simple_bind_s.assert_called_with(USER_DN, 'Incorrect!')
+    directory.initialize.return_value.unbind.assert_called_once_with()
 
 
 @pytest.mark.parametrize('results', [[], [(None, ['referral'])], [('', {})]])
@@ -97,3 +100,22 @@ def test_sign_in_preserves_password_whitespace(client, directory):
     assert response.status_code == 200
     assert client.get_cookie('access_token_cookie') is not None
     directory.initialize.return_value.simple_bind_s.assert_called_with(USER_DN, PASSWORD)
+
+
+@pytest.mark.parametrize('setting,scheme', [('0', 'ldap'), ('1', 'ldaps')])
+def test_sign_in_and_lookup_use_configured_transport(directory, setting, scheme):
+    sql.update_setting('ldap_type', setting, 1)
+    assert auth.check_in_ldap(LOGIN, PASSWORD)
+    assert json.loads(user.get_ldap_email(LOGIN)) == [LOGIN, 'example.test']
+    assert directory.initialize.call_args_list == [call(f'{scheme}://directory.example.test:1389/')] * 2
+    assert directory.initialize.return_value.unbind.call_count == 2
+
+
+def test_ldaps_failure_does_not_retry_over_plain_ldap(client, directory, monkeypatch):
+    monkeypatch.setenv('ROXYWI_LDAP_TYPE', '1')
+    directory.initialize.return_value.simple_bind_s.side_effect = directory.SERVER_DOWN
+    response = client.post('/login', json={'login': LOGIN, 'pass': PASSWORD})
+    assert response.status_code == 401
+    assert client.get_cookie('access_token_cookie') is None
+    directory.initialize.assert_called_once_with('ldaps://directory.example.test:1389/')
+    directory.initialize.return_value.unbind.assert_called_once_with()

@@ -129,8 +129,6 @@ def get_ldap_email(username) -> str:
     import ldap
     import ldap.filter
 
-    server = sql.get_setting('ldap_server')
-    port = sql.get_setting('ldap_port')
     user = sql.get_setting('ldap_user')
     password = sql.get_setting('ldap_password')
     ldap_base = sql.get_setting('ldap_base')
@@ -138,11 +136,9 @@ def get_ldap_email(username) -> str:
     ldap_search_field = sql.get_setting('ldap_search_field')
     ldap_class_search = sql.get_setting('ldap_class_search')
     ldap_user_attribute = sql.get_setting('ldap_user_attribute')
-    ldap_type = sql.get_setting('ldap_type')
-    ldap_proto = 'ldap' if ldap_type == "0" else 'ldaps'
 
     try:
-        ldap_bind = ldap.initialize(f'{ldap_proto}://{server}:{port}/')
+        ldap_bind = ldap.initialize(roxywi_common.get_ldap_uri())
     except Exception as e:
         raise Exception(f'Cannot initialize connect to LDAP: {e}')
 

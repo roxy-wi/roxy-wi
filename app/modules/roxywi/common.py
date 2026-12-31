@@ -12,6 +12,7 @@ import app.modules.db.roxy as roxy_sql
 import app.modules.db.user as user_sql
 import app.modules.db.group as group_sql
 import app.modules.db.server as server_sql
+import app.modules.db.sql as sql
 import app.modules.db.history as history_sql
 import app.modules.roxy_wi_tools as roxy_wi_tools
 from app.modules.roxywi.exception import RoxywiGroupMismatch
@@ -309,6 +310,14 @@ def get_users_params(**kwargs):
 	}
 
 	return user_params
+
+
+def get_ldap_uri() -> str:
+	"""Use the configured directory port and allow plain LDAP only for an explicit zero."""
+	scheme = 'ldap' if sql.get_setting('ldap_type') == 0 else 'ldaps'
+	server = sql.get_setting('ldap_server')
+	port = sql.get_setting('ldap_port')
+	return f'{scheme}://{server}:{port}/'
 
 
 def get_user_lang_for_flask() -> str:
