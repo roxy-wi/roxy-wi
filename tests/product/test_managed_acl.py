@@ -310,3 +310,39 @@ def test_change_center_link_resolves_its_exact_version_beyond_recent_history(pro
     assert linked['selected_feed_id']==row['id'] and linked['selected_version_id']==value['id']
     values=product_client.get(API+'/'+str(row['id'])+'/versions?include_version='+str(value['id'])).json['data']
     assert len(values)==51 and values[-1]['id']==value['id']
+
+
+@pytest.mark.parametrize('terminal_status', ['deployed', 'auto_rolled_back'])
+def test_terminal_acl_state_is_atomic_and_recoverable(product_client, acl_host, app, terminal_status):
+    row, value = reviewed(product_client, app, acl_host)
+    if terminal_status == 'auto_rolled_back':
+        acl_host.fail_apply = True
+    db = ConfigChange._meta.database
+    table = ConfigChange._meta.table_name
+    # Fail the last controller database write after all remote operations have
+    # completed. Use SQLite's real statement failure instead of mocking writes.
+    db.execute_sql(f"""CREATE TRIGGER fail_acl_terminal BEFORE UPDATE OF status ON {table}
+        WHEN NEW.status = '{terminal_status}'
+        BEGIN SELECT RAISE(ABORT, 'synthetic terminal write failure'); END""")
+    try:
+        step(product_client, row, 'apply', value['id'], expected='failed')
+        state = ManagedAclVersion.get_by_id(value['id'])
+        assert state.status == 'recovery-required'
+        assert unseal(state.details)['phase'] == ('commit' if terminal_status == 'deployed' else 'rollback')
+        assert ManagedAclFeed.get_by_id(row['id']).deployed_version_id is None
+        assert ConfigChange.get_by_id(value['change_id']).status != terminal_status
+        if terminal_status == 'deployed':
+            assert not any(op == 'rollback' for _, op, _ in acl_host.remote)
+    finally:
+        db.execute_sql('DROP TRIGGER fail_acl_terminal')
+
+    acl_host.fail_apply = False
+    acl_host.remote.clear()
+    result = step(product_client, row, 'recover', value['id'])[0]
+    assert result['status'] == ('deployed' if terminal_status == 'deployed' else 'rolled-back')
+    assert unseal(ManagedAclVersion.get_by_id(value['id']).details)['phase'] == 'done'
+    assert ConfigChange.get_by_id(value['change_id']).status == terminal_status
+    assert ManagedAclFeed.get_by_id(row['id']).deployed_version_id == (
+        value['id'] if terminal_status == 'deployed' else None)
+    assert [op for _, op, _ in acl_host.remote] == [
+        'commit' if terminal_status == 'deployed' else 'rollback']

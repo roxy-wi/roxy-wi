@@ -294,9 +294,13 @@ def apply(value,row,servers,task,heartbeat,*,recover=False):
             details['phase']='commit';update_details(value,details)
         if details['phase']=='commit':
             for target in details['targets']:invoke(target,'commit')
-            value.status='deployed';details['phase']='done';update_details(value,details)
-            ManagedAclFeed.update(deployed_version_id=value.id).where(ManagedAclFeed.id==row.id).execute()
-            ConfigChange.update(status='deployed',deployed_at=utc_now()).where(ConfigChange.id==change.id).execute()
+            # Remote commit is irreversible. Publish the controller's terminal
+            # records atomically, retaining the commit phase on a database error
+            # so recovery verifies the existing remote journal, not rollback.
+            with transaction():
+                value.status='deployed';update_details(value,dict(details,phase='done'))
+                ManagedAclFeed.update(deployed_version_id=value.id).where(ManagedAclFeed.id==row.id).execute()
+                ConfigChange.update(status='deployed',deployed_at=utc_now()).where(ConfigChange.id==change.id).execute()
             return
     except _ClusterLeaseLost:
         raise
@@ -308,8 +312,9 @@ def apply(value,row,servers,task,heartbeat,*,recover=False):
         details['phase']='rollback';value.status='recovery-required';update_details(value,details)
     if details['phase']=='rollback':
         for target in details['targets']:invoke(target,'rollback')
-        details['phase']='done';value.status='rolled-back';update_details(value,details)
-        ConfigChange.update(status='auto_rolled_back').where(ConfigChange.id==change.id).execute()
+        with transaction():
+            value.status='rolled-back';update_details(value,dict(details,phase='done'))
+            ConfigChange.update(status='auto_rolled_back').where(ConfigChange.id==change.id).execute()
         if not recover:raise RoxywiConflictError('ACL deployment was rolled back; inspect and review again')
 
 
