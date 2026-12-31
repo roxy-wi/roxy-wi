@@ -50,6 +50,7 @@ def test_tail_keeps_repeated_lines_and_waits_for_partial_record(app, journal):
     assert len(second['entries']) == 2
     third = read(app, cursor=second['cursor'], q=query(limit=2))
     assert third['entries'] == []
+    assert not third['more']
     with path.open('a', encoding='utf-8') as stream:
         stream.write('\n')
     fourth = read(app, cursor=third['cursor'], q=query(limit=2))
@@ -804,3 +805,59 @@ calls[4].bad({status: 401}, 'error'); calls[4].end();
 assert.equal(follower.live, false);
 '''
     subprocess.run([node, '-e', harness, str(script)], check=True, capture_output=True, text=True)
+
+
+def test_local_live_cursor_keeps_record_written_after_query_creation(client, actor, journal, monkeypatch):
+    class Clock(datetime):
+        current = NOW
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    monkeypatch.setattr(log_query, 'datetime', Clock)
+    path = journal / 'rwi-web.log'
+    path.write_text(event('before', timestamp=NOW.isoformat()), encoding='utf-8')
+    url = '/logs/internal/query'
+    values = {'relative': 3600}
+    first = client.post(url, data=values, headers=actor[1])
+    assert first.status_code == 200
+    enumerate_files = log_query.source_files
+
+    def append_before_listing(source):
+        Clock.current = NOW + timedelta(seconds=1)
+        with path.open('a', encoding='utf-8') as stream:
+            stream.write(event('during poll', timestamp=Clock.current.isoformat()))
+        return enumerate_files(source)
+
+    monkeypatch.setattr(log_query, 'source_files', append_before_listing)
+    second = client.post(url, data={**values, 'cursor': first.json['cursor']}, headers=actor[1])
+    assert second.status_code == 200
+    assert [json.loads(entry['text'])['message'] for entry in second.json['entries']] == ['during poll']
+    monkeypatch.setattr(log_query, 'source_files', enumerate_files)
+    third = client.post(url, data={**values, 'cursor': second.json['cursor']}, headers=actor[1])
+    assert third.status_code == 200
+    assert third.json['entries'] == []
+
+
+def test_local_live_cursor_leaves_bytes_appended_after_snapshot_for_next_poll(app, journal, monkeypatch):
+    path = journal / 'rwi-web.log'
+    path.write_text(event('before', timestamp=NOW.isoformat()), encoding='utf-8')
+    first = read(app)
+    enumerate_files = log_query.source_files
+
+    def append_after_listing(source):
+        files = enumerate_files(source)
+        with path.open('a', encoding='utf-8') as stream:
+            stream.write(event('next poll', timestamp=(NOW + timedelta(seconds=1)).isoformat()))
+        return files
+
+    monkeypatch.setattr(log_query, 'source_files', append_after_listing)
+    second = read(app, cursor=first['cursor'])
+    assert second['entries'] == []
+    assert second['more']
+    monkeypatch.setattr(log_query, 'source_files', enumerate_files)
+    next_query = log_query.LogQuery({'relative': 3600}, now=NOW + timedelta(seconds=1))
+    third = read(app, next_query, cursor=second['cursor'])
+    assert [json.loads(entry['text'])['message'] for entry in third['entries']] == ['next poll']
+    assert not read(app, next_query, cursor=third['cursor'])['entries']

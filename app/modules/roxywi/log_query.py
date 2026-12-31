@@ -35,6 +35,7 @@ def iso_time(value):
 
 class LogQuery:
     def __init__(self, values, now=None):
+        self._fixed_now = now
         now = now or datetime.now(timezone.utc)
         self.limit = int(values.get('limit', 100))
         if not 1 <= self.limit <= MAX_ROWS:
@@ -58,6 +59,11 @@ class LogQuery:
             self.tz = pytz.timezone(values.get('timezone', 'UTC'))
         except pytz.UnknownTimeZoneError as exc:
             raise RoxywiInputError('Unknown log timezone') from exc
+
+    def refresh_relative(self):
+        if self.relative and self._fixed_now is None:
+            self.end = datetime.now(timezone.utc)
+            self.start = self.end - timedelta(seconds=self.relative)
 
     def signature(self, source, scope):
         parts = [source, scope, self.limit, self.include, self.exclude, self.process, str(self.tz), self.relative]
@@ -206,6 +212,9 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
         except (BadData, KeyError, TypeError) as exc:
             raise RoxywiInputError('The log cursor expired; reload the view') from exc
     files, limited = source_files(source)
+    # Align a live window with the enumerated file sizes, not the earlier
+    # request construction. Bytes appended later remain for the next poll.
+    query.refresh_relative()
     positions, entries = {}, []
     unparsed, budget, more, reset = 0, MAX_BYTES, False, False
     old = previous['files'] if previous else {}
@@ -223,6 +232,9 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
             if not stat.S_ISREG(info.st_mode) or _identity(info) != _identity(listed):
                 continue
             identity = _identity(info)
+            snapshot_size = min(info.st_size, listed.st_size)
+            if info.st_size > snapshot_size:
+                more = True
             position = old.get(identity)
             dropping = False
             if position:
@@ -234,7 +246,7 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
             elif previous:
                 offset = 0
             else:
-                offset = max(0, info.st_size - min(CHUNK_BYTES, budget))
+                offset = max(0, snapshot_size - min(CHUNK_BYTES, budget))
                 if offset:
                     limited = True
                     stream.seek(offset - 1)
@@ -242,7 +254,7 @@ def read_logs(source, query, cursor=None, scope=None, group_id=None):
             stream.seek(offset)
             read_limit = min(budget, CHUNK_BYTES)
             full = budget <= 0 or previous and len(entries) >= query.limit
-            data = b'' if full else stream.read(read_limit)
+            data = b'' if full else stream.read(min(read_limit, max(0, snapshot_size - offset)))
             budget -= len(data)
             base, index = offset, 0
             if dropping:
