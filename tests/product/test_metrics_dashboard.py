@@ -114,3 +114,38 @@ def test_legacy_waf_chart_history_over_long_window(product_client, product, monk
     chart = response.json['chartData']
     assert chart['curr_con'] == '10,30,'
     assert len(chart['labels'].rstrip(',').split(',')) == 2
+
+
+def test_chart_snapshot_excludes_samples_after_the_window_end(product_client, product, monkeypatch, service_worker_controls):
+    from app.modules.roxywi import metrics as chart_metrics
+
+    now = utc_now().replace(microsecond=0)
+    monkeypatch.setattr(chart_metrics, 'utc_now', lambda: now)
+    address = product.server.ip
+    Server.update(haproxy=1, haproxy_metrics=1).where(Server.ip == address).execute()
+    for seconds, value in ((-1801, 90), (-1800, 1), (0, 2), (60, 99)):
+        stamp = now + timedelta(seconds=seconds)
+        Metrics.create(serv=address, date=stamp, curr_con=value, cur_ssl_con=0, sess_rate=0, max_sess_rate=0)
+        MetricsHttpStatus.create(serv=address, date=stamp, ok_ans=value, redir_ans=0, not_found_ans=0, err_ans=0)
+
+    response = product_client.post('/metrics/haproxy/charts/snapshot', data={'http': 1})
+    assert response.status_code == 200
+    assert [row[1] for row in response.json[address]['main']] == [1, 2]
+    assert [row[1] for row in response.json[address]['http']] == [1, 2]
+
+    # The sample is not discarded; it becomes visible when the clock catches up.
+    monkeypatch.setattr(chart_metrics, 'utc_now', lambda: now + timedelta(seconds=60))
+    data = product_client.post('/metrics/haproxy/charts/snapshot', data={'http': 1}).json[address]
+    assert [row[1] for row in data['main']] == [2, 99]
+    assert [row[1] for row in data['http']] == [2, 99]
+
+
+def test_legacy_chart_excludes_samples_after_the_window_end(product_client, product, monkeypatch):
+    now = utc_now().replace(microsecond=0)
+    monkeypatch.setattr(metric, 'utc_now', lambda: now)
+    for seconds, value in ((-1801, 90), (-1800, 1), (0, 2), (60, 99)):
+        WafMetrics.create(serv=product.server.ip, date=now + timedelta(seconds=seconds), conn=value)
+
+    response = product_client.post(f'/metrics/waf/{product.server.ip}', data={'time_range': '30'})
+    assert response.status_code == 200
+    assert response.json['chartData']['curr_con'] == '1,2,'
