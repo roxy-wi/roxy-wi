@@ -2,7 +2,9 @@
 
 from typing import Mapping
 
-from app.modules.db.db_model import Setting, connect
+from peewee import SqliteDatabase
+
+from app.modules.db.db_model import Setting
 import app.modules.db.server as server_sql
 from app.modules.roxywi.exception import RoxywiPermissionError, RoxywiValidationError
 
@@ -61,22 +63,17 @@ def update_group_policy(group_id: int, modes: Mapping[str, str]) -> dict[str, st
             )
         normalized[service] = mode
 
-    with connect().atomic():
-        for service, mode in normalized.items():
-            param = setting_name(service)
-            updated = (
-                Setting.update(value=mode, section=SETTING_SECTION)
-                .where((Setting.param == param) & (Setting.group_id == int(group_id)))
-                .execute()
-            )
-            if not updated:
-                Setting.insert(
-                    param=param,
-                    value=mode,
-                    section=SETTING_SECTION,
-                    desc=f'Configuration deployment mode for {service}',
-                    group_id=int(group_id),
-                ).execute()
+    database = Setting._meta.database
+    rows = [dict(param=setting_name(service), value=mode, section=SETTING_SECTION,
+                 desc=f'Configuration deployment mode for {service}', group_id=int(group_id))
+            for service, mode in normalized.items()]
+    conflict = {'preserve': (Setting.value, Setting.section)}
+    if isinstance(database, SqliteDatabase):
+        conflict['conflict_target'] = (Setting.param, Setting.group_id)
+    # Persist the whole policy on the model's connection. A single upsert
+    # also avoids interpreting an unchanged MySQL row as a missing row.
+    with database.atomic():
+        Setting.insert_many(rows).on_conflict(**conflict).execute()
     return normalized
 
 
