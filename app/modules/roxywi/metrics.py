@@ -62,12 +62,13 @@ def dashboard_snapshot(service, servers, minutes, include_http):
             data['http'] = []
 
     zone = tz.gettz(get_setting('time_zone'))
-    since = utc_now() - timedelta(minutes=minutes)
+    until = utc_now()
+    since = until - timedelta(minutes=minutes)
     # Downsample long ranges independently per server, including on MySQL.
     width = {60: 2, 180: 5, 360: 7, 720: 9}.get(minutes, 1) * 60
     for key, source in series:
         previous = None
-        for ip, stamp, *values in metric_sql.select_chart_samples(source, list(result), since):
+        for ip, stamp, *values in metric_sql.select_chart_samples(source, list(result), since, until):
             if isinstance(stamp, str):
                 stamp = common._parse_datetime(stamp)
             utc = as_naive_utc(stamp).replace(tzinfo=timezone.utc)

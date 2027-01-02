@@ -32,6 +32,7 @@ def test_history_sampling_preserves_order_and_window(service, model, values, mon
         rows = [dict(serv=address, date=date, **values) for date in dates]
         model.insert_many(rows).execute()
         model.create(serv='other-' + address, date=now, **values)
+        model.create(serv=address, date=now + timedelta(minutes=1), **values)
         for minutes, step in ((1, 1), (30, 1), (60, 2), (180, 5), (360, 7), (720, 9)):
             expected = [date for date in dates if date >= now - timedelta(minutes=minutes)][::step]
             result = metric.select_metrics(address, service, time_range=minutes)

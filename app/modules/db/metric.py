@@ -67,6 +67,9 @@ def select_metrics(serv, service, **kwargs):
 
 		# Add time-based filtering
 		now = utc_now()
+		# A worker clock may be ahead of the controller. Keep future samples
+		# stored, but never let them appear as the latest point in this window.
+		query = query.where(model.date <= now)
 
 		if time_range == 1:
 			# Last 1 minute
@@ -138,7 +141,7 @@ def select_metrics_enabled_with_group(service: Literal['haproxy', 'nginx', 'apac
 		out_error(e)
 
 
-def select_chart_samples(service, addresses, since):
+def select_chart_samples(service, addresses, since, until):
 	"""Stream only chart columns, in series order, in one query per metric type."""
 	model = MODELS[service]
 	if service == 'haproxy':
@@ -148,7 +151,7 @@ def select_chart_samples(service, addresses, since):
 	else:
 		fields = (model.conn,)
 	return (model.select(model.serv, model.date, *fields)
-			.where(model.serv.in_(addresses), model.date >= since)
+			.where(model.serv.in_(addresses), model.date.between(since, until))
 			.order_by(model.serv, model.date).tuples().iterator())
 
 
