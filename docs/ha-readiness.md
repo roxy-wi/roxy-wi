@@ -7,6 +7,11 @@ that cluster; older audits can be loaded without leaving the dialog. Jobs run in
 the existing Operations worker and remain in assessment history. A second audit of the same cluster is refused while one is
 queued/running. Refreshing or closing the browser does not cancel it.
 
+The cluster card reports live health separately from a saved readiness audit.
+If its registration, displayed members, VIPs or services change, previous
+health indicators are discarded and remain unknown until the new targets are
+checked. An incomplete registration never inherits an earlier UP result.
+
 ## Evidence states
 
 | State | Meaning |

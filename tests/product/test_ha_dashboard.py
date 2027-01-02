@@ -1,10 +1,12 @@
 """Unified HA inventory, scoped histories and links use real group permissions."""
+import json
+import re
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from app.modules.db.db_model import (
-    ConfigChange, HaCluster, HaClusterSlave, HaMaintenancePlan, OperationalAssessment,
+    ConfigChange, HaCluster, HaClusterRouter, HaClusterSlave, HaMaintenancePlan, OperationalAssessment,
     PacemakerCluster, Server, UserGroups,
 )
 from app.modules.service import ha_readiness as audit
@@ -36,6 +38,38 @@ def test_inventory_includes_both_providers_and_only_current_group(
     assert page.status_code == 200 and 'id="ha-clusters"' in page.text
     assert 'href="/ha/readiness"' not in page.text and 'href="/ha/maintenance"' not in page.text
     assert 'id="ha-readiness-dialog"' in page.text and 'id="ha-maintenance-dialog"' in page.text
+
+
+
+def test_card_revisions_are_opaque_and_ignore_foreign_target_details(
+    product_client, product, readiness_cluster, monkeypatch,
+):
+    cluster = keepalived_registration(product, monkeypatch)
+    router = HaClusterRouter.create(cluster_id=cluster.id, default=0)
+    foreign = Server.create(hostname='private-target', ip='198.51.100.77', group_id='2')
+    HaClusterSlave.create(cluster_id=cluster.id, router_id=router.id, server_id=foreign.server_id)
+    pm = readiness_cluster.cluster
+
+    def revisions():
+        response = product_client.get('/ha/cluster/cards')
+        assert response.status_code == 200
+        assert 'private-target' not in response.text and '198.51.100.77' not in response.text
+        assert 'synthetic-host-key' not in response.text
+        assert pm.readiness_key not in response.text and cluster.readiness_key not in response.text
+        return re.findall(r'data-ha-status-revision="([0-9a-f]{64})"', response.text)
+
+    before = revisions()
+    assert len(before) == 2 and revisions() == before
+    Server.update(port=2223, ssh_host_key='synthetic-host-key').where(Server.server_id == foreign.server_id).execute()
+    assert revisions() == before
+    Server.update(ssh_host_key='synthetic-host-key').where(Server.server_id == 33).execute()
+    changed = revisions()
+    assert all(previous != current for previous, current in zip(before, changed))
+    # The saved Pacemaker member addresses remain unchanged, but order is the
+    # connection failover order and must invalidate its observation as well.
+    pm.servers = json.dumps(list(reversed(json.loads(pm.servers))))
+    pm.save()
+    assert sum(previous != current for previous, current in zip(changed, revisions())) == 1
 
 
 def test_broken_member_keeps_the_card_visible_without_cross_group_names(

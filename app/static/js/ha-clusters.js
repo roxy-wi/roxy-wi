@@ -2,14 +2,33 @@ document.addEventListener('DOMContentLoaded', () => {
     const root = document.getElementById('ha-clusters');
     if (!root) return;
     const labels = JSON.parse(document.getElementById('ha-labels').textContent);
-    const grid = root.querySelector('.ha-clusters-grid'), snapshots = new Map(), health = new Map();
-    const healthRequests = new Set(), serviceHealth = new Map();
+    const grid = root.querySelector('.ha-clusters-grid'), snapshots = new Map(), observations = new Map();
     const controllers = {readiness: window.RoxywiHAReadiness, maintenance: window.RoxywiHAMaintenance};
     const dialogs = {}, feedback = document.getElementById('ha-clusters-message');
     let plans = [], cardsLoading = false, plansLoading = false, plansTimer, cardsTimer, initial = true;
     let activePanel = null;
     const key = card => card.dataset.haProvider + '/' + card.dataset.haCluster;
     const errorText = (error, fallback) => error.responseJSON?.error || fallback;
+    function observationFor(card) {
+        const id = key(card), revision = card.dataset.haStatusRevision;
+        let observation = observations.get(id);
+        if (!observation || observation.revision !== revision) {
+            observation = {revision, health: null, services: new Map(), pending: new Set()};
+            observations.set(id, observation);
+        }
+        return observation;
+    }
+    function currentCard(card, observation) {
+        const current = document.getElementById(card.id);
+        return observations.get(key(card)) === observation && current?.dataset.haStatusRevision === observation.revision
+            ? current : null;
+    }
+    function clearHealth(card) {
+        showHealth(card, 'unknown', labels.unknown);
+        card.querySelectorAll('[data-ha-service]').forEach(badge => {
+            badge.dataset.state = 'unknown'; badge.title = labels.unknown;
+        });
+    }
 
     function sizeDialog(dialog) {
         dialog.dialog('option', {width: Math.min(1100, window.innerWidth - 24),
@@ -146,9 +165,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (card.dataset.haProvider === 'pacemaker') showPacemakerStatus(card, state);
         else showVipOwners(card, state);
     }
-    async function checkHealth(card) {
-        if (!card.querySelector('.ha-card-member') || healthRequests.has(key(card))) return;
-        healthRequests.add(key(card));
+    async function checkHealth(card, observation) {
+        if (!card.querySelector('.ha-card-member') || observation.pending.has('cluster')) return;
+        observation.pending.add('cluster');
         let status, title, state;
         try {
             const response = await jQuery.ajax({url: card.dataset.haStatusUrl, global: false});
@@ -157,25 +176,29 @@ document.addEventListener('DOMContentLoaded', () => {
             title = (response.message ? response.message + '\n' : '') +
                 'Last checked: ' + new Date().toLocaleString();
         } catch (error) { status = 'unknown'; title = errorText(error, 'Unable to check cluster status'); }
-        health.set(key(card), {status, title, state});
-        healthRequests.delete(key(card));
-        const current = document.getElementById(card.id);
+        observation.pending.delete('cluster');
+        if (observations.get(key(card)) !== observation) return;
+        observation.health = {status, title, state};
+        const current = currentCard(card, observation);
         if (current) showHealth(current, status, title, state);
     }
-    async function checkServices(card) {
+    async function checkServices(card, observation) {
         if (!card.dataset.haVip) return;
         for (const badge of card.querySelectorAll('[data-ha-service]')) {
-            const service = badge.dataset.haService, requestKey = key(card) + '/' + service;
-            if (healthRequests.has(requestKey)) continue;
-            healthRequests.add(requestKey);
+            if (observations.get(key(card)) !== observation) return;
+            const service = badge.dataset.haService, requestKey = 'service/' + service;
+            if (observation.pending.has(requestKey)) continue;
+            observation.pending.add(requestKey);
             let status, title;
             try {
                 const response = await jQuery.ajax({url: api_prefix + '/service/' + service + '/' + encodeURIComponent(card.dataset.haVip) + '/status', global: false});
                 status = response.status === 'running' ? 'up' : response.status === 'failed' ? 'down' : 'unknown';
                 title = service + ': ' + status;
             } catch (error) { status = 'unknown'; title = errorText(error, 'Unable to check ' + service); }
-            serviceHealth.set(requestKey, {status, title}); healthRequests.delete(requestKey);
-            const current = document.getElementById(card.id)?.querySelector('[data-ha-service="' + service + '"]');
+            observation.pending.delete(requestKey);
+            if (observations.get(key(card)) !== observation) return;
+            observation.services.set(service, {status, title});
+            const current = currentCard(card, observation)?.querySelector('[data-ha-service="' + service + '"]');
             if (current) { current.dataset.state = status; current.title = title; }
         }
     }
@@ -193,7 +216,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const incoming = Array.from(template.content.querySelectorAll('.ha-cluster-card'));
             const ids = new Set(incoming.map(card => card.id));
             for (const card of Array.from(grid.children)) {
-                if (!ids.has(card.id)) { snapshots.delete(card.id); health.delete(key(card)); card.remove(); }
+                if (!ids.has(card.id)) { snapshots.delete(card.id); observations.delete(key(card)); card.remove(); }
             }
             for (const card of incoming) {
                 const current = document.getElementById(card.id), snapshot = card.outerHTML;
@@ -209,14 +232,20 @@ document.addEventListener('DOMContentLoaded', () => {
                         (vip || card.querySelector('.admin-actions-toggle')).focus({preventScroll: true});
                     }
                 }
-                const saved = health.get(key(card));
-                if (saved) showHealth(document.getElementById(card.id), saved.status, saved.title, saved.state);
-                document.getElementById(card.id).querySelectorAll('[data-ha-service]').forEach(badge => {
-                    const cached = serviceHealth.get(key(card) + '/' + badge.dataset.haService);
-                    if (cached) { badge.dataset.state = cached.status; badge.title = cached.title; }
-                });
-                checkHealth(card);
-                checkServices(card);
+                const observation = observationFor(card), visible = currentCard(card, observation);
+                if (visible) {
+                    const saved = observation.health;
+                    if (saved) showHealth(visible, saved.status, saved.title, saved.state);
+                    visible.querySelectorAll('[data-ha-service]').forEach(badge => {
+                        const cached = observation.services.get(badge.dataset.haService);
+                        if (cached) { badge.dataset.state = cached.status; badge.title = cached.title; }
+                    });
+                } else {
+                    // A focused card can retain its old markup, but not its old evidence.
+                    clearHealth(document.getElementById(card.id));
+                }
+                checkHealth(card, observation);
+                checkServices(card, observation);
             }
             if (window.FontAwesome) await FontAwesome.dom.i2svg({node: grid});
             document.getElementById('ha-clusters-empty').hidden = Boolean(incoming.length);

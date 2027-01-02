@@ -4,6 +4,7 @@
 {% for cluster in cards %}
 <article id="{{ 'cluster-' if cluster.provider == 'keepalived' else 'pacemaker-cluster-' }}{{ cluster.id }}"
          class="service-card rw-card div-server-head-dis ha-cluster-card" data-ha-provider="{{ cluster.provider }}" data-ha-cluster="{{ cluster.id }}" data-ha-name="{{ cluster.name }}" data-ha-vip="{{ cluster.status_vip }}"
+         data-ha-status-revision="{{ cluster.status_revision }}"
          data-ha-status-url="{{ url_for('ha.check_cluster_status', service='cluster', cluster_id=cluster.id) if cluster.provider == 'keepalived' else url_for('pacemaker.status', cluster_id=cluster.id) }}">
     <header class="server-name">
         <a href="{{ url_for('ha.show_ha_cluster', service='cluster', cluster_id=cluster.id) if cluster.provider == 'keepalived' else url_for('pacemaker.index', cluster=cluster.id) }}"><span id="cluster-name-{{ cluster.provider }}-{{ cluster.id }}">{{ cluster.name }}</span></a>
