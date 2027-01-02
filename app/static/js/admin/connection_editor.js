@@ -29,8 +29,9 @@ function initConnectionList(page, table) {
 }
 
 /* Transport-specific inputs shared by connection profiles and inline audit receivers. */
-function createConnectionEditor(form) {
+function createConnectionEditor(form, provider) {
     'use strict';
+    provider = provider || (() => null);
     const fields = form.elements;
     const tls = form.querySelector('.profile-tls');
     const secretFields = Array.from(form.querySelectorAll('[data-secret]'));
@@ -55,6 +56,7 @@ function createConnectionEditor(form) {
     }
 
     function updateFields() {
+        const spec = provider();
         const transport = fields.transport.value;
         const https = transport === 'https';
         const auth = https ? fields.auth.value : 'none';
@@ -62,16 +64,22 @@ function createConnectionEditor(form) {
         showField('host', !https);
         showField('port', !https);
         showField('url', https);
-        showField('framing', transport === 'tcp' || transport === 'tcp_tls');
-        showField('auth', https);
-        showField('username', auth === 'basic');
-        showField('header_name', auth === 'api_key');
-        tls.hidden = !secure;
+        showField('framing', !spec && (transport === 'tcp' || transport === 'tcp_tls'));
+        showField('auth', !spec && https);
+        showField('username', spec ? spec.username : auth === 'basic');
+        showField('header_name', !spec && auth === 'api_key');
+        if (fields.purpose) {
+            fields.transport.disabled = Boolean(spec);
+            fields.url.readOnly = Boolean(spec?.url);
+        }
+        tls.hidden = spec ? !spec.tls : !secure;
 
         const active = {
-            password: auth === 'basic',
-            token: auth === 'bearer' || auth === 'api_key',
-            ca_pem: secure, client_cert_pem: secure, client_key_pem: secure
+            password: spec ? spec.secret === 'password' : auth === 'basic',
+            token: spec ? spec.secret === 'token' : auth === 'bearer' || auth === 'api_key',
+            ca_pem: spec ? spec.tls : secure,
+            client_cert_pem: spec ? spec.tls : secure,
+            client_key_pem: spec ? spec.tls : secure
         };
         unused = [];
         for (const field of secretFields) {
@@ -81,8 +89,9 @@ function createConnectionEditor(form) {
             if (saved && !active[key]) unused.push(key);
             field.hidden = !active[key];
             field.querySelector('[data-configured]').hidden = !saved;
-            clear.parentElement.hidden = !saved;
-            clear.disabled = !saved || !active[key];
+            const requiredNative = spec?.secret === key;
+            clear.parentElement.hidden = !saved || requiredNative;
+            clear.disabled = !saved || !active[key] || requiredNative;
             fields[key].disabled = !active[key] || clear.checked;
             fields[key].required = !saved && (key === 'password' || key === 'token');
         }
@@ -97,7 +106,7 @@ function createConnectionEditor(form) {
 
     form.addEventListener('change', event => {
         // Basic, Bearer and API key cannot be saved without their credential.
-        if (event.target === fields.clear_password || event.target === fields.clear_token) {
+        if (!provider() && (event.target === fields.clear_password || event.target === fields.clear_token)) {
             fields.auth.value = 'none';
             fields.clear_unused.checked = true;
             event.target.checked = false;
