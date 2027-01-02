@@ -6,7 +6,7 @@ from app.middleware import get_user_params
 from app.modules.db.db_model import Server
 from app.modules.db import service as service_sql,user as user_sql
 from app.modules.roxywi.exception import RoxywiResourceNotFound,RoxywiPermissionError,RoxywiConflictError,RoxywiValidationError
-from app.modules.service import proxy_assessments as assessments, service_map, managed_acl
+from app.modules.service import proxy_assessments as assessments, service_map, managed_acl, service_readiness
 from app.modules.roxywi import logger
 from app.routes.insights import bp
 
@@ -177,6 +177,27 @@ def service_map_discover():
     body=assessments.ProxyRequest.model_validate(request.get_json())
     row=assessments.enqueue(body,g.user_params['group_id'],g.user_params['user_id'],kind='service-map')
     return jsonify(id=row.id,task_id=row.task_id,status='created'),202
+
+
+@bp.post('/api/services/readiness')
+@api
+def service_readiness_run():
+    try:
+        body = service_readiness.ReadinessRequest.model_validate(request.get_json())
+    except ValidationError as error:
+        if any(item['loc'] == ('listener_index',) and item['type'] == 'less_than' for item in error.errors()):
+            raise RoxywiValidationError('Select one of the first 128 listeners; refresh the service map') from error
+        raise
+    row = service_readiness.enqueue(body, g.user_params['group_id'], g.user_params['user_id'])
+    return jsonify(id=row.id, task_id=row.task_id, status='created'), 202
+
+
+@bp.get('/api/services/readiness/<int:assessment_id>')
+@api
+def service_readiness_report(assessment_id):
+    response = jsonify(data=service_readiness.public(assessment_id, g.user_params['group_id'], g.user_params['user_id']))
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @bp.post('/api/services/confirm')

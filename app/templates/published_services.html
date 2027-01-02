@@ -37,6 +37,21 @@
         <div class="rw-form-field"><label for="map-note">Evidence / reason</label><textarea class="form-control" id="map-note" minlength="5" maxlength="1000" required></textarea></div>
         <p id="map-confirm-message" role="status"></p><div class="rw-table-toolbar"><button class="rw-button rw-button-primary" type="submit">Record confirmation</button><button class="rw-button rw-button-secondary" id="map-cancel" type="button">Cancel</button></div>
     </form></div>
+    {% if service == 'haproxy' %}
+    <div id="map-readiness-dialog" class="rw-operations-workspace ui-helper-hidden">
+        <p>Inspect a selected HAProxy listener and candidate backend on each registered member. No traffic probes or HA configuration changes are made; failover is not verified.</p>
+        <p id="map-readiness-publication"></p>
+        <form id="map-readiness-form">
+            <div class="rw-form-field"><label for="map-readiness-cluster">Registered HA cluster</label><select class="form-control" id="map-readiness-cluster" required></select></div>
+            <div class="rw-form-field"><label for="map-readiness-listener">Listener</label><select class="form-control" id="map-readiness-listener" required></select></div>
+            <div class="rw-form-field"><label for="map-readiness-backend">Candidate backend pool</label><select class="form-control" id="map-readiness-backend" required></select></div>
+            <button type="submit" class="rw-button rw-button-primary" id="map-readiness-run">Inspect service readiness</button>
+        </form>
+        <p id="map-readiness-limits" hidden>Only clusters with 2–16 registered members and the first 128 discovered listeners can be inspected. Unsupported choices are disabled.</p>
+        <p id="map-readiness-message" role="status" aria-live="polite"></p>
+        <ul id="map-readiness-report" aria-label="Member runtime evidence"></ul>
+    </div>
+    {% endif %}
 </main>
-<script src="{{ url_for('static',filename='js/published-services.js',v='10.1-1') }}" defer></script>
+<script src="{{ url_for('static',filename='js/published-services.js',v='10.2-3') }}" defer></script>
 {% endblock %}
