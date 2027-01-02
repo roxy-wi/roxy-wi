@@ -279,6 +279,41 @@ def test_superadmin_can_read_and_update_group_policy(
     assert put_response.get_json()['data'] == expected
 
 
+def test_policy_save_is_idempotent(client, group_policy_api, policy_group):
+    url = f'/server/group/{policy_group.group_id}/deployment-policy'
+    expected = {**_all_modes(), 'haproxy': 'change_center'}
+    for _ in range(2):
+        response = client.put(url, headers=group_policy_api, json=expected)
+        assert response.status_code == 200
+        assert response.get_json()['data'] == expected
+    assert client.get(url, headers=group_policy_api).get_json()['data'] == expected
+    assert Setting.select().where(Setting.group_id == policy_group.group_id).count() == 4
+
+
+def test_failed_policy_save_keeps_previous_complete_policy(client, group_policy_api, policy_group):
+    from peewee import SqliteDatabase
+
+    url = f'/server/group/{policy_group.group_id}/deployment-policy'
+    original = _all_modes()
+    assert client.put(url, headers=group_policy_api, json=original).status_code == 200
+    database = Setting._meta.database
+    trigger = 'test_policy_' + uuid.uuid4().hex
+    predicate = f"NEW.group_id = {int(policy_group.group_id)} AND NEW.param = 'apache_deployment_mode'"
+    if isinstance(database, SqliteDatabase):
+        database.execute_sql(f"CREATE TRIGGER {trigger} BEFORE UPDATE ON settings WHEN {predicate} "
+                             "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END")
+    else:
+        database.execute_sql(f"CREATE TRIGGER {trigger} BEFORE UPDATE ON settings FOR EACH ROW "
+                             f"BEGIN IF {predicate} THEN SIGNAL SQLSTATE '45000' "
+                             "SET MESSAGE_TEXT = 'synthetic write failure'; END IF; END")
+    try:
+        response = client.put(url, headers=group_policy_api, json=_all_modes('direct'))
+        assert response.status_code >= 400
+        assert client.get(url, headers=group_policy_api).get_json()['data'] == original
+    finally:
+        database.execute_sql(f'DROP TRIGGER {trigger}')
+
+
 def test_non_superadmin_cannot_manage_group_policy(
     client, group_policy_api, policy_group, monkeypatch
 ):
