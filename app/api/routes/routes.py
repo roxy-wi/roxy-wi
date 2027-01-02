@@ -66,7 +66,9 @@ def register_api_for_not_api(view, endpoint, url, pk='listener_id', pk_type='int
     bp.add_url_rule(f'{url}/<{pk_type}:{pk}>', view_func=view_func, methods=['GET', 'PUT', 'PATCH', 'DELETE'])
 
 
-def register_api_id_ip(view, endpoint, url: str = '', methods: list = ['GET', 'POST']):
+def register_api_id_ip(view, endpoint, url: str = '', methods: list[str] | None = None):
+    if methods is None:
+        methods = ['GET', 'POST']
     for point in ('_id', '_ip'):
         view_func = view.as_view(f'{endpoint}_{point}')
         pk = 'int:' if point == '_id' else ''
