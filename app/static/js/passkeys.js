@@ -250,7 +250,13 @@
             await post('/management/check', {purpose, ...action});
             return action;
         }
-        if (addButton && !addButton.disabled) {
+        // A server-allowed action is enabled only after its listener exists.
+        // Deferred scripts can postpone DOMContentLoaded after the page is visible.
+        function enablePrepared(button) {
+            button.disabled = false;
+            if ($(button).button('instance')) $(button).button('refresh');
+        }
+        if (addButton?.hasAttribute('data-passkey-available')) {
             const form = document.getElementById('passkey-editor').content.firstElementChild;
             const input = form.querySelector('#passkey-name');
             const errorText = form.querySelector('#passkey-error');
@@ -335,10 +341,10 @@
                     addButton.disabled = false;
                 }
             });
+            enablePrepared(addButton);
         }
         if (addButton) void refreshRecovery();
-        document.querySelectorAll('[data-passkey-remove]').forEach(button => {
-            if (button.disabled) return;
+        document.querySelectorAll('[data-passkey-remove][data-passkey-available]').forEach(button => {
             const target = {credential_hash: button.dataset.passkeyRemove};
             window.roxywiBindSensitiveAction(button, 'passkeys.remove', async proof => {
                 await refreshRecovery();
@@ -346,6 +352,7 @@
                 location.assign('/login');
             }, async error => {await refreshRecovery(); feedback(error);},
             null, () => precheck('passkeys.remove', {...target, operation_id: newOperation()}));
+            enablePrepared(button);
         });
     });
 })();

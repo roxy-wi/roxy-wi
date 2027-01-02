@@ -35,7 +35,7 @@
                 </td>
                 <td role="cell" class="settings-action">
                     <button type="button" class="rw-button rw-button-secondary" data-passkey-remove="{{ credential.credential_hash }}"
-                            {% if not passkeys_enabled or passkeys_last_required %}disabled{% endif %}>{{ mfa.passkey_remove }}</button>
+                            disabled{% if passkeys_enabled and not passkeys_last_required %} data-passkey-available{% endif %}>{{ mfa.passkey_remove }}</button>
                 </td>
             </tr>
         {% else %}
@@ -45,7 +45,7 @@
     </table>
     <div class="admin-list-footer">
         <button type="button" class="add-button" id="passkey-add" aria-haspopup="dialog"
-                {% if not passkeys_enabled or passkeys_at_limit %}disabled{% endif %}>+ {{ mfa.passkey_add }}</button>
+                disabled{% if passkeys_enabled and not passkeys_at_limit %} data-passkey-available{% endif %}>+ {{ mfa.passkey_add }}</button>
     </div>
     <div class="admin-help alert alert-info">{{ mfa.passkey_intro }}</div>
 </section>
