@@ -151,6 +151,10 @@ def test_git_schedule_can_be_reapplied_without_initializing(product_client, prod
     assert not target['INIT'] and not target['DELJOB']
     assert target['BRANCH'] == job.branch and target['PERIOD'] == job.time
     assert GitSetting.select().count() == 1
+    invalid = product_client.put(path, json={**body, 'time': 'fortnightly'})
+    assert 400 <= invalid.status_code < 500
+    assert len(queued) == 1
+    assert GitSetting.get_by_id(job.id).time == job.time
 
 
 def test_duplicate_backup_and_schedule_edit_keep_one_configuration(product_client, product, monkeypatch):

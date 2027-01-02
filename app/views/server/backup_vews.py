@@ -592,7 +592,7 @@ class GitBackupView(MethodView):
                 time:
                     type: 'string'
                     description: 'The timing for the Git backup task'
-                    enum: [hourly, daily, weekly, monthly]
+                    enum: [hourly, daily, weekly, monthly, yearly, annually, reboot]
                 cred_id:
                     type: 'integer'
                     description: 'The ID of the credentials to be used for backup'
@@ -663,7 +663,7 @@ class GitBackupView(MethodView):
                 time:
                     type: 'string'
                     description: 'The timing for the Git backup task'
-                    enum: [hourly, daily, weekly, monthly]
+                    enum: [hourly, daily, weekly, monthly, yearly, annually, reboot]
                 cred_id:
                     type: 'integer'
                     description: 'The ID of the credentials to be used for backup'
