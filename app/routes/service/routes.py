@@ -2,7 +2,7 @@ from contextlib import nullcontext
 from typing import Literal, Union
 
 import distro
-from flask import render_template, request, g, jsonify
+from flask import abort, render_template, request, g, jsonify
 from flask_jwt_extended import jwt_required
 from flask_pydantic import validate
 from peewee import SqliteDatabase
@@ -35,6 +35,7 @@ from app.views.service.certificate_views import (
     CertificateCreateView, CertificateFileView, CertificateHistoryView, CertificateUploadView,
 )
 from app.modules.roxywi.class_models import DomainName
+from app.modules.roxywi import metric_access
 from app.modules.roxywi.exception import RoxywiPermissionError, RoxywiResourceNotFound
 from app.modules.subscription.access import MANAGED_SERVICES, is_feature_available, require_feature
 from app.modules.roxywi.error_handler import safe_error_message
@@ -284,13 +285,16 @@ def ssl_service(service):
 
 
 @bp.route('/cpu-ram-metrics/<server_ip>/<server_id>/<name>/<service>')
-@get_user_params()
+@metric_access.guarded
 @validate()
 def cpu_ram_metrics(server_ip: Union[IPvAnyAddress, DomainName], server_id: int, name: str, service: str):
+    group, permissions = metric_access.principal()
+    server = metric_access.registered_server(metric_access.route_address(), group, server_id)
+    metric_access.service_access(service, server, permissions, waf_category=False)
     if service == 'haproxy':
         try:
             output = execute_runtime_command(
-                str(server_ip),
+                server.ip,
                 int(sql.get_setting('haproxy_sock_port')),
                 'show info',
                 timeout=1,
@@ -305,12 +309,12 @@ def cpu_ram_metrics(server_ip: Union[IPvAnyAddress, DomainName], server_id: int,
     else:
         return_out = ''
 
-    servers = [[name, str(server_ip), return_out]]
+    servers = [[server.hostname, server.ip, return_out]]
     kwargs = {
         'service_status': sorted(servers, key=common.get_key),
         'id': server_id,
         'service_page': service,
-        'lang': g.user_params['lang']
+        'lang': roxywi_common.get_user_lang_for_flask()
     }
 
     return render_template('ajax/overviewServers.html', **kwargs)
