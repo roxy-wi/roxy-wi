@@ -37,7 +37,10 @@ All data and worker permission rechecks remain scoped to the active group.
 Select a registered node in **Potential impact of node maintenance** to
 filter services depending on that node. The choices include registered backend nodes in the same group. Dependencies include the proxy itself, literal
 backend IP matches and registered Keepalived/Pacemaker membership (HA service
-permission required). They are potential dependencies, not outage predictions:
+permission required). Equivalent spellings of a literal IP address match the same
+registered node in the active group, but ambiguous registrations are not linked to
+a guessed node. IPv4 and IPv4-mapped IPv6 remain distinct; no DNS lookup is
+performed. These are potential dependencies, not outage predictions:
 failover or redundant backends can preserve service. Current Pacemaker resource
 placement and arbitrary dynamic backend DNS are not inferred.
 

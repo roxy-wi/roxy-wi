@@ -187,3 +187,58 @@ def test_confirmation_lookup_index_upgrade_is_idempotent_and_retains_evidence(pr
     assert sum(tuple(index.columns) == ('assessment_id',) for index in database.get_indexes(table)) == 1
     assert PublishedServiceConfirmation.get_by_id(response.json['id']).assessment_id == ident
     assert product_client.get('/insights/api/services').json['data'][0]['relationship'] == 'confirmed'
+
+
+@pytest.mark.parametrize('registered,backend', [
+    ('2001:0db8:0:0:0:0:0:88', '[2001:db8::88]:8080'),
+    ('2001:db8::88', '[2001:0db8:0:0:0:0:0:88]:8080'),
+])
+def test_impact_matches_equivalent_registered_address(product_client, diagnostic_host, monkeypatch, registered, backend):
+    from tests.product.test_proxy_diagnostics import HAPROXY
+    from app.modules.service import published_endpoints as inventory
+
+    Server.create(server_id=33, hostname='Backend', ip=registered, group_id='1', cred_id=11)
+    original = inventory.discover
+    def discover_backend(server, service):
+        result = original(server, service)
+        result.update(inventory.parse('haproxy', HAPROXY.replace('192.0.2.88:8080', backend)))
+        return result
+    monkeypatch.setattr(inventory, 'discover', discover_backend)
+    discover(product_client)
+    endpoint = '/insights/api/services'
+    row = product_client.get(endpoint).json['data'][0]
+    assert {item['server_id'] for item in row['impact']} == {11, 33}
+    result = product_client.get(endpoint, query_string={'impact_node': 33})
+    assert result.status_code == 200 and len(result.json['data']) == 1
+    assert not diagnostic_host.calls
+
+
+@pytest.mark.parametrize('aliases,backend', [
+    ([('2001:db8::88', '1'), ('2001:0db8:0:0:0:0:0:88', '1')], '[2001:db8::88]:8080'),
+    ([('192.0.2.88', '1')], '[::ffff:192.0.2.88]:8080'),
+    ([('2001:0db8:0:0:0:0:0:88', '2')], '[2001:db8::88]:8080'),
+])
+def test_impact_never_guesses_ambiguous_or_foreign_address(product_client, diagnostic_host, monkeypatch, aliases, backend):
+    from tests.product.test_proxy_diagnostics import HAPROXY
+    from app.modules.service import published_endpoints as inventory
+
+    for index, (address, group) in enumerate(aliases, 33):
+        Server.create(server_id=index, hostname=f'Backend {index}', ip=address, group_id=group, cred_id=11)
+    original = inventory.discover
+    def discover_backend(server, service):
+        result = original(server, service)
+        result.update(inventory.parse('haproxy', HAPROXY.replace('192.0.2.88:8080', backend)))
+        return result
+    monkeypatch.setattr(inventory, 'discover', discover_backend)
+    discover(product_client)
+    endpoint = '/insights/api/services'
+    row = product_client.get(endpoint).json['data'][0]
+    assert {item['server_id'] for item in row['impact']} == {11}
+    assert row['backends']
+    for index, (_, group) in enumerate(aliases, 33):
+        result = product_client.get(endpoint, query_string={'impact_node': index})
+        if group == '1':
+            assert result.status_code == 200 and not result.json['data']
+        else:
+            assert result.status_code == 400
+    assert not diagnostic_host.calls
